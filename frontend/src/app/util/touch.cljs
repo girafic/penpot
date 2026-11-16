@@ -25,14 +25,20 @@
   an iPad mini has 744."
   600)
 
+(defn phone-sized?
+  "Whether `width` × `height` CSS px is as small as the screen of a phone
+  (see `phone-side`): a phone's screen, or a board made for one."
+  [width height]
+  (and (number? width)
+       (number? height)
+       (< (min width height) phone-side)))
+
 (defn phone-screen?
   "Whether a screen `width` × `height` CSS px, `coarse?` (touched), is a
   phone's."
   [width height coarse?]
   (and (boolean coarse?)
-       (number? width)
-       (number? height)
-       (< (min width height) phone-side)))
+       (phone-sized? width height)))
 
 (defn- matches?
   [query]

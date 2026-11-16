@@ -66,6 +66,7 @@
 (declare reset-zoom)
 (declare initial-device)
 (declare phone?)
+(declare fills-screen?)
 (declare update-device-querystring)
 
 (def ^:private
@@ -112,8 +113,10 @@
                       lstate)))
           (assoc-in [:viewer-local :share-id] share-id)
           ;; on a phone the board fills it, the phone is its device
-          ;; (see `phone?`)
+          ;; (see `phone?`); on a tablet a board made for one does (see
+          ;; `fills-screen?`)
           (assoc-in [:viewer-local :phone?] (touch/phone?))
+          (assoc-in [:viewer-local :tablet?] (touch/tablet?))
           (assoc-in [:viewer-local :device] (initial-device (rt/get-params state) (touch/phone?)))
           (update :comments-local dcmt/merge-persisted-filters)
           ;; the canvas of a phone shows its comments once its sheet
@@ -428,7 +431,7 @@
               "fit"   zoom-to-fit
               "fill"  zoom-to-fill
               "width" zoom-to-width
-              (when (phone? state) zoom-to-width)))
+              (when (fills-screen? state) zoom-to-width)))
      (rx/of (update-page-position-data file-id page-id))
      (cond
        ;; a phone shows the page as a whole from a link to no
@@ -665,6 +668,35 @@
     (when (seq frames)
       (nth frames (min (or index 0) (dec (count frames)))))))
 
+(defn tablet?
+  "Whether the view mode in `state` shows on a tablet (see
+  `touch/tablet?`): a board made for one fills it (see `fills-screen?`)."
+  [state]
+  (true? (dm/get-in state [:viewer-local :tablet?])))
+
+(defn board-fills-screen?
+  "Whether the view mode shows `board`, as it is drawn (before any turn),
+  as a phone shows its boards: as wide as the screen, no device round it,
+  its bars out of the way. Always on a `phone?`; on a `tablet?` any board
+  too big for a phone, a tablet's or a desktop's (see
+  `touch/phone-sized?`): one made for a phone keeps its device there, its
+  counterpart on its side too. Never in the `preview?` of the workspace."
+  [phone? tablet? preview? board]
+  (let [{:keys [width height]} (:selrect board)]
+    (boolean
+     (and (not preview?)
+          (or phone?
+              (and tablet?
+                   (number? width)
+                   (number? height)
+                   (not (touch/phone-sized? width height))))))))
+
+(defn fills-screen?
+  "Whether the view mode in `state` shows the board it shows filling the
+  screen (see `board-fills-screen?`)."
+  [state]
+  (board-fills-screen? (phone? state) (tablet? state) (preview? state) (shown-frame state)))
+
 (defn device-shown
   "The device the view mode in `state` shows its board in (see
   `dvt/shown`): the one picked, held as picked, for the board shown, in
@@ -674,7 +706,9 @@
         section (or (some-> (rt/get-query-param (rt/get-params state) :section) keyword)
                     :interactions)
         frame   (shown-frame state)]
-    (when (and (some? choice) (not= "none" choice) (= :interactions section) (some? frame))
+    (when (and (some? choice) (not= "none" choice) (= :interactions section) (some? frame)
+               ;; a board that fills the screen of a tablet has none
+               (not (fills-screen? state)))
       (:device (dvt/shown (:all-frames (shown-page state)) frame choice hold)))))
 
 (defn- device-zoom
@@ -697,12 +731,13 @@
     (if (> width height) :landscape :portrait)))
 
 (defn- phone-width
-  "How wide the board shown on a phone is, held as the view mode in
-  `state` has it (see `phone-hold`): as it is, its counterpart, or it
-  turned to the screen of the device \"auto\" (see `dvt/shown`); nil off
-  a phone."
+  "How wide the board shown filling the screen of a phone or a tablet is
+  (see `fills-screen?`), held as the view mode in `state` has it (see
+  `phone-hold`): as it is, its counterpart, or it turned to the screen of
+  the device \"auto\" (see `dvt/shown`); nil for a board that does not
+  fill the screen."
   [state]
-  (when (phone? state)
+  (when (fills-screen? state)
     (when-let [frame (shown-frame state)]
       (let [frames (:all-frames (shown-page state))
             hold   (phone-hold (dm/get-in state [:viewer-local :viewport-size]))
@@ -775,8 +810,9 @@
 
 (def refit-zoom
   "The board shown as wide as the screen of its device, or fitted or
-  filled again as its zoom type says, as the viewport resizes; at a zoom
-  of its own it stays."
+  filled again as its zoom type says, as the viewport resizes or another
+  board shows; at a zoom of its own it stays, but a board that fills the
+  screen (see `fills-screen?`), which is as wide as it then."
   (ptk/reify ::refit-zoom
     ptk/WatchEvent
     (watch [_ state _]
@@ -786,7 +822,9 @@
           :fit   (rx/of zoom-to-fit)
           :fill  (rx/of zoom-to-fill)
           :width (rx/of zoom-to-width)
-          (rx/empty))))))
+          (if (fills-screen? state)
+            (rx/of zoom-to-width)
+            (rx/empty)))))))
 
 ;; --- Zoom Management
 

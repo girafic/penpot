@@ -51,6 +51,7 @@
    [frontend-tests.data.viewer-export-job-test]
    [frontend-tests.data.viewer-playback-test]
    [frontend-tests.data.viewer-scroll-test]
+   [frontend-tests.data.viewer-tablet-test]
    [frontend-tests.data.viewer-test]
    [frontend-tests.data.viewer-turn-test]
    [frontend-tests.data.workspace-audio-recording-test]
@@ -318,6 +319,7 @@
    'frontend-tests.data.viewer-playback-test
    'frontend-tests.data.touch-devices-test
    'frontend-tests.data.viewer-scroll-test
+   'frontend-tests.data.viewer-tablet-test
    'frontend-tests.data.viewer-test
    'frontend-tests.data.viewer-turn-test
    'frontend-tests.data.workspace-audio-recording-test
