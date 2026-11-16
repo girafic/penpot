@@ -382,22 +382,35 @@
   (when-let [{:keys [x y width height]} vbox]
     (grc/make-rect (- x (/ width 2)) (- y (/ height 2)) (* 2 width) (* 2 height))))
 
-(defn title-shown?
-  "Whether the title of the board `frame` draws at `zoom` in the `view`
-  of `title-view` (none: everywhere): not for a board out of it, nor for
-  one narrower on the screen than a title can show, so that a page of
-  thousands of boards does not draw them all again at each step of a
-  zoom. A board is where its corners are drawn: the title hangs at one of
-  them, which a turned board has out of its unturned `:selrect`. The
-  board `selected` always shows it."
-  [frame view zoom selected?]
+(defn title-entry
+  "What the title of the board `frame` needs to know whether it draws:
+  where the board is, the box round its corners as they are drawn (the
+  title hangs at one of them, which a turned board has out of its
+  unturned `:selrect`), and how long the side its title runs along is.
+  Worked out as the objects change, not at each frame of a pan."
+  [frame]
+  {:frame frame
+   :rect  (or (grc/points->rect (:points frame)) (:selrect frame))
+   :span  (if (vwu/title-transform-use-width? frame) (:width frame) (:height frame))})
+
+(defn entry-shown?
+  "Whether the board of `entry` (see `title-entry`) draws its title at
+  `zoom` in the `view` of `title-view` (none: everywhere): not when out
+  of it, nor when narrower on the screen than a title can show, so that
+  a page of thousands of boards does not draw them all again at each
+  step of a zoom. The board `selected` always shows it."
+  [{:keys [rect span]} view zoom selected?]
   (boolean
    (or selected?
-       (and (>= (* zoom (if (vwu/title-transform-use-width? frame) (:width frame) (:height frame)))
-                min-title-px)
+       (and (>= (* zoom span) min-title-px)
             (or (nil? view)
-                (grc/overlaps-rects? view (or (grc/points->rect (:points frame))
-                                              (:selrect frame))))))))
+                (grc/overlaps-rects? view rect))))))
+
+(defn title-shown?
+  "Whether the title of the board `frame` draws at `zoom` in the `view`
+  of `title-view` (see `entry-shown?`)."
+  [frame view zoom selected?]
+  (entry-shown? (title-entry frame) view zoom selected?))
 
 (mf/defc frame-titles*
   {::mf/wrap [mf/memo]}
@@ -406,14 +419,22 @@
   (let [selected       (or selected #{})
         ;; once a render, not once a board
         view           (mf/with-memo [vbox] (title-view vbox))
+        show-ids?      (dbg/enabled? :shape-titles)
         frame-ids      (mf/with-memo [base-objects]
                          (vec (ctt/get-frames-ids base-objects {:skip-copies? true :ignore-index? true})))
-        shapes         (into [] (keep (d/getf objects)) frame-ids)
-        shapes         (if (dbg/enabled? :shape-titles)
-                         (into (set shapes)
-                               (map (d/getf objects))
-                               selected)
-                         shapes)
+        ;; the boards that may draw a title, as the objects change: each
+        ;; frame of a pan only tells which of them are in view (a page of
+        ;; thousands of boards went through all of them, nested ones too)
+        entries        (mf/with-memo [objects frame-ids show-ids? (when show-ids? selected)]
+                         (let [shapes (into [] (keep (d/getf objects)) frame-ids)
+                               shapes (if show-ids?
+                                        (into (set shapes) (keep (d/getf objects)) selected)
+                                        shapes)]
+                           (into []
+                                 (comp (remove #(= (:id %) uuid/zero))
+                                       (filter #(or show-ids? (= (:parent-id %) uuid/zero)))
+                                       (map title-entry))
+                                 shapes)))
 
         edition        (mf/deref refs/selected-edition)
         grid-edition?  (ctl/grid-layout? objects edition)
@@ -452,24 +473,22 @@
           #(run! events/unlistenByKey keys))))
 
     [:g.frame-titles.blurrable
-     (for [{:keys [id parent-id] :as shape} shapes]
-       (when (and
-              (not= id uuid/zero)
-              (or (dbg/enabled? :shape-titles) (= parent-id uuid/zero))
-              (or (empty? focus) (contains? focus id))
-              (title-shown? shape view zoom (contains? selected id)))
-         [:> frame-title* {:key (dm/str "frame-title-" id)
-                           :frame shape
-                           :zoom zoom
-                           :is-selected (contains? selected id)
-                           :is-show-artboard-names is-show-artboard-names
-                           :is-show-id (dbg/enabled? :shape-titles)
-                           :is-grid-edition (and (= id edition) grid-edition?)
-                           :is-animated (and motion? (contains? animated id))
-                           :is-playing (= id playing)
-                           :on-frame-enter on-frame-enter
-                           :on-frame-leave on-frame-leave
-                           :on-frame-select on-frame-select}]))]))
+     (for [{:keys [frame] :as entry} entries
+           :let [id (:id frame)]
+           :when (and (or (empty? focus) (contains? focus id))
+                      (entry-shown? entry view zoom (contains? selected id)))]
+       [:> frame-title* {:key (dm/str "frame-title-" id)
+                         :frame frame
+                         :zoom zoom
+                         :is-selected (contains? selected id)
+                         :is-show-artboard-names is-show-artboard-names
+                         :is-show-id show-ids?
+                         :is-grid-edition (and (= id edition) grid-edition?)
+                         :is-animated (and motion? (contains? animated id))
+                         :is-playing (= id playing)
+                         :on-frame-enter on-frame-enter
+                         :on-frame-leave on-frame-leave
+                         :on-frame-select on-frame-select}])]))
 
 (mf/defc frame-flow*
   [{:keys [flow frame is-selected zoom on-frame-enter on-frame-leave on-frame-select]}]
