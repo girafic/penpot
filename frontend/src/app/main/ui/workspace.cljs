@@ -14,6 +14,7 @@
    [app.main.data.plugins :as dpl]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.animation :as dwa]
+   [app.main.data.workspace.compact :as dwc]
    [app.main.features :as features]
    [app.main.fonts :as fonts]
    [app.main.refs :as refs]
@@ -26,6 +27,7 @@
    [app.main.ui.modal :refer [modal-container*]]
    [app.main.ui.workspace.canvas-window :as cw]
    [app.main.ui.workspace.colorpicker]
+   [app.main.ui.workspace.compact-bar :refer [compact-bar*]]
    [app.main.ui.workspace.components-debugger :refer [components-debugger*]]
    [app.main.ui.workspace.context-menu :refer [context-menu*]]
    [app.main.ui.workspace.coordinates :as coordinates]
@@ -53,6 +55,7 @@
    [app.util.debug :as dbg]
    [app.util.dom :as dom]
    [app.util.i18n :as i18n :refer [tr]]
+   [app.util.touch :as touch]
    [goog.events :as events]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
@@ -62,6 +65,53 @@
 
 (def ^:private ref:canvas-window-hidden
   (l/derived dwa/canvas-window-hidden? refs/workspace-animation))
+
+(def ^:private ref:compact-panel
+  (l/derived dwc/get-panel st/state))
+
+(defn- use-compact?
+  "Whether the workspace floats its panels over the canvas (see
+  `touch/compact-workspace?`), as the window turns or resizes: a render
+  only when it changes, and none at all on a desktop."
+  []
+  (let [primary-coarse? (mf/with-memo [] (touch/primary-coarse?))
+        phone?          (mf/with-memo [] (touch/phone?))
+        compact?        (fn [] (touch/compact-workspace? (.-innerWidth js/window) primary-coarse? phone?))
+        compact*        (mf/use-state compact?)]
+    (mf/with-effect [primary-coarse?]
+      (when primary-coarse?
+        (let [key (events/listen js/window "resize" #(reset! compact* (compact?)))]
+          #(events/unlistenByKey key))))
+    (deref compact*)))
+
+(defn- use-panels-on-demand
+  "On a tablet in a narrow window (`compact`): the panel that shows what
+  was asked for opens, the layers, assets or tokens on the left as the
+  user switches to them (also by a shortcut), the comments and the
+  history on the right; and none is left open once the panels dock
+  again."
+  [compact layout drawing-tool]
+  (let [left-section (cond
+                       (contains? layout :layers) :layers
+                       (contains? layout :assets) :assets
+                       (contains? layout :tokens) :tokens)
+        comments?    (= drawing-tool :comments)
+        history?     (contains? layout :document-history)
+        first-left   (mf/use-ref true)]
+
+    (mf/with-effect [left-section]
+      (if (mf/ref-val first-left)
+        (mf/set-ref-val! first-left false)
+        (when compact
+          (st/emit! (dwc/open-panel :left)))))
+
+    (mf/with-effect [comments? history?]
+      (when (and compact (or comments? history?))
+        (st/emit! (dwc/open-panel :right))))
+
+    (mf/with-effect [compact]
+      (when-not compact
+        (st/emit! dwc/close-panel)))))
 
 (defn- use-timeline-visible?
   "Whether the animation timeline is docked under the workspace."
@@ -73,7 +123,7 @@
 
 (mf/defc workspace-content*
   {::mf/private true}
-  [{:keys [file layout page wglobal]}]
+  [{:keys [file layout page wglobal compact]}]
 
   (let [palete-size (mf/use-state nil)
         selected    (mf/deref refs/selected-shapes)
@@ -130,7 +180,11 @@
          (fn [size]
            (reset! palete-size size)))
 
-        node-ref (use-resize-observer on-resize)]
+        node-ref (use-resize-observer on-resize)
+
+        panel    (mf/deref ref:compact-panel)]
+
+    (use-panels-on-demand compact layout (get drawing :tool))
 
     ;; the window gone while dragged, it shows next where it was left
     (mf/with-effect [pip? hidden?]
@@ -138,6 +192,9 @@
         (reset! drag-frame* nil)))
 
     [:*
+     (when (and ^boolean compact (not ^boolean hide-ui?))
+       [:> compact-bar* {:open panel}])
+
      (when (not ^boolean hide-ui?)
        [:> palette* {:layout layout
                      :on-change-size on-resize-palette}])
@@ -193,7 +250,9 @@
                      :file file
                      :selected selected
                      :section options-mode
-                     :drawing-tool (get drawing :tool)}])
+                     :drawing-tool (get drawing :tool)
+                     :compact compact
+                     :panel panel}])
 
      ;; the prototype in a window over it all (Shift + Space)
      [:> prototype-preview* {:file-id (get file :id)}]
@@ -246,7 +305,7 @@
 
 (mf/defc workspace-inner*
   {::mf/private true}
-  [{:keys [page-id file-id file layout wglobal]}]
+  [{:keys [page-id file-id file layout wglobal compact]}]
   (let [page-ref (mf/with-memo [file-id page-id]
                    (make-page-ref file-id page-id))
         page     (mf/deref page-ref)]
@@ -265,7 +324,8 @@
       [:> workspace-content* {:file file
                               :page page
                               :wglobal wglobal
-                              :layout layout}]
+                              :layout layout
+                              :compact compact}]
       [:> workspace-loader*])))
 
 (mf/defc workspace*
@@ -275,6 +335,7 @@
   (let [layout           (mf/deref refs/workspace-layout)
         wglobal          (mf/deref refs/workspace-global)
         timeline?        (use-timeline-visible? layout)
+        compact?         (use-compact?)
 
         team-ref         (mf/with-memo [team-id]
                            (make-team-ref team-id))
@@ -344,7 +405,9 @@
          [:> modal-container*]
          [:> components-debugger*]
          [:section {:class (stl/css-case :workspace true
-                                         :with-bottom-dock timeline?)
+                                         :with-bottom-dock timeline?
+                                         :compact compact?)
+                    :data-compact (when compact? "true")
                     :style {:background-color background-color
                             :touch-action "none"
                             :position "relative"}}
@@ -355,7 +418,8 @@
               :file-id file-id
               :file file
               :wglobal wglobal
-              :layout layout}])
+              :layout layout
+              :compact compact?}])
           (when (or (not (and file-loaded? page-id))
                     ;; in wasm renderer, extend the pixel loader until the first frame is rendered
                     ;; but do not apply it when switching pages

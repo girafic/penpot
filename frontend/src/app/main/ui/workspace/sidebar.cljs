@@ -118,7 +118,7 @@
 
 (mf/defc left-sidebar*
   {::mf/memo true}
-  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens]}]
+  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown]}]
   (let [options-mode   (mf/deref refs/options-mode-global)
         project        (mf/deref refs/project)
         file-id        (get file :id)
@@ -168,6 +168,8 @@
 
         aside-class
         (stl/css-case :left-sidebar      true
+                      :compact           compact
+                      :shown             shown
                       :global/two-row    (<= width 300)
                       :global/three-row  (and (> width 300) (<= width 400))
                       :global/four-row   (> width 400))
@@ -182,6 +184,9 @@
               :data-testid "left-sidebar"
               :data-width (str width)
               :class aside-class
+              ;; a closed panel stays (its layers need not be built
+              ;; again), out of the way of the keys and the readers
+              :inert (and compact (not shown))
               :on-context-menu dom/prevent-default-context-menu
               :style {:--left-sidebar-width (dm/str width "px")}}
 
@@ -190,10 +195,11 @@
                         :project project
                         :class (stl/css :left-sidebar-header)}]
 
-      [:div {:on-pointer-down on-pointer-down
-             :on-lost-pointer-capture on-lost-pointer-capture
-             :on-pointer-move on-pointer-move
-             :class (stl/css :left-sidebar-resize-area)}]
+      (when-not compact
+        [:div {:on-pointer-down on-pointer-down
+               :on-lost-pointer-capture on-lost-pointer-capture
+               :on-pointer-move on-pointer-move
+               :class (stl/css :left-sidebar-resize-area)}])
 
       (cond
         (true? shortcuts?)
@@ -209,7 +215,9 @@
                             :selected (name section)
                             :on-change on-tab-change
                             :class (stl/css :left-sidebar-tabs)
-                            :action-button-position "start"
+                            ;; a panel that floats over the canvas folds
+                            ;; into none: no button to fold it
+                            :action-button-position (when-not compact "start")
                             :action-button tabs-action-button}
 
           (case section
@@ -283,7 +291,7 @@
         [:> history-toolbox*]])]))
 
 (mf/defc right-sidebar*
-  [{:keys [layout section file-id page-id drawing-tool active-tokens] :as props}]
+  [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown] :as props}]
   (let [is-comments?     (= drawing-tool :comments)
         is-history?      (contains? layout :document-history)
         is-inspect?      (= section :inspect)
@@ -325,19 +333,22 @@
      [:> (mf/provider ctx/active-tokens-by-type) {:value active-tokens-by-type}
       [:aside
        {:class (stl/css-case :right-sidebar true
+                             :compact compact
+                             :shown shown
                              :not-expand (not can-be-expanded?)
                              :expanded (or is-debug? (> width right-sidebar-default-width)))
 
         :id "right-sidebar-aside"
         :data-testid "right-sidebar"
         :data-size (str width)
+        :inert (and compact (not shown))
         :on-context-menu dom/prevent-default-context-menu
         :style {:--right-sidebar-width (cond
                                          is-debug? (dm/str right-sidebar-default-max-width "px")
                                          can-be-expanded? (dm/str width "px")
                                          :else (dm/str right-sidebar-default-width "px"))}}
 
-       (when can-be-expanded?
+       (when (and can-be-expanded? (not compact))
          [:div {:class (stl/css :resize-area)
                 :on-pointer-down on-pointer-down
                 :on-lost-pointer-capture on-lost-pointer-capture
@@ -362,7 +373,7 @@
             [:> options-toolbox* props]))]]]]))
 
 (mf/defc sidebar*
-  [{:keys [layout file file-id page-id section drawing-tool selected]}]
+  [{:keys [layout file file-id page-id section drawing-tool selected compact panel]}]
   (let [tokens-lib
         (mf/deref refs/tokens-lib)
 
@@ -402,11 +413,15 @@
 
     [:> (mf/provider ctx/tokens-lib) {:value tokens-lib}
      [:> (mf/provider ctx/tokens-status) {:value tokens-status}
-      (if (:collapse-left-sidebar layout)
+      ;; floating over the canvas (`compact`), the left panel folds
+      ;; into no button: the bar over the canvas opens it
+      (if (and (:collapse-left-sidebar layout) (not compact))
         [:> collapsed-button*]
         [:> left-sidebar* {:layout layout
                            :file file
                            :page-id page-id
+                           :compact compact
+                           :shown (= panel :left)
                            :tokens-lib tokens-lib
                            :tokens-status tokens-status
                            :active-tokens active-tokens-force-set
@@ -421,6 +436,8 @@
                           :file-id file-id
                           :page-id page-id
                           :tokens-lib tokens-lib
+                          :compact compact
+                          :shown (= panel :right)
                           :active-tokens (if tokenscript?
                                            tokenscript-resolved-active-tokens
                                            resolved-active-tokens)}]]]))

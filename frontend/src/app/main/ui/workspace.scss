@@ -39,6 +39,26 @@
     --workspace-bottom-dock-height: #{px2rem(240)};
     --workspace-height: calc(100vh - var(--workspace-bottom-dock-height));
   }
+
+  // On a tablet in a narrow window (see `compact-bar*`): a bar over the
+  // canvas, the canvas as wide as the window, and the sidebars floating
+  // over it as panels (`sidebar.scss`), so their columns take no room.
+  &.compact {
+    --workspace-compact-bar-height: #{px2rem(44)};
+    --workspace-height: calc(100vh - var(--workspace-compact-bar-height));
+
+    grid-template:
+      "bar bar bar" auto
+      "left-sidebar viewport right-sidebar" minmax(0, 1fr)
+      "bottom-dock bottom-dock bottom-dock" auto
+      / auto 1fr auto;
+  }
+
+  &.compact.with-bottom-dock {
+    --workspace-height: calc(
+      100vh - var(--workspace-compact-bar-height) - var(--workspace-bottom-dock-height)
+    );
+  }
 }
 
 .workspace-loader {

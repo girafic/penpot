@@ -12,12 +12,18 @@
   tool starts, so that a second finger still makes a gesture of it.
   Once a pen was used, a finger alone moves the canvas and only the pen
   draws and selects (see `touch/fingers-pan?`). A mouse and a pen go to
-  the viewport as they come."
+  the viewport as they come.
+
+  While a panel floats over the canvas (a tablet in a narrow window, see
+  `app.main.data.workspace.compact`), a tap of a finger, a pen or a
+  mouse only closes it: a press waits until it moves to reach its tool,
+  and a press that lifts where it went down reaches none."
   (:require
    [app.common.data.macros :as dm]
    [app.common.geom.point :as gpt]
    [app.common.math :as mth]
    [app.main.data.workspace :as dw]
+   [app.main.data.workspace.compact :as dwc]
    [app.main.data.workspace.undo :as dwu]
    [app.main.store :as st]
    [app.main.ui.workspace.viewport.viewport-ref :as uwvv]
@@ -41,6 +47,17 @@
 (def long-press-ms
   "How long a finger stays still for its context menu."
   500)
+
+(def closing-click-ms
+  "How long after a tap closed a panel the click the browser sends for
+  it may come: it is none."
+  700)
+
+(defn- panel-open?
+  "Whether a panel floats over the canvas (see
+  `app.main.data.workspace.compact`): a tap only closes it."
+  []
+  (some? (dwc/get-panel @st/state)))
 
 (def hover-wait-ms
   "How long a finger waits at most for the shape under it to be found
@@ -139,11 +156,19 @@
                                       :count 0 :t0 0 :last nil :tapping false :click nil
                                       :press nil :press-timer nil :other false :latest nil
                                       :starting nil :lifted nil :rendered 0
-                                      :dx 0 :dy 0 :scale 1 :middle nil :raf 0}]
+                                      :dx 0 :dy 0 :scale 1 :middle nil :raf 0
+                                      :pointer nil :noclick 0}]
                            (mf/set-ref-val! g-ref g)
                            g))
 
         _           (set! (.-rendered g) (js/performance.now))
+
+        ;; a tap closed the panel over the canvas: nothing else of it,
+        ;; nor its click, reaches the tool
+        close-panel!
+        (fn []
+          (set! (.-noclick g) (+ (js/performance.now) closing-click-ms))
+          (st/emit! dwc/close-panel))
 
         handler     (fn [k] (unchecked-get (mf/ref-val handlers-ref) k))
 
@@ -260,14 +285,27 @@
                         ;; where it is, now: the shape under it is found
                         ;; meanwhile, as under a mouse that moved there
                         ((handler "move") event)
-                        (set! (.-timer g) (ts/schedule hold-ms #(start-tool! nil))))))
+                        ;; with a panel over the canvas, only a move
+                        ;; starts its tool: lifted where it went down, it
+                        ;; closes the panel (see `on-up`)
+                        (when-not (panel-open?)
+                          (set! (.-timer g) (ts/schedule hold-ms #(start-tool! nil)))))))
               (start-gesture!))))
 
         on-down
         (mf/use-fn
          (fn [^js event]
-           (if (or (not= "touch" (.-pointerType event)) (replayed? event))
-             ((handler "down") event)
+           (cond
+             (or (replayed? event) (not= "touch" (.-pointerType event)))
+             ;; a pen or a mouse with a panel over the canvas waits
+             ;; until it moves (see `on-move`), its main button only
+             (if (and (not (replayed? event))
+                      (zero? (.-button event))
+                      (panel-open?))
+               (set! (.-pointer g) #js {:event event :start (client-point event)})
+               ((handler "down") event))
+
+             :else
              (down! event false))))
 
         ;; a finger on a part of the canvas with its own handler: it waits
@@ -285,7 +323,15 @@
         (mf/use-fn
          (fn [^js event]
            (if (not= "touch" (.-pointerType event))
-             ((handler "move") event)
+             (let [^js held (.-pointer g)]
+               (if (and (some? held)
+                        (= (.-pointerId event) (.-pointerId (.-event held))))
+                 ;; a pen or a mouse that waited, moved: it drags
+                 (when (> (gpt/distance (client-point event) (.-start held)) slop-px)
+                   (set! (.-pointer g) nil)
+                   ((handler "down") (.-event held))
+                   ((handler "move") event))
+                 ((handler "move") event)))
              (let [id  (.-pointerId event)
                    pt  (client-point event)
                    k   (some #(when (= id (second %)) %) (keys (.-points g)))]
@@ -318,26 +364,45 @@
         (mf/use-fn
          (fn [^js event]
            (if (not= "touch" (.-pointerType event))
-             ((handler "up") event)
+             (let [^js held (.-pointer g)]
+               (if (and (some? held)
+                        (= (.-pointerId event) (.-pointerId (.-event held))))
+                 ;; a pen or a mouse that waited, lifted where it went
+                 ;; down: it closes the panel and does no more
+                 (do (set! (.-pointer g) nil)
+                     (when (dwc/closing-tap? (.-start held) (client-point event) false slop-px)
+                       (close-panel!)))
+                 ((handler "up") event)))
              (let [id (.-pointerId event)
                    k  (some #(when (= id (second %)) %) (keys (.-points g)))]
                (when (some? k)
                  (set! (.-points g) (dissoc (.-points g) k))
                  (case (.-mode g)
                    ;; a tap: its tool starts and ends at once, once the
-                   ;; shape under it is known
+                   ;; shape under it is known; with a panel over the
+                   ;; canvas it only closes the panel
                    :pending (let [^js held (.-held g)]
                               (clear-timer!)
                               (set! (.-held g) nil)
-                              (set! (.-tapping g) true)
-                              (when-hovered
-                               (fn []
-                                 (deliver-down! held)
-                                 ((handler "up") event)
-                                 (set! (.-tapping g) false)
-                                 (when-let [click (.-click g)]
-                                   (set! (.-click g) nil)
-                                   ((handler "click") click)))))
+                              (if (and (panel-open?)
+                                       (dwc/closing-tap? (.-start g) (client-point event) false slop-px))
+                                (close-panel!)
+                                (do
+                                  (set! (.-tapping g) true)
+                                  (when-hovered
+                                   (fn []
+                                     (deliver-down! held)
+                                     ((handler "up") event)
+                                     (set! (.-tapping g) false)
+                                     (when-let [click (.-click g)]
+                                       (set! (.-click g) nil)
+                                       ((handler "click") click)))))))
+                   ;; a finger that moves the canvas (once a pen was
+                   ;; used) tapped: it closes a panel over the canvas
+                   :pan (when (and (= 1 (.-count g))
+                                   (not (.-moved g))
+                                   (panel-open?))
+                          (close-panel!))
                    ;; lifted before its tool got it: it ends once it starts
                    ;; (see `start-tool!`)
                    :starting (set! (.-lifted g) event)
@@ -365,8 +430,14 @@
         on-tap-click
         (mf/use-fn
          (fn [event]
-           (if (.-tapping g)
+           (cond
+             (< (js/performance.now) (.-noclick g))
+             (set! (.-noclick g) 0)
+
+             (.-tapping g)
              (set! (.-click g) event)
+
+             :else
              ((handler "click") event))))
 
         ;; a finger held opens the menu itself (see `long-press!`): the

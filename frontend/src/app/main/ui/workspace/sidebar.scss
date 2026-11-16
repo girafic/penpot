@@ -172,6 +172,33 @@
   overflow: hidden;
 }
 
+// Both sidebars on a tablet in a narrow window (see `compact-bar*`):
+// panels over the canvas, under the bar, each in the cell of its column
+// (which takes no room then), shown one at a time on request. A closed
+// one stays laid out (and `inert`): its layers need not be built again.
+
+.left-sidebar.compact,
+.right-sidebar.compact {
+  position: absolute;
+  inset-block-start: 0;
+  max-inline-size: calc(100vw - #{px2rem(48)});
+  box-shadow: 0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
+  visibility: hidden;
+
+  &.shown {
+    visibility: visible;
+  }
+}
+
+.left-sidebar.compact {
+  inset-inline-start: 0;
+  min-inline-size: 0;
+}
+
+.right-sidebar.compact {
+  inset-inline-end: 0;
+}
+
 // Component: history-content*
 
 .history-tab {

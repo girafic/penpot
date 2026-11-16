@@ -1,0 +1,48 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS INC
+
+@use "ds/_borders.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/_utils.scss" as *;
+@use "ds/typography.scss" as *;
+
+// the row of the workspace over the canvas (`.workspace.compact`): the
+// button of each panel on its side, as large as a finger
+.compact-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-s);
+  block-size: var(--workspace-compact-bar-height);
+  padding-inline: var(--sp-s);
+  border-block-end: $b-1 solid var(--color-background-quaternary);
+  background-color: var(--color-background-primary);
+}
+
+.panel-button {
+  @include use-typography("body-medium");
+
+  display: flex;
+  align-items: center;
+  gap: var(--sp-xs);
+  block-size: $sz-36;
+  padding-inline: var(--sp-s) var(--sp-m);
+  border: none;
+  border-radius: $br-8;
+  background-color: transparent;
+  color: var(--color-foreground-secondary);
+  touch-action: manipulation;
+
+  &.pressed {
+    background-color: var(--color-background-quaternary);
+    color: var(--color-foreground-primary);
+  }
+}
+
+.panel-label {
+  white-space: nowrap;
+}
