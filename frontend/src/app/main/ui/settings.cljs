@@ -12,7 +12,7 @@
    [app.main.refs :as refs]
    [app.main.router :as rt]
    [app.main.store :as st]
-   [app.main.ui.dashboard.phone-drawer :refer [drawer-toggle*]]
+   [app.main.ui.dashboard.phone-drawer :refer [drawer-toggle* use-narrow-tablet]]
    [app.main.ui.hooks :as hooks]
    [app.main.ui.modal :refer [modal-container*]]
    [app.main.ui.settings.change-email]
@@ -44,8 +44,10 @@
         profile      (mf/deref refs/profile)
 
         ;; a phone shows the page alone: the sidebar comes over it as a
-        ;; drawer, as in the dashboard
+        ;; drawer, as in the dashboard; so does a tablet in a narrow
+        ;; window, its page as on a desktop
         phone?       (mf/with-memo [] (touch/phone?))
+        narrow?      (use-narrow-tablet phone?)
         drawer*      (mf/use-state false)
         drawer?      (deref drawer*)
         open-drawer  (mf/use-fn #(reset! drawer* true))
@@ -69,8 +71,9 @@
      [:> modal-container*]
      [:section {:class (stl/css :dashboard)
                 :data-phone (dm/str phone?)
+                :data-narrow (when narrow? "true")
                 :data-drawer (when drawer? "open")}
-      (when phone?
+      (when (or phone? narrow?)
         [:> drawer-toggle* {:is-open drawer?
                             :on-open open-drawer
                             :on-close close-drawer}])

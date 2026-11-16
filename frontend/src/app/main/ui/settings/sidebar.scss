@@ -33,6 +33,11 @@
   padding-block-start: calc(env(safe-area-inset-top) + var(--sp-l));
 }
 
+// and on a tablet in a narrow window
+[data-narrow="true"] .dashboard-sidebar {
+  @include phone.drawer;
+}
+
 [data-drawer="open"] .dashboard-sidebar {
   @include phone.drawer-open;
 }

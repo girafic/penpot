@@ -75,14 +75,9 @@
   only when it changes, and none at all on a desktop."
   []
   (let [primary-coarse? (mf/with-memo [] (touch/primary-coarse?))
-        phone?          (mf/with-memo [] (touch/phone?))
-        compact?        (fn [] (touch/compact-workspace? (.-innerWidth js/window) primary-coarse? phone?))
-        compact*        (mf/use-state compact?)]
-    (mf/with-effect [primary-coarse?]
-      (when primary-coarse?
-        (let [key (events/listen js/window "resize" #(reset! compact* (compact?)))]
-          #(events/unlistenByKey key))))
-    (deref compact*)))
+        phone?          (mf/with-memo [] (touch/phone?))]
+    (hooks/use-window-rule #(touch/compact-workspace? % primary-coarse? phone?)
+                           (and primary-coarse? (not phone?)))))
 
 (defn- use-panels-on-demand
   "On a tablet in a narrow window (`compact`): the panel that shows what

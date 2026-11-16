@@ -28,6 +28,19 @@
   inline-size: 100%;
 }
 
+// a tablet in a narrow window (see `touch/narrow-dashboard?`) shows the
+// content alone, laid out as on a desktop: the sidebar is a drawer, as
+// on a phone, by the button at the top left, which the content leaves
+// room for
+.dashboard[data-narrow="true"] {
+  grid-template-columns: 100%;
+}
+
+[data-narrow="true"] .dashboard-content {
+  grid-column: 1;
+  padding-inline-start: px2rem(56);
+}
+
 // a phone shows the content alone, as wide as its screen, below its
 // notch; the sidebar comes over it from the left as a drawer (see
 // `app.main.ui.dashboard.phone-drawer`). The page itself scrolls, as a

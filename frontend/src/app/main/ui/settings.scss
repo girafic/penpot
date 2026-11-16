@@ -36,6 +36,17 @@
   border-block-start: $b-1 solid var(--color-background-quaternary);
 }
 
+// a tablet in a narrow window shows the page alone, laid out as on a
+// desktop, and the sidebar as a drawer (see `dashboard.scss`)
+.dashboard[data-narrow="true"] {
+  grid-template-columns: 100%;
+}
+
+[data-narrow="true"] .dashboard-content {
+  grid-column: 1;
+  padding-inline-start: px2rem(56);
+}
+
 // a phone shows the page alone, as wide as its screen, below its notch;
 // the sidebar comes over it from the left as a drawer (see
 // `app.main.ui.dashboard.phone-drawer`). The page itself scrolls, as the

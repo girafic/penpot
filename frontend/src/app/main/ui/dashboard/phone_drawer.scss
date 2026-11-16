@@ -4,6 +4,8 @@
 //
 // Copyright (c) KALEIDOS SUBSIDIARY SL
 
+@use "ds/_utils.scss" as *;
+
 // sticky as the header (see `.dashboard-header`), not fixed: when the
 // page gives as rubber at its ends, Safari moves the page with its header
 // and leaves what is fixed where it was on the screen. As high as nothing,
@@ -24,6 +26,12 @@
   position: absolute;
   inset-block-start: calc(env(safe-area-inset-top) + var(--sp-s));
   inset-inline-start: calc(env(safe-area-inset-left) + var(--sp-s));
+}
+
+// a tablet's header is that of a desktop, its title lower
+:global([data-narrow="true"]) .drawer-button {
+  inset-block-start: px2rem(24);
+  inset-inline-start: var(--sp-m);
 }
 
 .drawer-backdrop {

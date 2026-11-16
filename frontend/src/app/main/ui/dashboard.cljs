@@ -29,7 +29,7 @@
    [app.main.ui.dashboard.import]
    [app.main.ui.dashboard.layout-toggle :as lt]
    [app.main.ui.dashboard.libraries :refer [libraries-page*]]
-   [app.main.ui.dashboard.phone-drawer :refer [drawer-toggle*]]
+   [app.main.ui.dashboard.phone-drawer :refer [drawer-toggle* use-narrow-tablet]]
    [app.main.ui.dashboard.projects :refer [projects-section*]]
    [app.main.ui.dashboard.search :refer [search-page*]]
    [app.main.ui.dashboard.sidebar :refer [sidebar*]]
@@ -327,8 +327,10 @@
         layout          (deref layout*)
 
         ;; a phone shows the content alone: the sidebar comes over it
-        ;; from the left as a drawer, by the button at its top left
+        ;; from the left as a drawer, by the button at its top left; so
+        ;; does a tablet in a narrow window, its content as on a desktop
         phone?          (mf/with-memo [] (touch/phone?))
+        narrow?         (use-narrow-tablet phone?)
         drawer*         (mf/use-state false)
         drawer?         (deref drawer*)
         open-drawer     (mf/use-fn #(reset! drawer* true))
@@ -397,8 +399,9 @@
      [:main {:class (stl/css :dashboard)
              :key (dm/str (:id team))
              :data-phone (dm/str phone?)
+             :data-narrow (when narrow? "true")
              :data-drawer (when drawer? "open")}
-      (when phone?
+      (when (or phone? narrow?)
         [:> drawer-toggle* {:is-open drawer?
                             :on-open open-drawer
                             :on-close close-drawer}])

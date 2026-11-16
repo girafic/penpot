@@ -685,6 +685,21 @@
             (dom/blur! (dom/get-target event))
             (on-close))))))))
 
+(defn use-window-rule
+  "Whether `(rule window-width)` holds for the browser window, as it
+  resizes (also as a tablet turns or gives Penpot another part of its
+  screen): a render only when the answer changes, and no listening at
+  all unless `listen?` (where the answer never changes, a desktop)."
+  [rule listen?]
+  (let [check  (fn [] (rule (.-innerWidth globals/window)))
+        value* (mf/use-state check)]
+    (mf/with-effect [listen?]
+      (when listen?
+        (let [on-resize #(reset! value* (check))]
+          (.addEventListener globals/window "resize" on-resize)
+          #(.removeEventListener globals/window "resize" on-resize))))
+    (deref value*)))
+
 (defn use-window-size
   "`[width height]` of the browser window, as it resizes: also as a
   tablet turns or gives Penpot another part of its screen."

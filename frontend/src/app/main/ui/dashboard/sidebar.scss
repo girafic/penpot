@@ -35,9 +35,11 @@
   background-color: var(--color-background-primary);
 }
 
-// on a phone a drawer from the left, over the content, out of view until
-// the button at its top left opens it (see `dashboard*`)
-[data-phone="true"] .dashboard-sidebar {
+// on a phone, and on a tablet in a narrow window, a drawer from the left,
+// over the content, out of view until the button at its top left opens
+// it (see `dashboard*`)
+[data-phone="true"] .dashboard-sidebar,
+[data-narrow="true"] .dashboard-sidebar {
   @include phone.drawer;
 }
 
