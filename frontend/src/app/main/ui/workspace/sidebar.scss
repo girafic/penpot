@@ -179,8 +179,17 @@
 
 .left-sidebar.compact,
 .right-sidebar.compact {
+  // what they hold leaves room for a header of 52 px above it, which
+  // the bar shows instead (see `compact-bar*`)
+  --workspace-panel-room: calc(100vh - var(--workspace-compact-bar-height));
+  --workspace-height: calc(
+    var(--workspace-panel-room) - var(--workspace-bottom-dock-height, 0px) + #{px2rem(52)}
+  );
+
   position: absolute;
   inset-block-start: 0;
+  block-size: calc(var(--workspace-height) - #{px2rem(52)});
+  max-block-size: none;
   max-inline-size: calc(100vw - #{px2rem(48)});
   box-shadow: 0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
   visibility: hidden;
@@ -191,11 +200,13 @@
 }
 
 .left-sidebar.compact {
+  grid-template: "content resize" minmax(0, 1fr) / 1fr 0;
   inset-inline-start: 0;
   min-inline-size: 0;
 }
 
 .right-sidebar.compact {
+  grid-template-rows: minmax(0, 1fr);
   inset-inline-end: 0;
 }
 

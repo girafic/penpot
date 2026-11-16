@@ -190,10 +190,13 @@
               :on-context-menu dom/prevent-default-context-menu
               :style {:--left-sidebar-width (dm/str width "px")}}
 
-      [:> left-header* {:file file
-                        :layout layout
-                        :project project
-                        :class (stl/css :left-sidebar-header)}]
+      ;; floating over the canvas, the panel leaves its header to the
+      ;; bar over the canvas (see `compact-bar*`)
+      (when-not compact
+        [:> left-header* {:file file
+                          :layout layout
+                          :project project
+                          :class (stl/css :left-sidebar-header)}])
 
       (when-not compact
         [:div {:on-pointer-down on-pointer-down
@@ -354,9 +357,10 @@
                 :on-lost-pointer-capture on-lost-pointer-capture
                 :on-pointer-move on-pointer-move}])
 
-       [:> right-header* {:file-id file-id
-                          :layout layout
-                          :page-id page-id}]
+       (when-not compact
+         [:> right-header* {:file-id file-id
+                            :layout layout
+                            :page-id page-id}])
 
        [:div {:class (stl/css :right-sidebar-content)}
         (cond

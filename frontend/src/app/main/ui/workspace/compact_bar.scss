@@ -46,3 +46,37 @@
 .panel-label {
   white-space: nowrap;
 }
+
+// the header of the left sidebar, as wide as room allows: the menu
+// places itself by `--left-sidebar-width` (see `main_menu.scss`)
+.bar-left {
+  --left-sidebar-width: clamp(#{px2rem(160)}, 32vw, #{px2rem(280)});
+
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: var(--left-sidebar-width);
+  min-inline-size: 0;
+}
+
+.bar-left .bar-header {
+  padding: 0;
+  min-block-size: 0;
+}
+
+.bar-right {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+// a window too narrow for the names of the buttons keeps their icons
+@media (width < 900px) {
+  .panel-label {
+    display: none;
+  }
+
+  .panel-button {
+    padding-inline: var(--sp-s);
+  }
+}

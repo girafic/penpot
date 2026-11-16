@@ -193,10 +193,14 @@
 
     [:*
      (when (and ^boolean compact (not ^boolean hide-ui?))
-       [:> compact-bar* {:open panel}])
+       [:> compact-bar* {:open panel
+                         :file file
+                         :layout layout
+                         :page-id page-id}])
 
      (when (not ^boolean hide-ui?)
        [:> palette* {:layout layout
+                     :compact compact
                      :on-change-size on-resize-palette}])
 
      [:section
