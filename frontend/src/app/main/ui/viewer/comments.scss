@@ -118,7 +118,7 @@
 // (see `phone-sheet/sheet*`)
 [data-phone="true"] .comments-sidebar {
   position: fixed;
-  inset-inline: 0;
+  inset-inline: var(--phone-sheet-inline, 0);
   inset-block: auto 0;
   inline-size: auto;
   block-size: 85dvh;

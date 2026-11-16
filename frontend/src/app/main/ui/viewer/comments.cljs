@@ -141,7 +141,7 @@
 ;; a phone shows an open thread at the bottom of its screen (see
 ;; `cmt/comment-floating-thread*`)
 (def ^:private ref:phone?
-  (l/derived #(true? (dm/get-in % [:viewer-local :phone?])) st/state))
+  (l/derived dv/fills-screen? st/state))
 
 (mf/defc comments-layer
   {::mf/props :obj}

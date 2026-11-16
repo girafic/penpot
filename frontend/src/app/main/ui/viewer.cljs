@@ -617,12 +617,19 @@
         ;; a board stands, the phone shows it turned or its counterpart, as
         ;; a device does (see `dv/phone-hold`)
         phone?      (and (not preview) (true? (:phone? local)))
+        ;; on a tablet a board too big for a phone fills its screen as on
+        ;; a phone; a phone's board keeps its device there (see
+        ;; `dv/board-fills-screen?`), decided on the board as it is
+        ;; drawn, before it turns
+        drawn       (get (:frames base-page) index)
+        fills?      (dv/board-fills-screen? phone? (true? (:tablet? local)) preview drawn)
+        tablet-fill? (and fills? (not phone?))
         ;; on a phone the page as a whole instead of a board (see
         ;; `app.main.data.viewer.canvas`): no board meanwhile
         canvas?     (dvc/canvas-shown? (and phone? wasm? (contains? cf/flags :phone-canvas))
                                        {:canvas canvas :index index :section section})
-        turn-choice (if phone? "auto" device-choice)
-        turn-hold   (if phone? (dv/phone-hold (:viewport-size local)) device-hold)
+        turn-choice (if fills? "auto" device-choice)
+        turn-hold   (if fills? (dv/phone-hold (:viewport-size local)) device-hold)
         held?     (and (= section :interactions) (some? turn-hold))
 
         ;; The page as it is, but for the boards that show turned: only
@@ -662,12 +669,11 @@
         zoom-type (:zoom-type local)
 
         frames    (:frames page)
-        drawn     (get (:frames base-page) index)
         frame     (show-board drawn)
         shown     (mf/with-memo [base-page drawn section turn-choice turn-hold]
                     (when (and (= section :interactions) (some? drawn))
                       (dvt/shown (:all-frames base-page) drawn turn-choice turn-hold)))
-        device    (when-not phone? (:device shown))
+        device    (when-not fills? (:device shown))
 
         ;; What the board on screen plays on, its timeline or the
         ;; animations of the component copies in it (see `dv/board-clock`).
@@ -768,7 +774,7 @@
 
         ;; the screen it shows in: of its device, or on a phone the part
         ;; of the page the browser shows (see `phone-screen`)
-        screen       (or device (when phone? (phone-screen (:viewport-size local) zoom)))
+        screen       (or device (when fills? (phone-screen (:viewport-size local) zoom)))
 
         ;; whether the board shows as a screen, its overlays on it as
         ;; its page scrolls (see `viewer-wrapper`), and how far those
@@ -777,7 +783,7 @@
         on-screen?   (or (some? screen) (some? (dvs/screen-h frame)))
         ;; turned in a device, its layers are where the screen turned has
         ;; them; a phone shows less of it (see `phone-screen`)
-        drops?       (or phone? (not (:turned? shown)))
+        drops?       (or fills? (not (:turned? shown)))
         overlay-drop (when drops? (overlay-drop frame screen))
 
         click-on-screen
@@ -997,10 +1003,10 @@
     ;; as wide as the screen of its device, or, in the preview and on a
     ;; phone, fitted, filled or as wide as it is as it resizes or turns;
     ;; at 100 % as it is
-    (mf/with-effect [preview phone? (:viewport-size local) (:id frame) device]
+    (mf/with-effect [preview fills? (:viewport-size local) (:id frame) device]
       (let [framed? (mf/ref-val framed-ref)]
         (mf/set-ref-val! framed-ref (some? device))
-        (when (and (some? frame) (or preview phone? (some? device) framed?))
+        (when (and (some? frame) (or preview fills? (some? device) framed?))
           (st/emit! dv/refit-zoom))))
 
     (mf/with-effect [preview]
@@ -1082,9 +1088,15 @@
     ;; two fingers held on a phone open its sheet, and on a desktop that
     ;; plays one Alt+O opens and closes it; what docks at its bottom, a
     ;; comment, stays above its keyboard
-    (phone-sheet/use-two-finger-hold! (and phone? (not canvas?)) open-sheet!)
-    (phone-sheet/use-sheet-key! (and phone? (not canvas?)) toggle-sheet!)
-    (phone-sheet/use-keyboard-inset! phone?)
+    (phone-sheet/use-two-finger-hold! (and fills? (not canvas?)) open-sheet!)
+    (phone-sheet/use-sheet-key! (and fills? (not canvas?)) toggle-sheet!)
+    (phone-sheet/use-keyboard-inset! fills?)
+
+    ;; a board that stops filling the screen of a tablet (one made for a
+    ;; phone, in its device) takes its bars back: no sheet stays open
+    (mf/with-effect [fills?]
+      (when-not fills?
+        (reset! sheet* false)))
 
     ;; the canvas has its sheet docked: going to a board or back, none
     ;; opens by itself, but by the switch of the sheet, which keeps it
@@ -1097,7 +1109,7 @@
     ;; screen does, its fixed layers staying
     ;; (the canvas of a phone moves by its own gestures)
     (dds/use-touch-rubber! viewer-section-ref
-                           (and phone? (= section :interactions) (not canvas?))
+                           (and fills? (= section :interactions) (not canvas?))
                            (some-> frame :fills first :fill-color))
 
     ;; a finger that scrolled the screen taps nothing as it lifts
@@ -1290,8 +1302,11 @@
              fonts (into #{} (keep :font-id) text-nodes)]
          (run! fonts/ensure-loaded! fonts))))
 
-    ;; what the page as a whole shows by (see `viewer.scss`)
-    (hooks/use-root-attribute "data-page-phone" (when phone? "true"))
+    ;; what the page as a whole shows by (see `viewer.scss`): laid out as
+    ;; on a phone while its board fills the screen, on a tablet too, its
+    ;; sheets narrower there
+    (hooks/use-root-attribute "data-page-phone" (when fills? "true"))
+    (hooks/use-root-attribute "data-page-tablet" (when tablet-fill? "true"))
     (hooks/use-root-attribute "data-page-device-only" (when device-only? "true"))
 
     [:div#viewer-layout
@@ -1302,7 +1317,7 @@
       :data-fullscreen fullscreen?
       :data-force-visible (:show-thumbnails local)
       :data-preview (true? preview)
-      :data-phone phone?
+      :data-phone fills?
       ;; the device alone, on the workspace (see `.window.framed` of
       ;; the preview)
       :data-device-only device-only?}
@@ -1378,7 +1393,7 @@
              :viewer-pagination viewer-pagination
              :interactions-mode interactions-mode
              :share-id share-id
-             :phone phone?
+             :phone fills?
              ;; back on a phone to the interactions, its options open
              :on-back #(reset! sheet* true)}]
 
@@ -1431,18 +1446,18 @@
      ;; on a phone the board alone: two fingers held open what the
      ;; bars hold elsewhere, which a note tells each time the prototype
      ;; shows, once its board does, above its controls when they show
-     (when (and phone? drawn? hint? (not sheet?) (not canvas?))
+     (when (and fills? drawn? hint? (not sheet?) (not canvas?))
        [:> phone-sheet/hold-hint* {:on-hide hide-hint :raised controls?}])
 
      ;; the controls of its boards and its animation at hand, as chosen
      ;; in the sheet
-     (when (and phone? drawn? controls? (not sheet?) (not canvas?))
+     (when (and fills? drawn? controls? (not sheet?) (not canvas?))
        [:> phone-sheet/screen-controls* {:index index
                                          :total (count (:frames page))
                                          :timeline timeline}])
 
      ;; on the canvas it stays, docked at the bottom
-     (when (and phone? (or sheet? canvas?))
+     (when (and fills? (or sheet? canvas?))
        [:> phone-sheet/phone-sheet*
         {:page page
          :file file
@@ -1455,7 +1470,9 @@
          :is-docked canvas?
          :show-controls controls?
          :on-show-controls #(reset! controls* %)
-         :has-canvas (and wasm? (contains? cf/flags :phone-canvas))
+         ;; the canvas of the page as a whole is a phone's (see
+         ;; `canvas?`): a tablet shows the page in the editor
+         :has-canvas (and phone? wasm? (contains? cf/flags :phone-canvas))
          :permissions permissions
          :section section
          :interactions-mode interactions-mode

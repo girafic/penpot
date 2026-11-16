@@ -12,28 +12,36 @@
    [app.common.geom.modifiers :as gm]
    [app.common.geom.point :as gpt]
    [app.common.geom.shapes :as gsh]
+   [app.main.data.viewer :as dv]
    [app.main.data.viewer.scroll :as dvs]
    [app.main.render-viewer-wasm :as rwv]
+   [app.main.store :as st]
    [app.main.ui.viewer.shapes :as shapes]
    [app.main.ui.viewer.viewport-common :as vpc]
    [app.render-wasm.api :as wasm.api]
    [app.util.timers :as ts]
-   [app.util.touch :as touch]
    [cuerdas.core :as str]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
+
+(def ^:private ref:fills-screen?
+  "Whether the board fills the screen of a phone or a tablet (see
+  `dv/fills-screen?`): drawn within its pixels, its hotspots settling."
+  (l/derived dv/fills-screen? st/state))
 
 (defn- canvas-dimensions
   "Physical canvas pixels (CSS layout size × DPR), matching the workspace
-  WASM path, and the DPR, lower on a phone for a board taller than the
-  screen (see `rwv/canvas-dpr`)."
-  [scale size]
+  WASM path, and the DPR, lower for a board taller than the screen that
+  fills the screen of a phone or a tablet (`limit?`, see
+  `rwv/canvas-dpr`)."
+  [scale size limit?]
   (let [css-w (js/Math.round (* scale (:base-width size)))
         css-h (js/Math.round (* scale (:base-height size)))
         ;; the screen, not the window: Safari's bars come and go as the
         ;; page scrolls, and each change would draw the board again
         dpr   (rwv/canvas-dpr (wasm.api/get-dpr) css-w css-h
                               (.-width js/screen) (.-height js/screen)
-                              (touch/phone?))]
+                              limit?)]
     {:width  (js/Math.round (* css-w dpr))
      :height (js/Math.round (* css-h dpr))
      :dpr    dpr}))
@@ -59,7 +67,7 @@
   meanwhile; nil without `follow?`. Taken for the board `frame-id`: when
   the board changes, the ones of the board before pose nothing."
   [modifiers-ref follow? frame-id]
-  (let [settle? (mf/with-memo [] (touch/phone?))
+  (let [settle? (mf/deref ref:fills-screen?)
         state*  (mf/use-state #(when (and follow? (not settle?))
                                  [frame-id (some-> modifiers-ref deref force)]))]
     (mf/with-effect [modifiers-ref follow? settle? frame-id]
@@ -213,7 +221,8 @@
   [{:keys [canvas-ref pass scale size vbox
            posed prepared-all prepared-frame class shape-filter
            objects frame scroll-ref scrolls fixed-layer pins sheet-root]}]
-  (let [{:keys [width height dpr]} (canvas-dimensions scale size)]
+  (let [limit?                       (mf/deref ref:fills-screen?)
+        {:keys [width height dpr]} (canvas-dimensions scale size limit?)]
     [:div {:data-scroll-layer scrolls
            :data-fixed-layer fixed-layer
            :style {:position "absolute"

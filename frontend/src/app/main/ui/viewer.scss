@@ -403,11 +403,13 @@
   transform: translateX(0);
 }
 
-/** PHONE: the board as wide as the screen, what the header and the bar at
-  the bottom hold in a sheet two fingers open (see `phone-sheet*`); the
-  page itself never bounces nor reloads by a pull, and is as high as what
-  the browser shows (`100vh` there is as high as without its bars: the
-  page scrolled, the board, its fixed layers and all) */
+/** PHONE, and a TABLET whose board fills its screen (`dv/fills-screen?`,
+  `data-phone` and `data-page-phone` then): the board as wide as the
+  screen, what the header and the bar at the bottom hold in a sheet two
+  fingers open (see `phone-sheet*`); the page itself never bounces nor
+  reloads by a pull, and is as high as what the browser shows (`100vh`
+  there is as high as without its bars: the page scrolled, the board, its
+  fixed layers and all) */
 :global(html[data-page-phone="true"]),
 :global([data-page-phone="true"] body) {
   overscroll-behavior: none;

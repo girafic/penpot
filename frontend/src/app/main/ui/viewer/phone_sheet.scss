@@ -36,11 +36,18 @@
   --phone-sheet-radius: #{$br-8};
 }
 
+// on a tablet whose board fills its screen (see `dv/fills-screen?`),
+// every sheet is at most 600 px wide, in the middle of its bottom: how
+// far it keeps from each side
+:global(:root[data-page-tablet="true"]) {
+  --phone-sheet-inline: max(0px, calc((100vw - #{px2rem(600)}) / 2));
+}
+
 // from the bottom, at most half as high as the screen: its grip stays,
 // what is under it scrolls. Square at its full height (see `.floating`)
 .sheet {
   position: fixed;
-  inset-inline: 0;
+  inset-inline: var(--phone-sheet-inline, 0);
   inset-block-end: var(--keyboard-inset, 0);
   z-index: deprecated.$z-index-4;
   display: flex;
