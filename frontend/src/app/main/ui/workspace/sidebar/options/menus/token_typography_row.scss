@@ -94,3 +94,12 @@
   inset-inline-end: px2rem(1);
   inset-block-start: px2rem(5);
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the
+// button that detaches a typography token shows without it
+:global(.touch-ui) .detach-button {
+  inline-size: auto;
+  max-inline-size: $sz-32;
+  opacity: 1;
+  pointer-events: auto;
+}

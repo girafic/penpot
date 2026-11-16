@@ -133,3 +133,9 @@
 
   padding-inline-start: var(--sp-xs);
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the grip that
+// reorders a stroke shows without it
+:global(.touch-ui) .stroke-data {
+  --reorder-icon-visibility: visible;
+}

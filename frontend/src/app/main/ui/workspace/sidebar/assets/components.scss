@@ -188,3 +188,9 @@
 .component-group-drop-space-small {
   height: var(--sp-xxs);
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the names of the
+// components in a grid show without it
+:global(.touch-ui) .component-item-grid-name {
+  display: flex;
+}

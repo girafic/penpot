@@ -752,3 +752,14 @@
   padding: 0;
   text-align: start;
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the actions of
+// an annotation and the grip that reorders a variant property show
+// without it
+:global(.touch-ui) .annotation-title-actions .annotation-title-icon-action {
+  display: flex;
+}
+
+:global(.touch-ui) .variant-property {
+  --reorder-icon-visibility: visible;
+}

@@ -334,3 +334,13 @@
 :global(.touch-ui) .element-actions {
   block-size: $sz-40;
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the buttons a
+// mouse finds by hovering a row show on every row
+:global(.touch-ui) .toggle-element,
+:global(.touch-ui) .block-element,
+:global(.touch-ui) .element-actions.selected .toggle-element,
+:global(.touch-ui) .element-actions.selected .block-element {
+  display: flex;
+  opacity: 1;
+}

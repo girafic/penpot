@@ -92,3 +92,9 @@
 .action-buttons {
   @extend %modal-action-btns;
 }
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the menu of a
+// group of assets shows without it
+:global(.touch-ui) .title-menu {
+  visibility: visible;
+}
