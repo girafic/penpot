@@ -266,7 +266,6 @@
         hover-disabled?      (mf/use-state false)
         hover-top-frame-id   (mf/use-state nil)
         frame-hover          (mf/use-state nil)
-        active-frames        (mf/use-state #{})
         canvas-init?         (mf/use-state false)
         initialized?         (mf/use-state false)
         dragging-guide-id*   (mf/use-state nil)
@@ -701,8 +700,9 @@
     (hooks/setup-hover-shapes page-id move-stream base-objects selected mod? hover measure-hover
                               hover-ids hover-top-frame-id @hover-disabled? focus zoom show-measures? read-only? transform)
     (hooks/setup-shortcuts path-editing? path-drawing? text-editing? grid-editing?)
-    ;; The renderer draws every board, animated or not
-    (hooks/setup-active-frames base-objects hover-ids selected active-frames zoom transform vbox nil)
+    ;; No active boards here: the renderer draws every board, and nothing
+    ;; read them (working them out tested every board against the view at
+    ;; each step of a pan or zoom, all 3000 of a big page above 130 %)
 
     ;; The shape edited draws flat while it is, as its editors show it
     ;; (see `app.common.geom.tilt`)
