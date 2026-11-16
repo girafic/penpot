@@ -6,6 +6,9 @@
 
 (ns common-tests.types-shape-tree-test
   (:require
+   #?(:cljs [app.common.transit :as transit])
+   #?(:cljs [app.common.types.objects-map :as omap])
+   #?(:cljs [clojure.datafy :refer [datafy]])
    [app.common.geom.point :as gpt]
    [app.common.types.shape-tree :as ctt]
    [app.common.uuid :as uuid]
@@ -56,3 +59,47 @@
           position (gpt/point 300 300)
           result   (ctt/top-nested-frame objects position)]
       (t/is (= b-id result)))))
+
+(defn- encoded-objects
+  "`objects` as the workspace gets them from the backend: in the
+  browser an objects map with every shape encoded and none decoded yet.
+  The objects map of the JVM takes no metadata, so the page index is
+  for the browser only and the JVM tests it on a plain map."
+  [objects]
+  #?(:cljs (-> {:objects (omap/wrap objects)}
+               (transit/encode-str)
+               (transit/decode-str)
+               (:objects))
+     :clj objects))
+
+(t/deftest page-index-test
+  (let [board-id  (uuid/next)
+        nested-id (uuid/next)
+        rect-id   (uuid/next)
+        objects   (encoded-objects
+                   {uuid/zero (make-frame uuid/zero uuid/zero [board-id] 0 0 0 0 false)
+                    board-id  (make-frame board-id uuid/zero [nested-id rect-id] 0 0 100 100 false)
+                    nested-id (make-frame nested-id board-id [] 10 10 20 20 false)
+                    rect-id   {:id rect-id :type :rect :parent-id board-id :frame-id board-id}})
+        indexed   (ctt/start-page-index objects)]
+
+    #?(:cljs
+       (t/testing "the indexed objects keep the shapes decoded while indexing"
+         (t/is (omap/objects-map? indexed))
+         (t/is (every? (partial contains? (:cache (datafy indexed)))
+                       [board-id nested-id rect-id]))))
+
+    (t/testing "the frames are indexed as a vector"
+      (let [index (::ctt/index-frames (meta indexed))]
+        (t/is (vector? index))
+        (t/is (= #{board-id nested-id} (set (map :id index))))
+        (t/is (= index (vec (ctt/get-frames indexed))))))
+
+    (t/testing "an update indexes the frames anew, not the index it finds"
+      (let [added-id (uuid/next)
+            updated  (-> indexed
+                         (assoc added-id (make-frame added-id uuid/zero [] 200 0 50 50 false))
+                         (ctt/update-page-index))]
+        (t/is (= #{board-id nested-id added-id}
+                 (set (map :id (ctt/get-frames updated)))))
+        (t/is (vector? (::ctt/index-frames (meta updated))))))))

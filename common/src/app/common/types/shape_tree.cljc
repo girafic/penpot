@@ -366,13 +366,23 @@
                 (map identity)
                 (remove :hide-in-viewer))))))
 
+(defn- frames-index
+  "The frames of `objects`, worked out at once on these very `objects`:
+  an objects map decodes every shape to find the frames and keeps them
+  decoded, and the objects that get the index through `with-meta` share
+  that cache. Worked out lazily on a copy, as it was, the decoding went
+  to a copy nobody kept, and the next walk of the page decoded every
+  shape again (seconds on a page of thousands of boards)."
+  [objects]
+  (into [] (get-frames objects {:ignore-index? true})))
+
 (defn start-page-index
   [objects]
-  (with-meta objects {::index-frames (get-frames (with-meta objects nil))}))
+  (with-meta objects {::index-frames (frames-index objects)}))
 
 (defn update-page-index
   [objects]
-  (with-meta objects {::index-frames (get-frames (with-meta objects nil))}))
+  (with-meta objects {::index-frames (frames-index objects)}))
 
 (defn update-object-indices
   [file page-id]
