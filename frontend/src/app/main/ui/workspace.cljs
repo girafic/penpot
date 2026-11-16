@@ -102,7 +102,7 @@
         ;; hidden, it stays where it is, out of sight
         hidden?        (mf/deref ref:canvas-window-hidden)
         drag-frame*    (mf/use-state nil)
-        [vw vh]        (cw/use-window-size)
+        [vw vh]        (hooks/use-window-size)
         frame          (when pip?
                          (cw/clamp-frame (or (deref drag-frame*) stored-frame (cw/start-frame vw vh))
                                          vw vh))

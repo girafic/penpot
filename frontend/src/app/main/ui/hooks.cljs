@@ -684,3 +684,14 @@
                      (not (and (fn? dismiss-nested) (dismiss-nested))))
             (dom/blur! (dom/get-target event))
             (on-close))))))))
+
+(defn use-window-size
+  "`[width height]` of the browser window, as it resizes: also as a
+  tablet turns or gives Penpot another part of its screen."
+  []
+  (let [size* (mf/use-state #(vector (.-innerWidth globals/window) (.-innerHeight globals/window)))]
+    (mf/with-effect []
+      (let [on-resize #(reset! size* [(.-innerWidth globals/window) (.-innerHeight globals/window)])]
+        (.addEventListener globals/window "resize" on-resize)
+        #(.removeEventListener globals/window "resize" on-resize)))
+    (deref size*)))

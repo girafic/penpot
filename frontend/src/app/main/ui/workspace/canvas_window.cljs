@@ -19,7 +19,6 @@
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
-   [goog.events :as events]
    [rumext.v2 :as mf]))
 
 (def margin
@@ -110,16 +109,6 @@
   (let [start (clamp-frame (start-frame vw vh) vw vh)]
     (when (or (not= w (:w start)) (not= h (:h start)))
       :after-resize)))
-
-(defn use-window-size
-  "`[width height]` of the browser window, as it resizes."
-  []
-  (let [size* (mf/use-state #(vector (.-innerWidth js/window) (.-innerHeight js/window)))]
-    (mf/with-effect []
-      (let [key (events/listen js/window "resize"
-                               #(reset! size* [(.-innerWidth js/window) (.-innerHeight js/window)]))]
-        #(events/unlistenByKey key)))
-    (deref size*)))
 
 (defn use-frame-drag
   "The pointer handlers `{:on-down :on-move :on-up}` that drag a window at

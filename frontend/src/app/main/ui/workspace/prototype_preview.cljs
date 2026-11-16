@@ -54,6 +54,7 @@
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
    [app.main.ui.ds.product.loader :refer [loader*]]
+   [app.main.ui.hooks :as hooks]
    [app.main.ui.viewer.background :as vbg]
    [app.main.ui.viewer.device-frame :as dfr :refer [device-drawing*]]
    [app.main.ui.viewer.device-menu :refer [device-items*]]
@@ -469,7 +470,7 @@
         ;; what was saved (see `resync!`)
         missed-ref (mf/use-ref false)
         refreshing-ref (mf/use-ref false)
-        [vw vh]    (cw/use-window-size)
+        [vw vh]    (hooks/use-window-size)
         stored*    (mf/use-state #(get storage/user ::frame))
         drag-frame* (mf/use-state nil)
         ;; what the window shows of the board: in its device, if any

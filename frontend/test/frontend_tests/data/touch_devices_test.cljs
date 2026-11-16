@@ -48,6 +48,36 @@
   (t/is (false? (touch/phone-screen? 393 852 false)) "not touched: no phone")
   (t/is (false? (touch/phone-screen? nil nil true)) "no screen"))
 
+(t/deftest tablet-screens
+  (t/is (true? (touch/tablet-screen? 744 1133 true)) "an iPad mini")
+  (t/is (true? (touch/tablet-screen? 1366 1024 true)) "a 13-inch iPad held across")
+  (t/is (false? (touch/tablet-screen? 393 852 true)) "a phone")
+  (t/is (false? (touch/tablet-screen? 1920 1080 false))
+        "a computer, with a touch screen or not: its main pointer is no finger")
+  (t/is (false? (touch/tablet-screen? nil nil true)) "no screen"))
+
+(t/deftest compact-workspaces
+  (t/testing "a tablet's window too narrow for both sidebars and a canvas"
+    (t/is (true? (touch/compact-workspace? 744 true false)) "an iPad mini upright")
+    (t/is (true? (touch/compact-workspace? 820 true false)) "an iPad Air upright")
+    (t/is (true? (touch/compact-workspace? 834 true false)) "an iPad Pro 11 upright")
+    (t/is (true? (touch/compact-workspace? 1133 true false)) "an iPad mini held across"))
+  (t/testing "a tablet's window wide enough"
+    (t/is (false? (touch/compact-workspace? 1180 true false)) "an iPad Air held across")
+    (t/is (false? (touch/compact-workspace? 1366 true false)) "a 13-inch iPad held across"))
+  (t/is (false? (touch/compact-workspace? 1000 false false))
+        "a computer in a narrow window, also one with a touch screen")
+  (t/is (false? (touch/compact-workspace? 980 true true))
+        "a phone keeps the workspace of a desktop page")
+  (t/is (false? (touch/compact-workspace? nil true false)) "no window"))
+
+(t/deftest narrow-dashboards
+  (t/is (true? (touch/narrow-dashboard? 744 true false)) "an iPad mini upright")
+  (t/is (true? (touch/narrow-dashboard? 834 true false)) "an iPad Pro 11 upright")
+  (t/is (false? (touch/narrow-dashboard? 1024 true false)) "an iPad held across")
+  (t/is (false? (touch/narrow-dashboard? 700 false false)) "a computer in a narrow window")
+  (t/is (false? (touch/narrow-dashboard? 393 true true)) "a phone lays it out for itself"))
+
 (t/deftest a-press-that-acted-has-no-click
   ;; a finger on a hotspot of the view mode: the board changes as it
   ;; lifts, and the click Safari sends 0.6 to 1.5 s later landed on the

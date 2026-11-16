@@ -13,6 +13,7 @@
   Mac."
   (:require
    [app.common.geom.point :as gpt]
+   [app.main.constants :as mconst]
    [app.util.dom :as dom]
    [app.util.globals :as g]
    [app.util.storage :as storage]
@@ -48,6 +49,67 @@
   []
   (let [screen (unchecked-get g/global "screen")]
     (phone-screen? (some-> screen .-width) (some-> screen .-height) (coarse?))))
+
+(defn primary-coarse?
+  "Whether the main pointer of the device is a finger: a phone or a
+  tablet. A computer with a touch screen is `coarse?` too, but its main
+  pointer is its mouse or trackpad: the layouts of a tablet are not for
+  it."
+  []
+  (matches? "(pointer: coarse)"))
+
+(defn tablet-screen?
+  "Whether a screen `width` × `height` CSS px, its main pointer a finger
+  (`primary-coarse?`), is a tablet's: one too big for a phone's (see
+  `phone-side`)."
+  [width height primary-coarse?]
+  (and (boolean primary-coarse?)
+       (number? width)
+       (number? height)
+       (>= (min width height) phone-side)))
+
+(defn tablet?
+  "Whether Penpot runs on a tablet."
+  []
+  (let [screen (unchecked-get g/global "screen")]
+    (tablet-screen? (some-> screen .-width) (some-> screen .-height) (primary-coarse?))))
+
+(def compact-workspace-width
+  "The width (CSS px) of a window under which a tablet floats the panels
+  of the workspace over its canvas: both sidebars at their width and
+  500 px of canvas to work on between them. Every iPad held upright
+  and the iPad mini held across are under it, the bigger iPads held
+  across are not."
+  (+ mconst/left-sidebar-default-width mconst/right-sidebar-default-width 500))
+
+(defn compact-workspace?
+  "Whether the workspace in a window `window-width` CSS px wide floats
+  its panels over the canvas: on a tablet (main pointer a finger, not a
+  `phone?`, which keeps the workspace of a desktop page) whose window,
+  the screen or a part of it, leaves the canvas too little room between
+  the sidebars (see `compact-workspace-width`)."
+  [window-width primary-coarse? phone?]
+  (boolean (and primary-coarse?
+                (not phone?)
+                (number? window-width)
+                (< window-width compact-workspace-width))))
+
+(def narrow-dashboard-width
+  "The width (CSS px) of a window under which a tablet keeps the sidebar
+  of the dashboard and of the settings in a drawer: the iPads held
+  upright."
+  900)
+
+(defn narrow-dashboard?
+  "Whether the dashboard and the settings in a window `window-width` CSS
+  px wide keep their sidebar in a drawer, as a phone does: on a tablet
+  (main pointer a finger, not a `phone?`, which lays them out for
+  itself) in a window narrower than `narrow-dashboard-width`."
+  [window-width primary-coarse? phone?]
+  (boolean (and primary-coarse?
+                (not phone?)
+                (number? window-width)
+                (< window-width narrow-dashboard-width))))
 
 (defn- phone-page?
   "Whether `screen`, the name of a route, is a page a phone lays out for
