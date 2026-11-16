@@ -23,6 +23,7 @@
    [app.util.keyboard :as kbd]
    [app.util.touch :as touch]
    [cljs.test :as t :include-macros true]
+   [frontend-tests.helpers.dom :as thd]
    [potok.v2.core :as ptk]))
 
 (def ^:private page-id (uuid/next))
@@ -240,6 +241,29 @@
 (t/deftest keyboard-room
   (t/is (= 124 (touch/keyboard-lift 700 600 24)) "under the keyboard: up by as much, and a margin")
   (t/is (= 0 (touch/keyboard-lift 500 600 24)) "above it: it stays"))
+
+(t/deftest a-field-above-the-keyboard
+  ;; jsdom lays nothing out: the panel says how much it holds and shows
+  (thd/with-dom
+    (fn [{:keys [document]}]
+      (let [panel    (.createElement document "div")
+            field    (.createElement document "input")
+            scrolled (atom [])
+            size!    (fn [k v] (js/Object.defineProperty panel k #js {:value v :configurable true}))]
+        (set! (.. panel -style -overflowY) "auto")
+        (.appendChild panel field)
+        (.appendChild (.-body document) panel)
+        (size! "scrollHeight" 1000)
+        (size! "clientHeight" 800)
+        (size! "scrollTop" 100)
+        (set! (.-scrollBy panel) (fn [_ y] (swap! scrolled conj y)))
+        (#'touch-bar/lift-field! field 300)
+        (t/is (= [300] @scrolled) "what holds it scrolls it up as far as the keyboard covers it")
+        (t/is (= "200px" (.. panel -style -paddingBlockEnd))
+              "with the room below it that the panel lacked (100 px left to scroll)")
+        (#'touch-bar/drop-keyboard-room!)
+        (t/is (= "" (.. panel -style -paddingBlockEnd)) "the keyboard gone, the room goes")
+        (t/is (nil? (.getAttribute panel "data-keyboard-room")))))))
 
 (t/deftest touch-keys
   (t/is (= [:shift :alt :meta] (map :latch (touch-bar/modifier-keys true))) "a Mac or an iPad")

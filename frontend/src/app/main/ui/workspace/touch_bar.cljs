@@ -9,8 +9,9 @@
   keys it has no keyboard for, over the canvas: Shift, Alt and the
   command key held until let go (see `kbd/latch!`), undo and redo, the
   panels shown or hidden, and, once a pen was used, whether a finger
-  alone moves the canvas (see `touch/fingers-pan?`). And the text edited
-  shown above the keyboard of the screen as it opens."
+  alone moves the canvas (see `touch/fingers-pan?`). And what is edited,
+  the text on the canvas or a field of a panel, shown above the keyboard
+  of the screen as it opens."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
@@ -58,18 +59,62 @@
       (.-bottom caret)
       (.-bottom (.getBoundingClientRect active)))))
 
+(defn- scroller
+  "The nearest element round `node` that scrolls what it holds up and
+  down."
+  [^js node]
+  (loop [^js node (some-> node .-parentElement)]
+    (when (some? node)
+      (if (contains? #{"auto" "scroll"} (.-overflowY (.getComputedStyle g/window node)))
+        node
+        (recur (.-parentElement node))))))
+
+(defn- lift-field!
+  "`field` up by `lift` px as what holds it scrolls: a field near its end
+  gets the room for that below it, while the keyboard is up (see
+  `drop-keyboard-room!`)."
+  [^js field lift]
+  (when-let [^js box (scroller field)]
+    (let [room (- (.-scrollHeight box) (.-clientHeight box) (.-scrollTop box))]
+      (when (< room lift)
+        (let [extra (+ (or (some-> (.. box -dataset -keyboardRoom) js/parseFloat) 0)
+                       (- lift room))]
+          (set! (.. box -dataset -keyboardRoom) (str extra))
+          (set! (.. box -style -paddingBlockEnd) (str extra "px"))))
+      (.scrollBy box 0 lift))))
+
+(defn- drop-keyboard-room!
+  "The keyboard gone: the room given below the fields goes too."
+  []
+  (doseq [^js box (array-seq (.querySelectorAll g/document "[data-keyboard-room]"))]
+    (.removeAttribute box "data-keyboard-room")
+    (set! (.. box -style -paddingBlockEnd) "")))
+
+(defn- field?
+  "Whether `node` is a field typed into: an input or a text area."
+  [^js node]
+  (contains? #{"INPUT" "TEXTAREA"} (some-> node .-tagName)))
+
 (defn- keep-edited-visible!
   "The keyboard of the screen opened or closed (`viewport` is the part of
-  the page it leaves visible): the page stays where it is, and the text
-  edited moves above the keyboard."
+  the page it leaves visible): the page stays where it is, and what is
+  edited moves above the keyboard: a field of a panel as what holds it
+  scrolls, the text edited on the canvas as the canvas moves."
   [^js viewport]
   (when (pos? (.-scrollY g/global))
     (.scrollTo g/global 0 0))
-  (let [active (.-activeElement g/document)]
-    (when (and (some? active) (true? (.-isContentEditable active)))
-      (let [lift (touch/keyboard-lift (edited-bottom active)
-                                      (+ (.-offsetTop viewport) (.-height viewport))
-                                      24)]
+  (let [active  (.-activeElement g/document)
+        visible (+ (.-offsetTop viewport) (.-height viewport))]
+    (when (>= visible (dec (.-innerHeight g/global)))
+      (drop-keyboard-room!))
+    (cond
+      (field? active)
+      (let [lift (touch/keyboard-lift (.-bottom (.getBoundingClientRect active)) visible 24)]
+        (when (pos? lift)
+          (lift-field! active lift)))
+
+      (and (some? active) (true? (.-isContentEditable active)))
+      (let [lift (touch/keyboard-lift (edited-bottom active) visible 24)]
         (when (pos? lift)
           (let [zoom (dm/get-in @st/state [:workspace-local :zoom] 1)]
             (st/emit! (dw/update-viewport-position {:y #(+ % (/ lift zoom))}))))))))
