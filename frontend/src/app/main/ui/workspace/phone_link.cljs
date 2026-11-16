@@ -5,8 +5,9 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns app.main.ui.workspace.phone-link
-  "\"On your phone\": the view mode of the board selected, live on a
-  phone (see `app.main.data.viewer.follow`), as a QR code and a link."
+  "\"On your phone or tablet\": the view mode of the board selected, live
+  on a phone or a tablet (see `app.main.data.viewer.follow`), as a QR
+  code and a link."
   (:require-macros [app.main.style :as stl])
   (:require
    ["uqr" :as uqr]

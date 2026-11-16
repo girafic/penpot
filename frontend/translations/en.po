@@ -7545,7 +7545,7 @@ msgstr "Stroke %s dash offset"
 
 #: src/app/main/ui/workspace/right_header.cljs
 msgid "workspace.header.play.phone"
-msgstr "On your phone…"
+msgstr "On your phone or tablet…"
 
 #: src/app/main/ui/workspace/sidebar/options/rows/stroke_row.cljs
 msgid "workspace.options.stroke-dash-offset"
@@ -8186,11 +8186,11 @@ msgstr "Copy link"
 
 #: src/app/main/ui/workspace/phone_link.cljs
 msgid "workspace.phone.home-screen"
-msgstr "Tip: Share › Add to Home Screen keeps it on the phone as an app."
+msgstr "Tip: Share › Add to Home Screen keeps it on the phone or tablet as an app."
 
 #: src/app/main/ui/workspace/phone_link.cljs
 msgid "workspace.phone.local-host"
-msgstr "This address only works on this computer. Open Penpot here at an address the phone reaches (the name or the IP address of this computer in your network), then open this again."
+msgstr "This address only works on this computer. Open Penpot here at an address the phone or tablet reaches (the name or the IP address of this computer in your network), then open this again."
 
 #: src/app/main/ui/workspace/phone_link.cljs
 msgid "workspace.phone.qr"
@@ -8198,11 +8198,11 @@ msgstr "QR code of the link"
 
 #: src/app/main/ui/workspace/phone_link.cljs
 msgid "workspace.phone.scan"
-msgstr "Scan it with the camera of your phone and log in with this account. The phone shows the board you select here, and what you change once it is saved."
+msgstr "Scan it with the camera of your phone or tablet and log in with this account. It shows the board you select here, and what you change once it is saved."
 
 #: src/app/main/ui/workspace/phone_link.cljs
 msgid "workspace.phone.title"
-msgstr "Open on your phone"
+msgstr "Open on your phone or tablet"
 
 msgid "workspace.shape.menu.copy-animation"
 msgstr "Copy animation"
