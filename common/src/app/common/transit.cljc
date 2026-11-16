@@ -234,14 +234,50 @@
       (->> (encode data opts)
            (bytes->str)))))
 
+#?(:cljs
+   (def ^:private json-reader
+     "One JSON reader for the read handlers it was made with, as
+     `[handlers reader]`: making a reader for each decode costs about as
+     much as the decode of a shape, and opening a page decodes every
+     shape of it one by one (see `app.common.types.objects-map`)."
+     (volatile! nil)))
+
+#?(:cljs
+   (def ^:private reading?
+     "Whether the JSON reader is in a read: a decode from a read handler
+     gets a reader of its own."
+     (volatile! false)))
+
+#?(:cljs
+   (defn- read-json
+     [data handlers]
+     (let [[made-for reader] @json-reader
+           reader (if (identical? made-for handlers)
+                    reader
+                    (let [reader (t/reader :json {:handlers handlers})]
+                      (vreset! json-reader [handlers reader])
+                      reader))]
+       (vreset! reading? true)
+       (try
+         (let [result (t/read reader data)]
+           (vreset! reading? false)
+           result)
+         (catch :default cause
+           ;; a read that stops halfway leaves its cache of keys behind,
+           ;; which the next read would take for its own
+           (vreset! json-reader nil)
+           (vreset! reading? false)
+           (throw cause))))))
+
 (defn decode-str
   ([data] (decode-str data nil))
   ([data opts]
    #?(:cljs
-      (let [type   (:type opts :json)
-            params {:handlers @read-handler-map}
-            reader (t/reader type params)]
-        (t/read reader data))
+      (let [type     (:type opts :json)
+            handlers @read-handler-map]
+        (if (and (= type :json) (not @reading?))
+          (read-json data handlers)
+          (t/read (t/reader type {:handlers handlers}) data)))
       :clj
       (-> (str->bytes data)
           (decode opts)))))
