@@ -1089,6 +1089,11 @@
 
 ;; FIXME: optimize because it is rendered always
 
+(def ^:private menu-margin
+  "How far (px) the menu keeps from the top and the bottom of the
+  window."
+  8)
+
 (mf/defc context-menu*
   []
   (let [mdata        (mf/deref menu-ref)
@@ -1110,13 +1115,16 @@
            (when ^boolean text-menu?
              (dom/prevent-default event))))]
 
+    ;; in the window, its bottom 8 px from the bottom of the window, its
+    ;; top as far from the top (a menu higher than the window scrolls,
+    ;; see `context_menu.scss`), on a tablet too, whose window is low
     (mf/with-effect [mdata]
       (when-let [dropdown (mf/ref-val dropdown-ref)]
         (let [bounding-rect (dom/get-bounding-rect dropdown)
               window-size (dom/get-window-size)
               delta-x (max (- (+ (:right bounding-rect) 250) (:width window-size)) 0)
-              delta-y (max (- (:bottom bounding-rect) (:height window-size)) 0)
-              new-style (str "top: " (- top delta-y) "px; "
+              delta-y (max (- (:bottom bounding-rect) (- (:height window-size) menu-margin)) 0)
+              new-style (str "top: " (max menu-margin (- top delta-y)) "px; "
                              "left: " (- left delta-x) "px;")]
           (when (or (> delta-x 0) (> delta-y 0))
             (.setAttribute ^js dropdown "style" new-style)))))

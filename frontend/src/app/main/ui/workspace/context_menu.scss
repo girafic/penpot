@@ -31,6 +31,12 @@
   overflow-y: auto;
 }
 
+// the menu in the window, 8 px from its top and its bottom (see
+// `context-menu*`): one higher scrolls
+.menu {
+  max-block-size: calc(var(--page-height) - #{$sz-16});
+}
+
 .submenu {
   position: absolute;
 }
