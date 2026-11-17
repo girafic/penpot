@@ -397,6 +397,36 @@
              (.preventDefault ^js event)
              ((handler "menu") event))))]
 
+    ;; a finger lifted where the canvas did not hear it (its element went
+    ;; as the page rendered anew) is let go all the same, once what heard
+    ;; it had its turn: else the next finger would count as a second one,
+    ;; its tap would make a gesture and reach no tool
+    (mf/with-effect []
+      (let [on-lift
+            (fn [^js event]
+              (when (= "touch" (.-pointerType event))
+                (let [id (.-pointerId event)]
+                  (js/setTimeout
+                   (fn []
+                     (when-let [k (some #(when (= id (second %)) %) (keys (.-points g)))]
+                       (set! (.-points g) (dissoc (.-points g) k))
+                       (when (empty? (.-points g))
+                         (when (= :tool (.-mode g))
+                           (end-tool!))
+                         (clear-timer!)
+                         (clear-press!)
+                         (set! (.-starting g) nil)
+                         (set! (.-held g) nil)
+                         (set! (.-start g) nil)
+                         (set! (.-mode g) :idle))))
+                   0))))
+            opts #js {:capture true}]
+        (.addEventListener js/window "pointerup" on-lift opts)
+        (.addEventListener js/window "pointercancel" on-lift opts)
+        (fn []
+          (.removeEventListener js/window "pointerup" on-lift opts)
+          (.removeEventListener js/window "pointercancel" on-lift opts))))
+
     ;; a finger or a pen on the canvas with the text tool, lifted: the
     ;; keyboard of the screen opens for the text it makes, as the touch
     ;; ends (iOS opens it then only, see `touch/prime-keyboard!`); not
