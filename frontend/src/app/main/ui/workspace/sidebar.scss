@@ -175,7 +175,10 @@
 // Both sidebars on a tablet in a narrow window (see `compact-bar*`):
 // panels over the canvas, under the bar, each in the cell of its column
 // (which takes no room then), shown one at a time on request. A closed
-// one stays laid out (and `inert`): its layers need not be built again.
+// one stays mounted (and `inert`): its layers need not be built again.
+// It is not displayed rather than hidden: what it holds that a finger
+// shows (`.touch-ui`, `visibility: visible`) would show through a
+// `visibility: hidden`.
 
 .left-sidebar.compact,
 .right-sidebar.compact {
@@ -192,10 +195,9 @@
   max-block-size: none;
   max-inline-size: calc(100vw - #{px2rem(48)});
   box-shadow: 0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
-  visibility: hidden;
 
-  &.shown {
-    visibility: visible;
+  &:not(.shown) {
+    display: none;
   }
 }
 
