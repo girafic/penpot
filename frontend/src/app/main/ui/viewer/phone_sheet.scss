@@ -134,11 +134,13 @@
   overscroll-behavior: contain;
 }
 
+// as the grip of the toolbar of the tools of the workspace
+// (`.toolbar-handler-indicator` of `top_toolbar.scss`)
 .grip {
-  inline-size: $sz-36;
-  block-size: px2rem(5);
+  inline-size: $sz-64;
+  block-size: px2rem(4);
   border-radius: $br-4;
-  background-color: var(--color-foreground-secondary);
+  background-color: var(--color-accent-default);
 }
 
 .row {

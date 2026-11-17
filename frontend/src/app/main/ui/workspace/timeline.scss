@@ -98,13 +98,14 @@ $header-height: $ruler-height + $row-height;
 }
 
 // for a finger (`.touch-ui`): a grip in the middle of the top edge, as
-// a sheet has one, and a zone round it a finger takes, inside the dock
-// (which clips what is out of it): the middle of its toolbar holds
-// nothing there
+// the toolbar of the tools has one (`.toolbar-handler-indicator` of
+// `top_toolbar.scss`), and a zone round it a finger takes, inside the
+// dock (which clips what is out of it); the toolbar under it keeps clear
+// of it (see `.toolbar`)
 :global(.touch-ui) .resize-area {
   display: flex;
   justify-content: center;
-  inline-size: px2rem(96);
+  inline-size: px2rem(112);
   block-size: px2rem(20);
   margin-inline: auto;
   padding-block-start: px2rem(4);
@@ -112,10 +113,10 @@ $header-height: $ruler-height + $row-height;
 
   &::after {
     content: "";
-    inline-size: ds-sizes.$sz-36;
-    block-size: px2rem(5);
+    inline-size: ds-sizes.$sz-64;
+    block-size: px2rem(4);
     border-radius: ds-borders.$br-4;
-    background-color: var(--color-foreground-secondary);
+    background-color: var(--color-accent-default);
   }
 
   &:hover {
@@ -130,6 +131,13 @@ $header-height: $ruler-height + $row-height;
   height: 40px;
   padding: 0 deprecated.$s-8;
   border-bottom: 1px solid var(--panel-border-color);
+}
+
+// under the grip of a finger (see `.resize-area`): what it holds that
+// much lower, clear of it
+:global(.touch-ui) .toolbar {
+  block-size: px2rem(52);
+  padding-block-start: px2rem(12);
 }
 
 .playback-controls {

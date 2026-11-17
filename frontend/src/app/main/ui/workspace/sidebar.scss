@@ -251,7 +251,8 @@ $compact-grip-room: px2rem(12);
 
 // the inner edge of a panel, which a finger drags to make it wider or
 // narrower (see `panel-resizer*`): a grip inside the panel, along its
-// edge, 4 px from it, as a sheet has one, and a strip a finger takes,
+// edge, 4 px from it, as the toolbar of the tools has one, and a strip
+// a finger takes,
 // 10 px over the panel (clear of the buttons at the end of its rows),
 // the rest over the canvas
 .compact-resize {
@@ -263,7 +264,7 @@ $compact-grip-room: px2rem(12);
   display: flex;
   align-items: center;
   inline-size: $sz-24;
-  padding-inline: px2rem(1);
+  padding-inline: px2rem(2);
   cursor: ew-resize;
   touch-action: none;
 }
@@ -294,21 +295,22 @@ $compact-grip-room: px2rem(12);
   inline-size: px2rem(96);
   block-size: $sz-24;
   margin-inline: auto;
-  padding-block: px2rem(1);
+  padding-block: px2rem(2);
   cursor: ns-resize;
   touch-action: none;
 }
 
-// as the grip of a sheet (see `phone_sheet.scss`), upright on a side
+// as the grip of the toolbar of the tools (`.toolbar-handler-indicator`
+// of `top_toolbar.scss`), upright on a side
 .compact-resize-grip {
-  inline-size: px2rem(5);
-  block-size: $sz-36;
+  inline-size: px2rem(4);
+  block-size: $sz-64;
   border-radius: $br-4;
-  background-color: var(--color-foreground-secondary);
+  background-color: var(--color-accent-default);
 
   .compact-resize-bottom & {
-    inline-size: $sz-36;
-    block-size: px2rem(5);
+    inline-size: $sz-64;
+    block-size: px2rem(4);
   }
 }
 
