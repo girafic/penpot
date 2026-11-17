@@ -7,8 +7,9 @@
 (ns app.main.ui.workspace.touch-bar
   "On a device used with a finger or a pen (see `touch/touch-ui?`), the
   keys it has no keyboard for, over the canvas: Shift, Alt and the
-  command key held until let go (see `kbd/latch!`), undo and redo, the
-  panels shown or hidden, and, once a pen was used, whether a finger
+  command key held until let go (see `kbd/latch!`), undo and redo, delete
+  while something is selected, the panels shown or hidden, and, once a
+  pen was used, whether a finger
   alone moves the canvas (see `touch/fingers-pan?`). And what is edited,
   the text on the canvas or a field of a panel, shown above the keyboard
   of the screen as it opens."
@@ -18,7 +19,9 @@
    [app.config :as cf]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.undo :as dwu]
+   [app.main.refs :as refs]
    [app.main.store :as st]
+   [app.main.ui.context :as ctx]
    [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
    [app.util.globals :as g]
    [app.util.i18n :refer [tr]]
@@ -124,6 +127,11 @@
   `palette-size` high."
   [{:keys [palette-size]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
+        ;; something selected, not a text in edition: it can go
+        selected   (mf/deref refs/selected-shapes)
+        edition    (mf/deref refs/selected-edition)
+        read-only? (mf/use-ctx ctx/workspace-read-only?)
+        deletable? (and (seq selected) (nil? edition) (not read-only?))
         pen-seen?  (mf/deref touch/pen-seen)
         pan?       (mf/deref touch/fingers-pan)
         held*      (mf/use-state #{})
@@ -179,6 +187,12 @@
                   :aria-label (tr "workspace.touch.redo")
                   :on-click #(st/emit! dwu/redo)}
          "↷"]
+        (when deletable?
+          [:button {:class (stl/css :touch-key)
+                    :data-testid "touch-delete"
+                    :aria-label (tr "workspace.shape.menu.delete")
+                    :on-click #(st/emit! (dw/delete-selected))}
+           [:> icon* {:icon-id i/delete :size "m"}]])
         [:span {:class (stl/css :touch-separator)}]
         [:button {:class (stl/css :touch-key)
                   :aria-label (tr "workspace.touch.panels")
