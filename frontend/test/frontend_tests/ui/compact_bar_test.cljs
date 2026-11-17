@@ -9,7 +9,10 @@
   window: the buttons of the touch bar open them and show the one open,
   Escape closes it unless a field takes the key."
   (:require
+   [app.common.uuid :as uuid]
    [app.main.data.workspace.compact :as dwc]
+   [app.main.data.workspace.path :as drp]
+   [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.workspace.compact-bar :as cb]
    [app.main.ui.workspace.touch-bar :as touch-bar]
@@ -44,6 +47,27 @@
         (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
         (t/is (some? (.querySelector document "[role=toolbar]")) "the bar, once a finger touched")
         (t/is (nil? (.querySelector document "[data-panel]")) "with no buttons of panels")))))
+
+(t/deftest the-delete-key-removes-the-points-of-a-path-in-edition
+  ;; a tablet has no Delete key, and none of the actions of a path
+  ;; removes its points: the key of the touch bar does, as the Delete
+  ;; key does
+  (thd/with-dom
+    (fn [{:keys [root document window]}]
+      (let [emitted (atom [])
+            path-id (uuid/next)
+            delete  #(.querySelector document "[data-testid=touch-delete]")]
+        (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events)))
+                      touch/touch-ui (l/atom true)
+                      refs/selected-shapes (l/atom [{:id path-id :type :path}])
+                      refs/selected-edition (l/atom path-id)
+                      refs/workspace-edit-path (l/atom {path-id {:selection {:nodes #{2 3} :segments #{} :handlers #{}}}})]
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+          (t/is (some? (delete)) "two points selected: the key shows")
+          (thd/click! window (delete))
+          (t/is (= [(ptk/type (drp/delete-selected))] (map ptk/type @emitted)) "the points go, not the path")
+          (thd/act #(reset! refs/workspace-edit-path {path-id {:selection {:nodes #{} :segments #{} :handlers #{}}}}))
+          (t/is (nil? (delete)) "none selected: no key"))))))
 
 (defn- key-event
   "A keydown of `key` on `target`, noting whether it was stopped."

@@ -23,6 +23,7 @@
    [app.config :as cf]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.compact :as dwc]
+   [app.main.data.workspace.path :as drp]
    [app.main.data.workspace.undo :as dwu]
    [app.main.refs :as refs]
    [app.main.store :as st]
@@ -252,6 +253,15 @@
         edition    (mf/deref refs/selected-edition)
         read-only? (mf/use-ctx ctx/workspace-read-only?)
         deletable? (and (seq selected) (nil? edition) (not read-only?))
+        ;; the points of a path in edition selected (its nodes, segments
+        ;; or handlers): they go, as by the Delete key (see
+        ;; `drp/delete-selected`), for none of the actions of the path
+        ;; does it
+        edit-path  (mf/deref refs/workspace-edit-path)
+        points?    (and (some? edition) (not read-only?)
+                        (boolean (some seq (-> (get-in edit-path [edition :selection])
+                                               (select-keys [:nodes :segments :handlers])
+                                               (vals)))))
         pen-seen?  (mf/deref touch/pen-seen)
         pan?       (mf/deref touch/fingers-pan)
         held*      (mf/use-state #{})
@@ -319,12 +329,14 @@
                           :aria-label (tr "workspace.touch.redo")
                           :icon i/redo
                           :on-click #(st/emit! dwu/redo)}]
-        (when deletable?
+        (when (or deletable? points?)
           [:> icon-button* {:variant "ghost"
                             :data-testid "touch-delete"
                             :aria-label (tr "workspace.shape.menu.delete")
                             :icon i/delete
-                            :on-click #(st/emit! (dw/delete-selected))}])
+                            :on-click #(st/emit! (if points?
+                                                   (drp/delete-selected)
+                                                   (dw/delete-selected)))}])
         [:span {:class (stl/css :touch-separator)}]
         ;; the panels that float over the canvas of a narrow window
         (when compact
