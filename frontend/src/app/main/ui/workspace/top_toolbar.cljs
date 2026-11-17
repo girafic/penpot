@@ -31,6 +31,7 @@
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
    [app.util.timers :as ts]
+   [app.util.touch :as touch]
    [beicon.v2.core :as rx]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
@@ -97,7 +98,18 @@
     (ts/dispose! timer)
     (mf/set-ref-val! timer-ref* nil)))
 
+(defn- touch-pointer?
+  "Whether `event` comes of a finger or a pen: it enters and leaves what
+  it presses as it does, which opened and closed a menu that opens as a
+  mouse hovers."
+  [^js event]
+  (contains? #{"touch" "pen"} (.-pointerType event)))
+
 (mf/defc group-tool*
+  "A tool of the toolbar with others of its kind in a flyout: open as a
+  mouse hovers it; for a finger, as it is held (its context menu, see
+  `touch/init!`) or tapped again once chosen, until it chooses one or
+  taps elsewhere."
   {::mf/private true
    ::mf/wrap [mf/memo]}
   [{:keys [group drawtool on-select-tool]}]
@@ -138,7 +150,7 @@
 
         on-hide-menu
         (mf/use-fn
-         (fn []
+         (fn [_]
            (cancel-timer! open-timer*)
            (cancel-timer! close-timer*)
            (mf/set-ref-val!
@@ -147,6 +159,29 @@
                          #(do
                             (reset! open* false)
                             (mf/set-ref-val! close-timer* nil))))))
+
+        on-pointer-enter
+        (mf/use-fn
+         (mf/deps on-display-menu)
+         (fn [event]
+           (when-not (touch-pointer? event)
+             (on-display-menu))))
+
+        on-pointer-leave
+        (mf/use-fn
+         (mf/deps on-hide-menu)
+         (fn [event]
+           (when-not (touch-pointer? event)
+             (on-hide-menu event))))
+
+        ;; held: its flyout opens
+        on-context-menu
+        (mf/use-fn
+         (fn [event]
+           (dom/prevent-default event)
+           (cancel-timer! open-timer*)
+           (cancel-timer! close-timer*)
+           (reset! open* true)))
 
         on-main-key-down
         (mf/use-fn
@@ -209,6 +244,18 @@
     (mf/with-effect [drawtool group]
       (reset! default-tool* (active-group-tool group drawtool)))
 
+    ;; open, a press elsewhere closes it (a finger leaves it open)
+    (mf/with-effect [open]
+      (when open
+        (let [on-press (fn [^js event]
+                         (when-let [li (mf/ref-val li-ref)]
+                           (when-not (.contains li (.-target event))
+                             (cancel-timer! open-timer*)
+                             (reset! open* false))))
+              opts     #js {:capture true}]
+          (.addEventListener js/window "pointerdown" on-press opts)
+          #(.removeEventListener js/window "pointerdown" on-press opts))))
+
     (mf/with-effect []
       (let [subs (->> st/stream
                       (rx/filter #(= % :interrupt))
@@ -217,8 +264,9 @@
 
     [:li {:ref li-ref
           :class (stl/css :toolbar-group)
-          :on-pointer-enter on-display-menu
-          :on-pointer-leave on-hide-menu}
+          :on-pointer-enter on-pointer-enter
+          :on-pointer-leave on-pointer-leave
+          :on-context-menu on-context-menu}
      [:div {:role "group"
             :aria-label menu-label}
       [:> icon-button* {:variant "ghost"
@@ -232,7 +280,11 @@
                         :on-click (fn [event]
                                     (cancel-timer! open-timer*)
                                     (cancel-timer! close-timer*)
-                                    (on-select-tool event))
+                                    ;; a finger taps the tool it has to
+                                    ;; open its flyout
+                                    (if (and selected (touch/touch-ui?))
+                                      (swap! open* not)
+                                      (on-select-tool event)))
                         :on-key-down on-main-key-down
                         :data-tool (name default-tool)}]
 
