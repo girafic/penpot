@@ -183,16 +183,20 @@
 .left-sidebar.compact,
 .right-sidebar.compact {
   // what they hold leaves room for a header of 52 px above it, which
-  // the bar shows instead (see `compact-bar*`)
-  --workspace-panel-room: calc(100vh - var(--workspace-compact-bar-height));
-  --workspace-height: calc(
-    var(--workspace-panel-room) - var(--workspace-bottom-dock-height, 0px) + #{px2rem(52)}
+  // the bar shows instead (see `compact-bar*`): the panel keeps a gap of
+  // it at its top, over its tabs, and the rest of it as their room
+  --workspace-panel-gap: var(--sp-m);
+  --workspace-panel-bars: calc(
+    var(--workspace-compact-bar-height) + var(--workspace-bottom-dock-height, 0px)
   );
+  --workspace-panel-room: calc(100vh - var(--workspace-panel-bars));
+  --workspace-height: calc(var(--workspace-panel-room) - var(--workspace-panel-gap) + #{px2rem(52)});
 
   position: absolute;
   inset-block-start: 0;
-  block-size: calc(var(--workspace-height) - #{px2rem(52)});
+  block-size: var(--workspace-panel-room);
   max-block-size: none;
+  padding-block-start: var(--workspace-panel-gap);
   max-inline-size: calc(100vw - #{px2rem(48)});
   box-shadow: 0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
 
