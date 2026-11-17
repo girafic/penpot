@@ -105,7 +105,11 @@
         vertical-line?   (and ^boolean path? ^boolean tiny-width?)
         horizontal-line? (and ^boolean path? ^boolean tiny-height?)
 
-        align            (if (or ^boolean small-width? ^boolean small-height?)
+        ;; outside the shape when it is small, and always for a finger:
+        ;; its handles, as large as it needs, would take most of the
+        ;; shape inside, and a finger that means to move it resized it
+        align            (if (or ^boolean small-width? ^boolean small-height?
+                                 (touch/touch-ui?))
                            :outside
                            :inside)
 

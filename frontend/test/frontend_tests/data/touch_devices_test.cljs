@@ -20,6 +20,7 @@
    [app.main.ui.dashboard.grid :as grid]
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
+   [app.main.ui.workspace.viewport.selection :as selection]
    [app.util.keyboard :as kbd]
    [app.util.mouse :as mse]
    [app.util.touch :as touch]
@@ -295,6 +296,19 @@
         (t/is (true? (.-defaultPrevented (down))) "the mousedown of the touch moves no focus")
         (t/is (identical? field (.-activeElement document)))
         (t/is (false? (.-defaultPrevented (down))) "the next one is a press of its own")))))
+
+(def ^:private calculate-handlers @#'selection/calculate-handlers)
+
+(t/deftest handles-outside-the-shape-for-a-finger
+  ;; a finger that means to move a shape grabbed its handles, which take
+  ;; much of it inside at the size a finger needs: they go outside it
+  (let [aligns (fn [touch?]
+                 (with-redefs [touch/touch-ui (atom touch?)]
+                   (->> (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :rect} 1 false)
+                        (keep #(some-> (.-props %) (.-align)))
+                        (set))))]
+    (t/is (= #{:inside} (aligns false)) "a mouse keeps them on the edges of a shape this large")
+    (t/is (= #{:outside} (aligns true)) "a finger finds them outside")))
 
 (t/deftest a-tap-ends-a-drawing-that-listens-late
   ;; a finger's tap gives its press and its lift at once: the drawing
