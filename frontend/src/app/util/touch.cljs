@@ -190,8 +190,17 @@
 
 ;; --- Fingers and pens
 
+(defn touch-device?
+  "Whether the device has a touch screen: a pointer of it is a finger,
+  or it takes touches. A computer with none shows nothing for the
+  finger that was used on it once (a browser that emulated a tablet)."
+  []
+  (or (coarse?)
+      (pos? (or (some-> (unchecked-get g/global "navigator") (.-maxTouchPoints)) 0))))
+
 (defonce touch-ui
-  (l/atom (boolean (get storage/global ::touch-ui))))
+  (l/atom (and (boolean (get storage/global ::touch-ui))
+               (touch-device?))))
 
 (defonce pen-seen
   (l/atom (boolean (get storage/global ::pen-seen))))
@@ -237,10 +246,21 @@
     (reset! touch-ui true)
     (swap! storage/global assoc ::touch-ui true)))
 
+(defn- unmark-touch-ui!
+  []
+  (dom/remove-class! (.-documentElement ^js g/document) "touch-ui")
+  (reset! touch-ui false)
+  (swap! storage/global dissoc ::touch-ui))
+
 (defn- on-pointer-down
   [^js event]
   (case (.-pointerType event)
     "touch" (mark-touch-ui!)
+    ;; a mouse on a computer that takes no touches: the finger that was
+    ;; used on it (a browser that emulated a tablet, turned off since)
+    ;; is gone; a tablet with a trackpad keeps what helps its fingers
+    "mouse" (when (and @touch-ui (not (touch-device?)))
+              (unmark-touch-ui!))
     "pen"   (do (mark-touch-ui!)
                 (when-not @pen-seen
                   (reset! pen-seen true)

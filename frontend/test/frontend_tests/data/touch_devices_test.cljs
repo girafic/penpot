@@ -297,6 +297,24 @@
         (t/is (identical? field (.-activeElement document)))
         (t/is (false? (.-defaultPrevented (down))) "the next one is a press of its own")))))
 
+(def ^:private on-pointer-down @#'touch/on-pointer-down)
+
+(t/deftest a-mouse-on-a-computer-without-touch-drops-the-touch-ui
+  ;; a browser that emulated a tablet (a finger used) and then no more:
+  ;; the touch bar and the large handles go with the first mouse press
+  (thd/with-dom
+    (fn [_]
+      (with-redefs [touch/touch-ui (atom true)
+                    touch/touch-device? (constantly true)]
+        (on-pointer-down #js {:pointerType "mouse"})
+        (t/is (true? (touch/touch-ui?)) "a tablet with a trackpad keeps them"))
+      (with-redefs [touch/touch-ui (atom true)
+                    touch/touch-device? (constantly false)]
+        (on-pointer-down #js {:pointerType "mouse"})
+        (t/is (false? (touch/touch-ui?)) "a computer without a touch screen drops them")
+        (on-pointer-down #js {:pointerType "touch"})
+        (t/is (true? (touch/touch-ui?)) "a finger again brings them back")))))
+
 (def ^:private calculate-handlers @#'selection/calculate-handlers)
 
 (t/deftest handles-outside-the-shape-for-a-finger
