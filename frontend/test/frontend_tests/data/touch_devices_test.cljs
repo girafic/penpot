@@ -346,6 +346,9 @@
 (t/deftest touch-keys
   (t/is (= [:shift :alt :meta] (map :latch (touch-bar/modifier-keys true))) "a Mac or an iPad")
   (t/is (= ["⇧" "⌥" "⌘"] (map :label (touch-bar/modifier-keys true))))
+  (t/is (= ["shift" "option" "command"] (map :icon (touch-bar/modifier-keys true)))
+        "drawn by icons: a sign of a font looks different on each system")
+  (t/is (= ["shift" nil nil] (map :icon (touch-bar/modifier-keys false))) "Alt and Ctrl as words")
   (t/is (= [:shift :alt :ctrl] (map :latch (touch-bar/modifier-keys false))) "the others")
   (try
     (kbd/latch! :shift true)

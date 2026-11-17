@@ -28,7 +28,7 @@
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
-   [app.main.ui.ds.foundations.assets.icon :as i]
+   [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
    [app.main.ui.hooks :as hooks]
    [app.util.globals :as g]
    [app.util.i18n :refer [tr]]
@@ -38,14 +38,16 @@
 
 (defn modifier-keys
   "The keys the bar holds, on a Mac (and an iPad) or not: what it
-  latches, the `:key` of its events, its `:label` and its `:name`."
+  latches, the `:key` of its events, its `:label` and its `:name`, and
+  the `:icon` that draws its sign (a sign of a font looks different on
+  each system), if any: the others show their label."
   [mac?]
-  [{:latch :shift :key "Shift" :label "⇧" :name "Shift"}
+  [{:latch :shift :key "Shift" :label "⇧" :icon i/shift :name "Shift"}
    (if mac?
-     {:latch :alt :key "Alt" :label "⌥" :name "Option"}
+     {:latch :alt :key "Alt" :label "⌥" :icon i/option :name "Option"}
      {:latch :alt :key "Alt" :label "Alt" :name "Alt"})
    (if mac?
-     {:latch :meta :key "Meta" :label "⌘" :name "Command"}
+     {:latch :meta :key "Meta" :label "⌘" :icon i/command :name "Command"}
      {:latch :ctrl :key "Control" :label "Ctrl" :name "Ctrl"})])
 
 (defn- hold!
@@ -297,7 +299,7 @@
               :on-pointer-cancel (unchecked-get drag "up")}
         ;; the keys of a keyboard it has none of: as a button of the
         ;; toolbar, with its sign for an icon
-        (for [{:keys [latch key label] :as modifier} (modifier-keys mac?)]
+        (for [{:keys [latch key label icon] :as modifier} (modifier-keys mac?)]
           [:button {:key (name latch)
                     :class (stl/css :touch-key)
                     :data-latch (name latch)
@@ -305,7 +307,9 @@
                     :aria-pressed (contains? held latch)
                     :aria-label (tr "workspace.touch.hold" (:name modifier))
                     :on-click on-key}
-           label])
+           (if (some? icon)
+             [:> icon* {:icon-id icon :aria-hidden true}]
+             label)])
         [:span {:class (stl/css :touch-separator)}]
         [:> icon-button* {:variant "ghost"
                           :aria-label (tr "workspace.touch.undo")
