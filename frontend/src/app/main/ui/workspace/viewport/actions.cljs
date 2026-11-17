@@ -60,6 +60,16 @@
   []
   (< (- (js/Date.now) @picked-at) 400))
 
+(defn canvas-press?
+  "Whether a press on `target` is one of the canvas itself, its selection
+  or the editor of a grid layout: its handler (see `on-pointer-down`)
+  keeps it from the rest of the page, as the listener that ends the
+  drawing of a path on a press elsewhere (see `hooks/setup-dom-events`)."
+  [target]
+  (or (dom/class? target "viewport-controls")
+      (dom/class? target "viewport-selrect")
+      (dom/child? target (dom/query ".grid-layout-editor"))))
+
 (defn on-pointer-down
   [{:keys [id blocked hidden type]} selected edition drawing-tool text-editing?
    node-editing? grid-editing? drawing-path? create-comment? space? panning z? read-only?]
@@ -82,9 +92,7 @@
           (.setPointerCapture editor (.-pointerId event))
           (.setPointerCapture target (.-pointerId event)))))
 
-     (when (or (dom/class? (dom/get-target event) "viewport-controls")
-               (dom/class? (dom/get-target event) "viewport-selrect")
-               (dom/child? (dom/get-target event) (dom/query ".grid-layout-editor")))
+     (when (canvas-press? (dom/get-target event))
 
        (dom/stop-propagation event)
 

@@ -26,6 +26,7 @@
    [app.main.data.workspace.compact :as dwc]
    [app.main.data.workspace.undo :as dwu]
    [app.main.store :as st]
+   [app.main.ui.workspace.viewport.actions :as actions]
    [app.main.ui.workspace.viewport.viewport-ref :as uwvv]
    [app.util.mouse :as mse]
    [app.util.timers :as ts]
@@ -307,6 +308,14 @@
            (when (and (not (replayed? event))
                       (contains? #{"touch" "pen"} (.-pointerType event)))
              (set! (.-canvas-touch g) true))
+           ;; a press held back for its tool (a finger, or anything while
+           ;; a panel floats over the canvas) is kept from the rest of
+           ;; the page now, as its handler does once it gets it: the
+           ;; drawing of a path ends on a press elsewhere
+           (when (and (not (replayed? event))
+                      (or (= "touch" (.-pointerType event)) (panel-open?))
+                      (actions/canvas-press? (.-target event)))
+             (.stopPropagation event))
            (cond
              (or (replayed? event) (not= "touch" (.-pointerType event)))
              ;; a pen or a mouse with a panel over the canvas waits
