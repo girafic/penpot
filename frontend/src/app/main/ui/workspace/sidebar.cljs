@@ -118,8 +118,8 @@
 
 (mf/defc panel-resizer*
   "The inner edge of a panel floating over the canvas of a tablet, which
-  a finger drags to make the panel wider or narrower: a tab with a grip
-  on it. `resize` holds the handlers of its width (see
+  a finger drags to make the panel wider or narrower: a grip along it,
+  as a sheet has one. `resize` holds the handlers of its width (see
   `use-resize-hook`)."
   [{:keys [resize]}]
   [:div {:class (stl/css :compact-resize)

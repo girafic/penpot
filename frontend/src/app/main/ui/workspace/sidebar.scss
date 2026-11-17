@@ -226,43 +226,40 @@
 }
 
 // the inner edge of a panel, which a finger drags to make it wider or
-// narrower (see `panel-resizer*`): a strip half over the panel, half
-// over the canvas, a tab with a grip in its middle
+// narrower (see `panel-resizer*`): a grip inside the panel, along its
+// edge, 4 px from it, as a sheet has one, and a strip a finger takes,
+// 10 px over the panel (clear of the buttons at the end of its rows),
+// the rest over the canvas
 .compact-resize {
+  --compact-resize-inside: #{px2rem(10)};
+
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
   inline-size: $sz-24;
+  padding-inline: px2rem(1);
   cursor: ew-resize;
   touch-action: none;
 }
 
 .left-sidebar .compact-resize {
-  inset-inline-end: calc(-1 * #{$sz-12});
+  inset-inline-end: calc(var(--compact-resize-inside) - #{$sz-24});
+  justify-content: flex-start;
 }
 
 .right-sidebar .compact-resize {
-  inset-inline-start: calc(-1 * #{$sz-12});
+  inset-inline-start: calc(var(--compact-resize-inside) - #{$sz-24});
+  justify-content: flex-end;
 }
 
+// as the grip of a sheet (see `phone_sheet.scss`), upright
 .compact-resize-grip {
-  display: grid;
-  place-items: center;
-  inline-size: $sz-12;
-  block-size: $sz-48;
-  border: $b-1 solid var(--color-background-quaternary);
-  border-radius: $br-8;
-  background-color: var(--color-background-primary);
-
-  &::after {
-    content: "";
-    inline-size: px2rem(2);
-    block-size: $sz-24;
-    border-radius: $br-4;
-    background-color: var(--color-foreground-secondary);
-  }
+  inline-size: px2rem(5);
+  block-size: $sz-36;
+  border-radius: $br-4;
+  background-color: var(--color-foreground-secondary);
 }
 
 // Component: history-content*
