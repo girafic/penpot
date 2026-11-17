@@ -14,6 +14,7 @@
   `app.main.ui.viewer.shapes`)."
   (:require
    [app.common.math :as mth]
+   [app.util.touch :as touch]
    [rumext.v2 :as mf]))
 
 (def threshold
@@ -175,18 +176,10 @@
   (true? (:claimed @state*)))
 
 (defn swallow-click!
-  "Keep the click that follows a drag from anything: it was no tap."
+  "Keep the click that follows a drag from anything: it was no tap (see
+  `touch/swallow-next-click!`)."
   []
-  ;; the window of now: a test may take the global one away before the
-  ;; timeout runs
-  (let [^js window js/window]
-    (letfn [(swallow [event]
-              (.stopPropagation event)
-              (.preventDefault event)
-              (.removeEventListener window "click" swallow true))]
-      (.addEventListener window "click" swallow true)
-      ;; the click comes in the same task as the release, or not at all
-      (js/setTimeout #(.removeEventListener window "click" swallow true) 0))))
+  (touch/swallow-next-click!))
 
 (defn- set-offset!
   "Moves what scrolls in `section` `offset` px down past an end (see the

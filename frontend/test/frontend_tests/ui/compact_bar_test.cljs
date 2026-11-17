@@ -5,13 +5,15 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns frontend-tests.ui.compact-bar-test
-  "The bar over the canvas of a tablet in a narrow window: its buttons
-  open the panels of the workspace and show the one open, and Escape
-  closes it unless a field takes the key."
+  "The panels of the workspace over the canvas of a tablet in a narrow
+  window: the buttons of the touch bar open them and show the one open,
+  Escape closes it unless a field takes the key."
   (:require
    [app.main.data.workspace.compact :as dwc]
    [app.main.store :as st]
    [app.main.ui.workspace.compact-bar :as cb]
+   [app.main.ui.workspace.touch-bar :as touch-bar]
+   [app.util.touch :as touch]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
    [frontend-tests.helpers.mock :as mock]
@@ -19,24 +21,28 @@
    [potok.v2.core :as ptk]
    [rumext.v2 :as mf]))
 
-(t/deftest a-button-shows-and-toggles-its-panel
+(t/deftest a-button-of-the-touch-bar-shows-and-toggles-its-panel
   (thd/with-dom
     (fn [{:keys [root document window]}]
       (let [emitted (atom [])
             button  #(.querySelector document (str "[data-panel=" % "]"))]
         (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events)))]
-          (thd/render! root (mf/html
-                             [:*
-                              [:> @#'cb/panel-button* {:side :left :open :left
-                                                       :icon "layers" :label "Layers"}]
-                              [:> @#'cb/panel-button* {:side :right :open :left
-                                                       :icon "settings" :label "Design"}]]))
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact true :panel :left}))
+          (t/is (some? (button "left")) "in a narrow window of a tablet the bar shows, though no finger touched yet")
           (t/is (= "true" (.getAttribute (button "left") "aria-pressed")) "the open one is pressed")
           (t/is (= "false" (.getAttribute (button "right") "aria-pressed")))
           (thd/click! window (button "right"))
           (t/is (= [::dwc/toggle-panel] (map ptk/type @emitted)))
           (t/is (= :right (dwc/get-panel (ptk/update (first @emitted) {:workspace-local {:compact-panel :left}})))
                 "the other panel opens"))))))
+
+(t/deftest no-panel-buttons-when-the-panels-dock
+  (thd/with-dom
+    (fn [{:keys [root document]}]
+      (with-redefs [touch/touch-ui (l/atom true)]
+        (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+        (t/is (some? (.querySelector document "[role=toolbar]")) "the bar, once a finger touched")
+        (t/is (nil? (.querySelector document "[data-panel]")) "with no buttons of panels")))))
 
 (defn- key-event
   "A keydown of `key` on `target`, noting whether it was stopped."

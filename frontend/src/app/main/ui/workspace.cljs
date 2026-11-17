@@ -188,8 +188,7 @@
 
     [:*
      (when (and ^boolean compact (not ^boolean hide-ui?))
-       [:> compact-bar* {:open panel
-                         :file file
+       [:> compact-bar* {:file file
                          :layout layout
                          :page-id page-id}])
 
@@ -229,6 +228,7 @@
 
        ;; the keys a finger has no keyboard for, above the palette
        [:> touch-bar* {:panel (when compact panel)
+                       :compact compact
                        :palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
                                        @palete-size)}]]]
 

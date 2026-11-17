@@ -37,11 +37,11 @@
 // beside a panel that floats over the canvas, in the middle of what is
 // left of it (see `compact-bar*`): as wide as the panel, at most the
 // window less 48 px (see `sidebar.scss`)
-.touch-anchor[data-panel="left"] {
+.touch-anchor[data-open-panel="left"] {
   padding-inline-start: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 
-.touch-anchor[data-panel="right"] {
+.touch-anchor[data-open-panel="right"] {
   padding-inline-end: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 
@@ -55,6 +55,17 @@
   background-color: var(--color-background-primary);
   box-shadow: 0 px2rem(2) px2rem(8) rgb(0 0 0 / 0.15);
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+// dragged by a finger: where it was dropped on the screen, its middle
+// at the parts of it its place says (see `use-drag-place`)
+.touch-bar[data-placed="true"] {
+  position: fixed;
+  inset-inline-start: calc(var(--touch-bar-x) * 100%);
+  inset-block-start: calc(var(--touch-bar-y) * 100%);
+  transform: translate(-50%, -50%);
 }
 
 .touch-key {

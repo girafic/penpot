@@ -8,21 +8,27 @@
   "On a device used with a finger or a pen (see `touch/touch-ui?`), the
   keys it has no keyboard for, over the canvas: Shift, Alt and the
   command key held until let go (see `kbd/latch!`), undo and redo, delete
-  while something is selected, the panels shown or hidden, and, once a
-  pen was used, whether a finger
-  alone moves the canvas (see `touch/fingers-pan?`). And what is edited,
-  the text on the canvas or a field of a panel, shown above the keyboard
-  of the screen as it opens."
+  while something is selected, on a tablet in a narrow window the
+  buttons of the panels that float over the canvas (see
+  `app.main.data.workspace.compact`), all of the UI shown or hidden, and,
+  once a pen was used, whether a finger alone moves the canvas (see
+  `touch/fingers-pan?`). A finger drags the bar anywhere on the screen,
+  where it stays on this device. And what is edited, the text on the
+  canvas or a field of a panel, shown above the keyboard of the screen
+  as it opens."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
+   [app.common.math :as mth]
    [app.config :as cf]
    [app.main.data.workspace :as dw]
+   [app.main.data.workspace.compact :as dwc]
    [app.main.data.workspace.undo :as dwu]
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
    [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
+   [app.main.ui.hooks :as hooks]
    [app.util.globals :as g]
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
@@ -128,13 +134,116 @@
           (let [zoom (dm/get-in @st/state [:workspace-local :zoom] 1)]
             (st/emit! (dw/update-viewport-position {:y #(+ % (/ lift zoom))}))))))))
 
+(def ^:private place-key
+  "Where a device keeps where its touch bar was dragged to."
+  ::place)
+
+(defn- visible-screen
+  "The part of the screen the page shows, px: less what the keyboard of
+  the screen covers."
+  []
+  (let [^js viewport (unchecked-get g/global "visualViewport")]
+    {:width  (.-innerWidth g/global)
+     :height (if (some? viewport)
+               (min (.-innerHeight g/global) (+ (.-offsetTop viewport) (.-height viewport)))
+               (.-innerHeight g/global))}))
+
+(defn- show-place!
+  "The bar `node` at `to` (see `touch/floating-place`), by its style: React
+  not at all."
+  [^js node to]
+  (.setProperty (.-style node) "--touch-bar-x" (:x to))
+  (.setProperty (.-style node) "--touch-bar-y" (:y to)))
+
+(defn- place-style
+  [{:keys [x y]}]
+  #js {"--touch-bar-x" x "--touch-bar-y" y})
+
+(defn- use-drag-place
+  "A finger on the bar `node-ref` that moves more than
+  `touch/drag-slop-px` drags it (less, it taps the button under it); it
+  stays where it is dropped, whole on the part of the screen the page
+  shows, and is kept there as the screen turns or its keyboard opens.
+  Its handlers and where it was dropped (nil: at the bottom of the
+  canvas), `[place handlers]`."
+  [node-ref]
+  (let [place*   (hooks/use-persisted-state place-key nil)
+        place    (deref place*)
+        drag-ref (mf/use-ref nil)
+
+        on-pointer-down
+        (mf/use-fn
+         (fn [^js event]
+           (let [rect (.getBoundingClientRect ^js (mf/ref-val node-ref))]
+             (mf/set-ref-val! drag-ref {:id (.-pointerId event)
+                                        :x0 (.-clientX event)
+                                        :y0 (.-clientY event)
+                                        :rect {:left (.-left rect) :top (.-top rect)
+                                               :width (.-width rect) :height (.-height rect)}}))))
+
+        on-pointer-move
+        (mf/use-fn
+         (fn [^js event]
+           (when-let [{:keys [id x0 y0 rect dragging]} (mf/ref-val drag-ref)]
+             (when (= id (.-pointerId event))
+               (let [dx (- (.-clientX event) x0)
+                     dy (- (.-clientY event) y0)]
+                 (when (or dragging (> (mth/hypot dx dy) touch/drag-slop-px))
+                   (let [^js node (mf/ref-val node-ref)
+                         to       (touch/floating-place rect dx dy (visible-screen))]
+                     (when-not dragging
+                       (.setPointerCapture node id)
+                       (mf/set-ref-val! drag-ref (assoc (mf/ref-val drag-ref) :dragging true)))
+                     (.setAttribute node "data-placed" "true")
+                     (show-place! node to)
+                     (mf/set-ref-val! drag-ref (assoc (mf/ref-val drag-ref) :to to)))))))))
+
+        on-pointer-up
+        (mf/use-fn
+         (fn [^js event]
+           (when-let [{:keys [id dragging to]} (mf/ref-val drag-ref)]
+             (when (= id (.-pointerId event))
+               (mf/set-ref-val! drag-ref nil)
+               (when (and dragging (some? to))
+                 ;; the click it may end in taps nothing
+                 (touch/swallow-next-click!)
+                 (reset! place* to))))))]
+
+    ;; whole on what the page shows as the bar grows (the delete button),
+    ;; the screen turns or its keyboard opens: from where it was dropped,
+    ;; which stays the choice
+    (mf/with-layout-effect [place]
+      (when-let [^js node (when (some? place) (mf/ref-val node-ref))]
+        (let [^js viewport (unchecked-get g/global "visualViewport")
+              keep!        (fn []
+                             (when-not (:dragging (mf/ref-val drag-ref))
+                               (let [rect (.getBoundingClientRect node)]
+                                 (show-place! node (touch/kept-floating-place
+                                                    place (.-width rect) (.-height rect)
+                                                    (visible-screen) nil)))))
+              observer     (when-let [observer-class (unchecked-get g/global "ResizeObserver")]
+                             (new observer-class keep!))]
+          (keep!)
+          (some-> observer (.observe node))
+          (.addEventListener g/global "resize" keep!)
+          (some-> viewport (.addEventListener "resize" keep!))
+          (fn []
+            (some-> observer (.disconnect))
+            (.removeEventListener g/global "resize" keep!)
+            (some-> viewport (.removeEventListener "resize" keep!))))))
+
+    [place #js {:down on-pointer-down :move on-pointer-move :up on-pointer-up}]))
+
 (mf/defc touch-bar*
   "The bar, above the palette of colors or texts when it shows,
   `palette-size` high, and above the keyboard of the screen; beside the
-  `panel` that floats over the canvas (`:left` or `:right`, see
-  `app.main.data.workspace.compact`), not under it."
-  [{:keys [palette-size panel]}]
+  `panel` that floats over the canvas (`:left` or `:right`), not under
+  it; where a finger dropped it otherwise. On a tablet in a narrow window
+  (`compact`) it shows from the start, with the buttons of the panels."
+  [{:keys [palette-size panel compact]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
+        node-ref   (mf/use-ref nil)
+        [place drag] (use-drag-place node-ref)
         ;; something selected, not a text in edition: it can go
         selected   (mf/deref refs/selected-shapes)
         edition    (mf/deref refs/selected-edition)
@@ -170,13 +279,20 @@
           (when (kbd/latched? latch)
             (hold! latch key false)))))
 
-    (when touch-ui?
+    (when (or touch-ui? compact)
       [:div {:class (stl/css :touch-anchor)
-             :data-panel (some-> panel name)
+             :data-open-panel (some-> panel name)
              :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
-       [:div {:class (stl/css :touch-bar)
+       [:div {:ref node-ref
+              :class (stl/css :touch-bar)
               :role "toolbar"
-              :aria-label (tr "workspace.touch.bar")}
+              :aria-label (tr "workspace.touch.bar")
+              :data-placed (some? place)
+              :style (when (some? place) (place-style place))
+              :on-pointer-down (unchecked-get drag "down")
+              :on-pointer-move (unchecked-get drag "move")
+              :on-pointer-up (unchecked-get drag "up")
+              :on-pointer-cancel (unchecked-get drag "up")}
         (for [{:keys [latch key label] :as modifier} (modifier-keys mac?)]
           [:button {:key (name latch)
                     :class (stl/css-case :touch-key true
@@ -203,10 +319,27 @@
                     :on-click #(st/emit! (dw/delete-selected))}
            [:> icon* {:icon-id i/delete :size "m"}]])
         [:span {:class (stl/css :touch-separator)}]
+        ;; the panels that float over the canvas of a narrow window
+        (when compact
+          [:*
+           [:button {:class (stl/css-case :touch-key true
+                                          :held (= panel :left))
+                     :data-panel "left"
+                     :aria-pressed (= panel :left)
+                     :aria-label (tr "workspace.sidebar.layers")
+                     :on-click #(st/emit! (dwc/toggle-panel :left))}
+            [:> icon* {:icon-id i/layers :size "m"}]]
+           [:button {:class (stl/css-case :touch-key true
+                                          :held (= panel :right))
+                     :data-panel "right"
+                     :aria-pressed (= panel :right)
+                     :aria-label (tr "workspace.options.design")
+                     :on-click #(st/emit! (dwc/toggle-panel :right))}
+            [:> icon* {:icon-id i/settings :size "m"}]]])
         [:button {:class (stl/css :touch-key)
                   :aria-label (tr "workspace.touch.panels")
                   :on-click #(st/emit! (dw/toggle-layout-flag :hide-ui))}
-         [:> icon* {:icon-id i/layers :size "m"}]]
+         [:> icon* {:icon-id i/hide :size "m"}]]
         (when pen-seen?
           [:button {:class (stl/css-case :touch-key true
                                          :held pan?)

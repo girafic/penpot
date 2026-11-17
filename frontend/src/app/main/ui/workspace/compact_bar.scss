@@ -5,12 +5,10 @@
 // Copyright (c) KALEIDOS INC
 
 @use "ds/_borders.scss" as *;
-@use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
-@use "ds/typography.scss" as *;
 
 // the row of the workspace over the canvas (`.workspace.compact`): the
-// button of each panel on its side, as large as a finger
+// headers of both sidebars
 .compact-bar {
   grid-area: bar;
   display: flex;
@@ -21,30 +19,6 @@
   padding-inline: var(--sp-s);
   border-block-end: $b-1 solid var(--color-background-quaternary);
   background-color: var(--color-background-primary);
-}
-
-.panel-button {
-  @include use-typography("body-medium");
-
-  display: flex;
-  align-items: center;
-  gap: var(--sp-xs);
-  block-size: $sz-36;
-  padding-inline: var(--sp-s) var(--sp-m);
-  border: none;
-  border-radius: $br-8;
-  background-color: transparent;
-  color: var(--color-foreground-secondary);
-  touch-action: manipulation;
-
-  &.pressed {
-    background-color: var(--color-background-quaternary);
-    color: var(--color-foreground-primary);
-  }
-}
-
-.panel-label {
-  white-space: nowrap;
 }
 
 // the header of the left sidebar, as wide as room allows: the menu
@@ -68,15 +42,4 @@
   flex: 1 1 auto;
   justify-content: flex-end;
   min-inline-size: 0;
-}
-
-// a window too narrow for the names of the buttons keeps their icons
-@media (width < 900px) {
-  .panel-label {
-    display: none;
-  }
-
-  .panel-button {
-    padding-inline: var(--sp-s);
-  }
 }

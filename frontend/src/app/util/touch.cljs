@@ -13,6 +13,7 @@
   Mac."
   (:require
    [app.common.geom.point :as gpt]
+   [app.common.math :as mth]
    [app.main.constants :as mconst]
    [app.util.dom :as dom]
    [app.util.globals :as g]
@@ -245,6 +246,62 @@
                   (reset! pen-seen true)
                   (swap! storage/global assoc ::pen-seen true)))
     nil))
+
+;; --- A bar a finger drags over the screen
+
+(def drag-slop-px
+  "How far a finger on a bar of buttons moves before it drags the bar:
+  less, it taps the button under it."
+  8)
+
+(def ^:private screen-gap-px
+  "How far a bar dragged over the screen keeps from its edges."
+  8)
+
+(defn floating-place
+  "Where a bar on a `screen` (`{:width :height}`, px) goes, dragged `dx dy`
+  px from the box `rect` (`{:left :top :width :height}`): the middle of
+  its box, as parts of the screen (`{:x :y}`, 0 to 1), so that it holds
+  as the device turns, the box whole on the screen, clear of its `insets`
+  too (`{:top :right :bottom :left}`, px: the room the screen keeps for
+  its sensor housing and its home bar)."
+  ([rect dx dy screen]
+   (floating-place rect dx dy screen nil))
+  ([rect dx dy screen insets]
+   (let [{:keys [left top width height]} rect
+         sw     (:width screen)
+         sh     (:height screen)
+         half-w (/ width 2)
+         half-h (/ height 2)
+         gap    #(+ screen-gap-px (get insets % 0))
+         cx     (mth/clamp (+ left half-w dx) (+ half-w (gap :left)) (- sw half-w (gap :right)))
+         cy     (mth/clamp (+ top half-h dy) (+ half-h (gap :top)) (- sh half-h (gap :bottom)))]
+     {:x (/ cx (max 1 sw)) :y (/ cy (max 1 sh))})))
+
+(defn kept-floating-place
+  "Where a bar dropped at `place` (see `floating-place`) shows, `width` by
+  `height` px now, on a `screen` with `insets`: from there, whole on it.
+  Turned back, or narrower again, it shows where it was dropped."
+  [place width height screen insets]
+  (floating-place {:left   (- (* (:x place) (:width screen)) (/ width 2))
+                   :top    (- (* (:y place) (:height screen)) (/ height 2))
+                   :width  width
+                   :height height}
+                  0 0 screen insets))
+
+(defn swallow-next-click!
+  "Keep the click that follows a drag from anything: it was no tap."
+  []
+  ;; the window of now: a test may take the global one away before the
+  ;; timeout runs
+  (let [^js window js/window]
+    (letfn [(swallow [event]
+              (.stopPropagation event)
+              (.preventDefault event)
+              (.removeEventListener window "click" swallow true))]
+      (.addEventListener window "click" swallow true)
+      ;; the click comes in the same task as the release, or not at all
+      (js/setTimeout #(.removeEventListener window "click" swallow true) 0))))
 
 ;; --- The keyboard of the screen
 

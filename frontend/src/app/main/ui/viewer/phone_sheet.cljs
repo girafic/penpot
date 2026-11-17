@@ -37,6 +37,7 @@
    [app.util.globals :as g]
    [app.util.i18n :refer [tr]]
    [app.util.timers :as ts]
+   [app.util.touch :as touch]
    [rumext.v2 :as mf]))
 
 (def hold-ms
@@ -413,46 +414,21 @@
   "Where a phone keeps where its controls on the screen were dragged to."
   ::controls-place)
 
-(def ^:private drag-slop-px
-  "How far a finger on the controls on the screen moves before it drags
-  them: less, it taps the button under it."
-  8)
-
-(def ^:private screen-gap-px
-  "How far the controls on the screen keep from its edges."
-  8)
+(def ^:private drag-slop-px touch/drag-slop-px)
 
 (defn controls-place
-  "Where the controls on a `screen` (`{:width :height}`, px) go, dragged
-  `dx dy` px from the box `rect` (`{:left :top :width :height}`): the
-  middle of their box, as parts of the screen (`{:x :y}`, 0 to 1), so
-  that it holds as the phone turns, the box whole on the screen, clear of
-  its `insets` too (`{:top :right :bottom :left}`, px: the room it keeps
-  for its sensor housing and its home bar)."
+  "Where the controls on a `screen` go, dragged `dx dy` px from the box
+  `rect` (see `touch/floating-place`)."
   ([rect dx dy screen]
-   (controls-place rect dx dy screen nil))
+   (touch/floating-place rect dx dy screen nil))
   ([rect dx dy screen insets]
-   (let [{:keys [left top width height]} rect
-         sw     (:width screen)
-         sh     (:height screen)
-         half-w (/ width 2)
-         half-h (/ height 2)
-         gap    #(+ screen-gap-px (get insets % 0))
-         cx     (mth/clamp (+ left half-w dx) (+ half-w (gap :left)) (- sw half-w (gap :right)))
-         cy     (mth/clamp (+ top half-h dy) (+ half-h (gap :top)) (- sh half-h (gap :bottom)))]
-     {:x (/ cx (max 1 sw)) :y (/ cy (max 1 sh))})))
+   (touch/floating-place rect dx dy screen insets)))
 
 (defn kept-place
-  "Where the controls dropped at `place` (see `controls-place`) show,
-  `width` by `height` px now, on a `screen` with `insets`: from there,
-  whole on it. Turned back, or narrower again, they show where they were
-  dropped."
+  "Where the controls dropped at `place` show (see
+  `touch/kept-floating-place`)."
   [place width height screen insets]
-  (controls-place {:left   (- (* (:x place) (:width screen)) (/ width 2))
-                   :top    (- (* (:y place) (:height screen)) (/ height 2))
-                   :width  width
-                   :height height}
-                  0 0 screen insets))
+  (touch/kept-floating-place place width height screen insets))
 
 (defn- screen-of
   "The size of the screen the `node` shows on, px."
