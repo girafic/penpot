@@ -348,6 +348,15 @@
                (dom/stop-propagation event)
                (st/emit! (dcm/go-to-viewer :file-id file-id ::rt/new-window false)))
 
+             ;; a tap on a tablet opens it in the editor, as a tablet
+             ;; opens a file: a finger double taps no file open (held, it
+             ;; has the menu of the file); a key held selects, as a click
+             (and (touch/tablet?) (not can-restore) (not editing?)
+                  (not (kbd/shift? event)) (not (kbd/mod? event)))
+             (do
+               (dom/stop-propagation event)
+               (st/emit! (dcm/go-to-workspace :file-id file-id)))
+
              (kbd/mod? event)
              (do
                (dom/stop-propagation event)
