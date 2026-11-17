@@ -47,15 +47,16 @@
   padding-inline-end: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 
+// as the toolbar of the tools over the canvas (see `top_toolbar.scss`):
+// its buttons, its border, its separators
 .touch-bar {
   display: flex;
   align-items: center;
   gap: var(--sp-xs);
-  padding: var(--sp-xs);
-  border: $b-1 solid var(--color-background-quaternary);
-  border-radius: $br-12;
+  padding: var(--sp-m);
+  border: $b-2 solid var(--color-background-quaternary);
+  border-radius: $br-8;
   background-color: var(--color-background-primary);
-  box-shadow: 0 px2rem(2) px2rem(8) rgb(0 0 0 / 0.15);
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -70,28 +71,35 @@
   transform: translate(-50%, -50%);
 }
 
+// a key of a keyboard, its sign for an icon: as a ghost icon button of
+// the design system (see `icon-button*`), pressed while it is held
 .touch-key {
   @include use-typography("body-large");
 
   display: grid;
   place-items: center;
-  min-inline-size: $sz-40;
-  block-size: $sz-40;
-  padding: 0 var(--sp-s);
+  inline-size: $sz-32;
+  block-size: $sz-32;
+  padding: 0;
   border: none;
   border-radius: $br-8;
   background-color: transparent;
-  color: var(--color-foreground-primary);
+  color: var(--color-foreground-secondary);
   touch-action: manipulation;
-}
 
-.held {
-  background-color: var(--color-accent-primary);
-  color: var(--color-background-primary);
+  &:hover {
+    background-color: var(--color-background-tertiary);
+    color: var(--color-accent-primary);
+  }
+
+  &[aria-pressed="true"] {
+    background-color: var(--color-background-quaternary);
+    color: var(--color-accent-primary);
+  }
 }
 
 .touch-separator {
-  inline-size: $b-1;
-  block-size: $sz-24;
-  background-color: var(--color-background-quaternary);
+  margin: 0 var(--sp-m);
+  border-inline-start: $b-1 solid var(--color-background-quaternary);
+  block-size: $sz-32;
 }
