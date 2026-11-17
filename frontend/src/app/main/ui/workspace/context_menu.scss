@@ -139,6 +139,24 @@
   block-size: $sz-12;
 }
 
+// a little smaller on a device of fingers (`.touch-ui`), whose window
+// the menu of a shape is higher than: lower entries, thinner
+// separators, smaller keys
+:global(.touch-ui) .menu-item,
+:global(.touch-ui) .menu-item-icon {
+  block-size: $sz-24;
+  padding-block: px2rem(4);
+}
+
+:global(.touch-ui) .separator {
+  block-size: px2rem(6);
+}
+
+:global(.touch-ui) .shortcut-key {
+  block-size: $sz-16;
+  padding-block: 0;
+}
+
 .guide-color-label {
   cursor: default;
   pointer-events: none;
