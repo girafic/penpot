@@ -27,14 +27,15 @@
       (let [emitted (atom [])
             button  #(.querySelector document (str "[data-panel=" % "]"))]
         (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events)))]
-          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact true :panel :left}))
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact true :panels #{:left}}))
           (t/is (some? (button "left")) "in a narrow window of a tablet the bar shows, though no finger touched yet")
           (t/is (= "true" (.getAttribute (button "left") "aria-pressed")) "the open one is pressed")
           (t/is (= "false" (.getAttribute (button "right") "aria-pressed")))
           (thd/click! window (button "right"))
           (t/is (= [::dwc/toggle-panel] (map ptk/type @emitted)))
-          (t/is (= :right (dwc/get-panel (ptk/update (first @emitted) {:workspace-local {:compact-panel :left}})))
-                "the other panel opens"))))))
+          (t/is (= #{:left :right} (dwc/get-panels (ptk/update (first @emitted)
+                                                               {:workspace-local {:compact-panels #{:left}}})))
+                "the other panel opens too"))))))
 
 (t/deftest no-panel-buttons-when-the-panels-dock
   (thd/with-dom
@@ -55,10 +56,10 @@
 (t/deftest escape-closes-the-panel-open
   (let [emitted (atom [])
         stopped (atom #{})]
-    (with-redefs [st/state (l/atom {:workspace-local {:compact-panel :right}})
+    (with-redefs [st/state (l/atom {:workspace-local {:compact-panels #{:right}}})
                   st/emit! (mock/stub (fn [& events] (swap! emitted into events)))]
       (#'cb/on-escape (key-event "Escape" #js {:tagName "DIV"} stopped))
-      (t/is (= [::dwc/close-panel] (map ptk/type @emitted)))
+      (t/is (= [::dwc/close-panels] (map ptk/type @emitted)))
       (t/is (= #{:default :propagation} @stopped)
             "before the shortcuts of the workspace clear the selection")
 

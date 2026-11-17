@@ -8,7 +8,6 @@
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
 @use "ds/typography.scss" as *;
-@use "refactor/common-refactor.scss" as deprecated;
 
 // over the canvas (its cell of the grid of the workspace), in the middle
 // of its bottom: keys as large as a finger. Above the palette when it
@@ -23,7 +22,10 @@
   );
 
   position: relative;
-  z-index: deprecated.$z-index-2;
+
+  // over the panels that float over the canvas: with both open, the bar
+  // may be wider than what is left between them
+  z-index: calc(var(--z-index-panels) + 1);
   grid-column: 1 / span 2;
   grid-row: 1 / span 2;
   display: flex;
@@ -34,14 +36,14 @@
   pointer-events: none;
 }
 
-// beside a panel that floats over the canvas, in the middle of what is
+// beside the panels that float over the canvas, in the middle of what is
 // left of it (see `compact-bar*`): as wide as the panel, at most the
 // window less 48 px (see `sidebar.scss`)
-.touch-anchor[data-open-panel="left"] {
+.touch-anchor[data-open-left="true"] {
   padding-inline-start: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 
-.touch-anchor[data-open-panel="right"] {
+.touch-anchor[data-open-right="true"] {
   padding-inline-end: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 

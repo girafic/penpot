@@ -35,11 +35,11 @@
   shortcuts of the workspace get it (they would clear the selection)."
   [^js event]
   (when (and (kbd/esc? event)
-             (some? (dwc/get-panel @st/state))
+             (seq (dwc/get-panels @st/state))
              (not (typing? (.-target event))))
     (.preventDefault event)
     (.stopPropagation event)
-    (st/emit! dwc/close-panel)))
+    (st/emit! dwc/close-panels)))
 
 (mf/defc compact-bar*
   "The bar."

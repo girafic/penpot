@@ -377,7 +377,7 @@
             [:> options-toolbox* props]))]]]]))
 
 (mf/defc sidebar*
-  [{:keys [layout file file-id page-id section drawing-tool selected compact panel]}]
+  [{:keys [layout file file-id page-id section drawing-tool selected compact panels]}]
   (let [tokens-lib
         (mf/deref refs/tokens-lib)
 
@@ -425,7 +425,7 @@
                            :file file
                            :page-id page-id
                            :compact compact
-                           :shown (= panel :left)
+                           :shown (contains? panels :left)
                            :tokens-lib tokens-lib
                            :tokens-status tokens-status
                            :active-tokens active-tokens-force-set
@@ -441,7 +441,7 @@
                           :page-id page-id
                           :tokens-lib tokens-lib
                           :compact compact
-                          :shown (= panel :right)
+                          :shown (contains? panels :right)
                           :active-tokens (if tokenscript?
                                            tokenscript-resolved-active-tokens
                                            resolved-active-tokens)}]]]))

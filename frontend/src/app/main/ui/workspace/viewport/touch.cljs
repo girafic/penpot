@@ -65,7 +65,7 @@
   "Whether a panel floats over the canvas (see
   `app.main.data.workspace.compact`): a tap only closes it."
   []
-  (some? (dwc/get-panel @st/state)))
+  (boolean (seq (dwc/get-panels @st/state))))
 
 (def hover-wait-ms
   "How long a finger waits at most for the shape under it to be found
@@ -173,12 +173,12 @@
 
         ;; a tap closed the panel over the canvas: nothing else of it,
         ;; nor its click, reaches the tool
-        close-panel!
+        close-panels!
         (fn []
           (set! (.-noclick g) (+ (js/performance.now) closing-click-ms))
           ;; a tap that closes a panel makes no text either
           (set! (.-canvas-touch g) false)
-          (st/emit! dwc/close-panel))
+          (st/emit! dwc/close-panels))
 
         handler     (fn [k] (unchecked-get (mf/ref-val handlers-ref) k))
 
@@ -392,7 +392,7 @@
                  ;; down: it closes the panel and does no more
                  (do (set! (.-pointer g) nil)
                      (when (dwc/closing-tap? (.-start held) (client-point event) false slop-px)
-                       (close-panel!)))
+                       (close-panels!)))
                  ((handler "up") event)))
              (let [id (.-pointerId event)
                    k  (some #(when (= id (second %)) %) (keys (.-points g)))]
@@ -407,7 +407,7 @@
                               (set! (.-held g) nil)
                               (if (and (panel-open?)
                                        (dwc/closing-tap? (.-start g) (client-point event) false slop-px))
-                                (close-panel!)
+                                (close-panels!)
                                 (do
                                   (set! (.-tapping g) true)
                                   (when-hovered
@@ -423,7 +423,7 @@
                    :pan (when (and (= 1 (.-count g))
                                    (not (.-moved g))
                                    (panel-open?))
-                          (close-panel!))
+                          (close-panels!))
                    ;; lifted before its tool got it: it ends once it starts
                    ;; (see `start-tool!`)
                    :starting (set! (.-lifted g) event)

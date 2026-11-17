@@ -237,10 +237,10 @@
 (mf/defc touch-bar*
   "The bar, above the palette of colors or texts when it shows,
   `palette-size` high, and above the keyboard of the screen; beside the
-  `panel` that floats over the canvas (`:left` or `:right`), not under
+  `panels` that float over the canvas (`:left`, `:right`), not under
   it; where a finger dropped it otherwise. On a tablet in a narrow window
   (`compact`) it shows from the start, with the buttons of the panels."
-  [{:keys [palette-size panel compact]}]
+  [{:keys [palette-size panels compact]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
         node-ref   (mf/use-ref nil)
         [place drag] (use-drag-place node-ref)
@@ -281,7 +281,8 @@
 
     (when (or touch-ui? compact)
       [:div {:class (stl/css :touch-anchor)
-             :data-open-panel (some-> panel name)
+             :data-open-left (contains? panels :left)
+             :data-open-right (contains? panels :right)
              :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
        [:div {:ref node-ref
               :class (stl/css :touch-bar)
@@ -323,16 +324,16 @@
         (when compact
           [:*
            [:button {:class (stl/css-case :touch-key true
-                                          :held (= panel :left))
+                                          :held (contains? panels :left))
                      :data-panel "left"
-                     :aria-pressed (= panel :left)
+                     :aria-pressed (contains? panels :left)
                      :aria-label (tr "workspace.sidebar.layers")
                      :on-click #(st/emit! (dwc/toggle-panel :left))}
             [:> icon* {:icon-id i/layers :size "m"}]]
            [:button {:class (stl/css-case :touch-key true
-                                          :held (= panel :right))
+                                          :held (contains? panels :right))
                      :data-panel "right"
-                     :aria-pressed (= panel :right)
+                     :aria-pressed (contains? panels :right)
                      :aria-label (tr "workspace.options.design")
                      :on-click #(st/emit! (dwc/toggle-panel :right))}
             [:> icon* {:icon-id i/settings :size "m"}]]])

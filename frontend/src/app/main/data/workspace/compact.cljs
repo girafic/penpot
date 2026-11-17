@@ -7,10 +7,11 @@
 (ns app.main.data.workspace.compact
   "The panels of the workspace on a tablet in a narrow window (see
   `touch/compact-workspace?`): the sidebars float over the canvas, the
-  left one (layers, assets, tokens) or the right one (design, prototype,
-  inspect, comments, history), one at a time and only as the user asks.
-  Which one is open is of the page shown (`:workspace-local`), never a
-  flag of the layout: the layout of a desktop stays as it is."
+  left one (layers, assets, tokens) and the right one (design,
+  prototype, inspect, comments, history), each shown as the user asks,
+  one or both. Which ones are open is of the page shown
+  (`:workspace-local`), never a flag of the layout: the layout of a
+  desktop stays as it is."
   (:require
    [app.common.data.macros :as dm]
    [potok.v2.core :as ptk]))
@@ -18,46 +19,48 @@
 (def sides
   #{:left :right})
 
-(defn get-panel
-  "The panel open in `state`: `:left`, `:right` or nil."
+(defn get-panels
+  "The panels open in `state`: a set of `:left` and `:right`."
   [state]
-  (dm/get-in state [:workspace-local :compact-panel]))
+  (or (dm/get-in state [:workspace-local :compact-panels]) #{}))
 
 (defn open-panel
-  "The panel of `side` opens, the other one closes."
+  "The panel of `side` opens; the other one stays as it is."
   [side]
   (assert (contains? sides side) "expected :left or :right")
   (ptk/reify ::open-panel
     ptk/UpdateEvent
     (update [_ state]
-      (assoc-in state [:workspace-local :compact-panel] side))))
+      (update-in state [:workspace-local :compact-panels] (fnil conj #{}) side))))
 
 (defn toggle-panel
-  "The panel of `side` opens, or closes when it is open."
+  "The panel of `side` opens, or closes when it is open; the other one
+  stays as it is."
   [side]
   (assert (contains? sides side) "expected :left or :right")
   (ptk/reify ::toggle-panel
     ptk/UpdateEvent
     (update [_ state]
-      (update state :workspace-local
-              (fn [local]
-                (if (= side (:compact-panel local))
-                  (dissoc local :compact-panel)
-                  (assoc local :compact-panel side)))))))
+      (update-in state [:workspace-local :compact-panels]
+                 (fn [panels]
+                   (let [panels (or panels #{})]
+                     (if (contains? panels side)
+                       (disj panels side)
+                       (conj panels side))))))))
 
-(def close-panel
-  "The panel open closes."
-  (ptk/reify ::close-panel
+(def close-panels
+  "The panels open close."
+  (ptk/reify ::close-panels
     ptk/UpdateEvent
     (update [_ state]
-      (if (some? (get-panel state))
-        (update state :workspace-local dissoc :compact-panel)
+      (if (seq (get-panels state))
+        (update state :workspace-local dissoc :compact-panels)
         state))))
 
 (defn closing-tap?
   "Whether a press that went down at `start` and lifted at `end` (client
   points), with no other finger down meanwhile (`others?`), is a tap that
-  closes the panel open: it stayed within `slop` px. A press that moved
+  closes the panels open: it stayed within `slop` px. A press that moved
   further drags, and two fingers move or zoom the canvas: neither closes
   it."
   [start end others? slop]

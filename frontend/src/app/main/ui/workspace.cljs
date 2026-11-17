@@ -66,8 +66,8 @@
 (def ^:private ref:canvas-window-hidden
   (l/derived dwa/canvas-window-hidden? refs/workspace-animation))
 
-(def ^:private ref:compact-panel
-  (l/derived dwc/get-panel st/state))
+(def ^:private ref:compact-panels
+  (l/derived dwc/get-panels st/state))
 
 (defn- use-compact?
   "Whether the workspace floats its panels over the canvas (see
@@ -106,7 +106,7 @@
 
     (mf/with-effect [compact]
       (when-not compact
-        (st/emit! dwc/close-panel)))))
+        (st/emit! dwc/close-panels)))))
 
 (defn- use-timeline-visible?
   "Whether the animation timeline is docked under the workspace."
@@ -177,7 +177,7 @@
 
         node-ref (use-resize-observer on-resize)
 
-        panel    (mf/deref ref:compact-panel)]
+        panels   (mf/deref ref:compact-panels)]
 
     (use-panels-on-demand compact layout (get drawing :tool))
 
@@ -227,7 +227,7 @@
            @palete-size)}]
 
        ;; the keys a finger has no keyboard for, above the palette
-       [:> touch-bar* {:panel (when compact panel)
+       [:> touch-bar* {:panels (when compact panels)
                        :compact compact
                        :palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
                                        @palete-size)}]]]
@@ -252,7 +252,7 @@
                      :section options-mode
                      :drawing-tool (get drawing :tool)
                      :compact compact
-                     :panel panel}])
+                     :panels panels}])
 
      ;; the prototype in a window over it all (Shift + Space)
      [:> prototype-preview* {:file-id (get file :id)}]
