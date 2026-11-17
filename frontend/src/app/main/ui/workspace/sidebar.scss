@@ -8,6 +8,7 @@
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
 @use "ds/z-index.scss" as *;
+@use "sidebar/common/sidebar.scss" as options-grid;
 
 // Component: collapse-button*
 
@@ -235,6 +236,13 @@ $compact-grip-room: px2rem(12);
 }
 
 .right-sidebar.compact {
+  // the options as wide as the panel: the 8 columns of their grid (see
+  // `common/sidebar.scss`), 4 px apart, beside 34 px of paddings and
+  // scrollbar, share its width, 32 px each at the width of a sidebar
+  --sidebar-column-width: calc((var(--right-sidebar-width) - #{px2rem(34)} - 7 * var(--sp-xs)) / 8);
+
+  @include options-grid.grid-variables;
+
   grid-template-rows: minmax(0, 1fr);
   inset-inline-end: var(--compact-right-start);
   inline-size: calc(var(--right-sidebar-width) + #{$compact-grip-room});
