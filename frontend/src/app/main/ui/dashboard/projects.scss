@@ -45,6 +45,13 @@
   &:has(:focus-visible) {
     --actions-opacity: 1;
   }
+
+  // a finger hovers nothing: the actions of a project show on a tablet.
+  // Shown by a hover, iOS Safari would take the first tap on a file of
+  // the project for that hover, and click nothing
+  @media (hover: none) {
+    --actions-opacity: 1;
+  }
 }
 
 .pinned-project {
