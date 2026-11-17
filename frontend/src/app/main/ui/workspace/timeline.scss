@@ -6,6 +6,7 @@
 
 @use "ds/_borders.scss" as ds-borders;
 @use "ds/_sizes.scss" as ds-sizes;
+@use "ds/_utils.scss" as *;
 @use "ds/spacing.scss" as *;
 @use "ds/z-index.scss" as *;
 @use "refactor/common-refactor.scss" as deprecated;
@@ -93,6 +94,32 @@ $header-height: $ruler-height + $row-height;
 
   &:hover {
     box-shadow: inset 0 2px 0 var(--color-accent-primary);
+  }
+}
+
+// for a finger (`.touch-ui`): a grip in the middle of the top edge, as
+// a sheet has one, and a zone round it a finger takes, inside the dock
+// (which clips what is out of it): the middle of its toolbar holds
+// nothing there
+:global(.touch-ui) .resize-area {
+  display: flex;
+  justify-content: center;
+  inline-size: px2rem(96);
+  block-size: px2rem(20);
+  margin-inline: auto;
+  padding-block-start: px2rem(4);
+  touch-action: none;
+
+  &::after {
+    content: "";
+    inline-size: ds-sizes.$sz-36;
+    block-size: px2rem(5);
+    border-radius: ds-borders.$br-4;
+    background-color: var(--color-foreground-secondary);
+  }
+
+  &:hover {
+    box-shadow: none;
   }
 }
 
