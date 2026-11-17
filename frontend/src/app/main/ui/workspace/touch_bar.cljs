@@ -24,7 +24,7 @@
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.compact :as dwc]
    [app.main.data.workspace.path :as drp]
-   [app.main.data.workspace.undo :as dwu]
+   [app.main.data.workspace.touch :as dwt]
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
@@ -324,11 +324,11 @@
         [:> icon-button* {:variant "ghost"
                           :aria-label (tr "workspace.touch.undo")
                           :icon i/undo
-                          :on-click #(st/emit! dwu/undo)}]
+                          :on-click #(st/emit! dwt/undo)}]
         [:> icon-button* {:variant "ghost"
                           :aria-label (tr "workspace.touch.redo")
                           :icon i/redo
-                          :on-click #(st/emit! dwu/redo)}]
+                          :on-click #(st/emit! dwt/redo)}]
         (when (or deletable? points?)
           [:> icon-button* {:variant "ghost"
                             :data-testid "touch-delete"

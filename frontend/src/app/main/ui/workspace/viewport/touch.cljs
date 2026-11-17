@@ -18,7 +18,7 @@
    [app.common.geom.point :as gpt]
    [app.common.math :as mth]
    [app.main.data.workspace :as dw]
-   [app.main.data.workspace.undo :as dwu]
+   [app.main.data.workspace.touch :as dwt]
    [app.main.store :as st]
    [app.main.ui.workspace.viewport.actions :as actions]
    [app.main.ui.workspace.viewport.viewport-ref :as uwvv]
@@ -369,8 +369,8 @@
                                 (not (.-moved g))
                                 (< (- (js/performance.now) (.-t0 g)) tap-ms))
                        (case (.-count g)
-                         2 (st/emit! dwu/undo)
-                         3 (st/emit! dwu/redo)
+                         2 (st/emit! dwt/undo)
+                         3 (st/emit! dwt/redo)
                          nil))
                      (clear-timer!)
                      (clear-press!)

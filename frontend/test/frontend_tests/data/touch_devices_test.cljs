@@ -15,7 +15,10 @@
    [app.common.uuid :as uuid]
    [app.main.data.viewer :as dv]
    [app.main.data.viewer.follow :as dvf]
+   [app.main.data.workspace.path :as drp]
    [app.main.data.workspace.phone :as dwph]
+   [app.main.data.workspace.touch :as dwt]
+   [app.main.data.workspace.undo :as dwu]
    [app.main.render-viewer-wasm :as rwv]
    [app.main.ui.dashboard.grid :as grid]
    [app.main.ui.workspace.phone-link :as phone-link]
@@ -327,6 +330,25 @@
                         (set))))]
     (t/is (= #{:inside} (aligns false)) "a mouse keeps them on the edges of a shape this large")
     (t/is (= #{:outside} (aligns true)) "a finger finds them outside")))
+
+(defn- emitted-by
+  "The events the event `event` emits in `state`, by their types."
+  [event state]
+  (let [out (atom [])]
+    (rx/sub! (ptk/watch event state (rx/empty)) #(swap! out conj (ptk/type %)))
+    @out))
+
+(t/deftest the-undo-of-a-finger-follows-what-is-edited
+  ;; the undo of the workspace does nothing while a path is edited: its
+  ;; keys undo the changes of the path, and so do the keys of the touch
+  ;; bar and fingers tapped together
+  (let [path-id (uuid/next)
+        editing {:workspace-local {:edition path-id
+                                   :edit-path {path-id {:selection {:nodes #{}}}}}}]
+    (t/is (= [(ptk/type (drp/undo-path))] (emitted-by dwt/undo editing)) "a path in edition")
+    (t/is (= [(ptk/type (drp/redo-path))] (emitted-by dwt/redo editing)))
+    (t/is (= [(ptk/type dwu/undo)] (emitted-by dwt/undo {:workspace-local {}})) "nothing edited")
+    (t/is (= [(ptk/type dwu/redo)] (emitted-by dwt/redo {:workspace-local {}})))))
 
 (t/deftest a-tap-ends-a-drawing-that-listens-late
   ;; a finger's tap gives its press and its lift at once: the drawing
