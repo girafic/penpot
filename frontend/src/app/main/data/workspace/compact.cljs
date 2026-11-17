@@ -39,13 +39,18 @@
   "The lowest a panel gets (px)."
   200)
 
+(def ruler-size
+  "How wide the rulers of the canvas are (px), which the panels keep
+  clear of (see `rulers/ruler-area-size`)."
+  22)
+
 (defn panel-room
   "The height (px) a panel gets at most in a window `height` px high:
-  under the bar (44 px), apart from it and from the bottom (8 px each);
-  see `sidebar.scss`, which keeps it within the room left by a timeline
-  too."
-  [height]
-  (- height 44 (* 2 8)))
+  under the bar (44 px) and the ruler, if shown (`rulers?`), apart from
+  them and from the bottom (8 px each); see `sidebar.scss`, which keeps
+  it within the room left by a timeline too."
+  [height rulers?]
+  (- height 44 (if rulers? ruler-size 0) (* 2 8)))
 
 (defn panel-size
   "The width of the panel of `side` the resize hook holds, `size`, kept
@@ -60,12 +65,12 @@
   of the styles that place them and what keeps clear of them: the touch
   bar beside the one open, the toolbar of the tools in the middle of
   the canvas they leave (`--compact-*-open`: the room an open one takes,
-  with its margin, 0 for a closed one). `panels` are the ones open (see
-  `get-panels`)."
+  with its distance from its edge of the window, 0 for a closed one).
+  `panels` are the ones open (see `get-panels`)."
   [left right panels]
   (let [room (fn [side width]
                (if (contains? panels side)
-                 (str "calc(" width "px + var(--compact-panel-margin))")
+                 (str "calc(" width "px + var(--compact-" (name side) "-start))")
                  "0px"))]
     #js {"--compact-left-width" (str left "px")
          "--compact-right-width" (str right "px")

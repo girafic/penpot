@@ -51,8 +51,8 @@
     (t/is (= "300px" (unchecked-get style "--compact-left-width")))
     (t/is (= "420px" (unchecked-get style "--compact-right-width")))
     (t/is (= "0px" (unchecked-get style "--compact-left-open")) "closed: nothing to keep clear of")
-    (t/is (= "calc(420px + var(--compact-panel-margin))" (unchecked-get style "--compact-right-open"))
-          "open: its width and its margin"))
+    (t/is (= "calc(420px + var(--compact-right-start))" (unchecked-get style "--compact-right-open"))
+          "open: its width and its distance from the edge"))
   (t/is (= [240 330] [(get-in dwc/panel-widths [:left :min]) (get-in dwc/panel-widths [:right :min])])
         "the layers read narrower than the design options, which keep a sidebar's width besides the grip")
   (t/is (= 500 dwc/panel-max-width)))
@@ -64,5 +64,6 @@
   (t/is (= 318 (dwc/panel-size :left nil)) "none stored: the first width"))
 
 (t/deftest the-room-of-a-panel-in-height
-  (t/is (= 774 (dwc/panel-room 834)) "under the bar of 44 px, 8 px from it and from the bottom")
+  (t/is (= 774 (dwc/panel-room 834 false)) "under the bar of 44 px, 8 px from it and from the bottom")
+  (t/is (= 752 (dwc/panel-room 834 true)) "and under the ruler")
   (t/is (= 200 dwc/panel-min-height)))

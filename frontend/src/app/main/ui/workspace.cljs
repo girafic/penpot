@@ -207,7 +207,7 @@
             (update :size (partial dwc/panel-size :right)))
 
         ;; and their heights: a finger drags their bottom edge
-        panel-room   (dwc/panel-room vh)
+        panel-room   (dwc/panel-room vh (contains? layout :rulers))
         left-height  (use-panel-height :compact-left-panel-height panel-room)
         right-height (use-panel-height :compact-right-panel-height panel-room)]
 
@@ -447,6 +447,8 @@
                                          :with-bottom-dock timeline?
                                          :compact compact?)
                     :data-compact (when compact? "true")
+                    ;; the panels of a tablet keep clear of the rulers
+                    :data-rulers (when (and compact? (contains? layout :rulers)) "true")
                     :style {:background-color background-color
                             :touch-action "none"
                             :position "relative"}}

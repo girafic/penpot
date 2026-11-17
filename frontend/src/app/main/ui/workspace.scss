@@ -48,8 +48,13 @@
 
     // how far the panels floating over the canvas keep from the bar, the
     // edges of the window and its bottom (see `sidebar.scss`), and what
-    // keeps clear of them from it
+    // keeps clear of them from it; and from the rulers, shown above and
+    // on the left of the canvas (`data-rulers`)
     --compact-panel-margin: var(--sp-s);
+    --compact-ruler: 0px;
+    --compact-panel-top: calc(var(--compact-ruler) + var(--compact-panel-margin));
+    --compact-left-start: calc(var(--compact-ruler) + var(--compact-panel-margin));
+    --compact-right-start: var(--compact-panel-margin);
     --workspace-height: calc(var(--page-height) - var(--workspace-compact-bar-height));
 
     grid-template:
@@ -57,6 +62,10 @@
       "left-sidebar viewport right-sidebar" minmax(0, 1fr)
       "bottom-dock bottom-dock bottom-dock" auto
       / auto 1fr auto;
+
+    &[data-rulers="true"] {
+      --compact-ruler: #{px2rem(22)};
+    }
   }
 
   &.compact.with-bottom-dock {

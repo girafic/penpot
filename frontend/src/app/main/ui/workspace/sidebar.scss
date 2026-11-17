@@ -193,7 +193,7 @@ $compact-grip-room: px2rem(12);
   // shadow as the toolbars over the canvas have them (the edge a ring
   // outside it, taking nothing from its width)
   --workspace-panel-gap: var(--sp-m);
-  --workspace-panel-margins: calc(2 * var(--compact-panel-margin));
+  --workspace-panel-margins: calc(var(--compact-panel-top) + var(--compact-panel-margin));
   --workspace-panel-dock: var(--workspace-bottom-dock-height, 0px);
   --workspace-panel-bars: calc(
     var(--workspace-compact-bar-height) + var(--workspace-panel-dock) + var(--workspace-panel-margins)
@@ -208,7 +208,7 @@ $compact-grip-room: px2rem(12);
   --workspace-height: calc(var(--workspace-panel-inner) - #{$compact-grip-room} + #{px2rem(52)});
 
   position: absolute;
-  inset-block-start: var(--compact-panel-margin);
+  inset-block-start: var(--compact-panel-top);
   block-size: var(--workspace-panel-block);
   max-block-size: none;
   padding-block: var(--workspace-panel-gap) $compact-grip-room;
@@ -228,7 +228,7 @@ $compact-grip-room: px2rem(12);
 // buttons at the end of the rows of the layers apart from it
 .left-sidebar.compact {
   grid-template: "content resize" minmax(0, 1fr) / 1fr 0;
-  inset-inline-start: var(--compact-panel-margin);
+  inset-inline-start: var(--compact-left-start);
   min-inline-size: 0;
   inline-size: calc(var(--left-sidebar-width) + #{$compact-grip-room});
   padding-inline-end: $compact-grip-room;
@@ -236,7 +236,7 @@ $compact-grip-room: px2rem(12);
 
 .right-sidebar.compact {
   grid-template-rows: minmax(0, 1fr);
-  inset-inline-end: var(--compact-panel-margin);
+  inset-inline-end: var(--compact-right-start);
   inline-size: calc(var(--right-sidebar-width) + #{$compact-grip-room});
   padding-inline-start: $compact-grip-room;
 }
