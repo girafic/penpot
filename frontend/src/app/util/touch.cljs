@@ -441,6 +441,12 @@
   []
   (vswap! swallow assoc :armed true))
 
+(defn menu-open?
+  "Whether the finger still down held a context menu open (see
+  `open-menu!`)."
+  []
+  (boolean (:opened @press)))
+
 (defn- cancel-press!
   []
   (when-let [timer (:timer @press)]

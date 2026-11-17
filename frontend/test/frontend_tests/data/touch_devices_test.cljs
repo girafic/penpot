@@ -24,9 +24,11 @@
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
    [app.main.ui.workspace.viewport.selection :as selection]
+   [app.util.dom.dnd :as dnd]
    [app.util.keyboard :as kbd]
    [app.util.mouse :as mse]
    [app.util.touch :as touch]
+   [app.util.touch-drag :as tdrag]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
@@ -453,3 +455,28 @@
              (:double (touch/tap-up (touch/tap-down taps {:id 4 :x 100 :y 100 :tap? true} 600)
                                     {:id 4} 680)))
           "and the fourth is a double tap again")))
+
+(t/deftest a-finger-drags-what-it-rested-on
+  (let [drag (tdrag/press 1 100 100 0)]
+    (t/is (= drag (tdrag/moved drag 104 103 100)) "moved a little: still a tap")
+    (t/is (nil? (tdrag/moved drag 100 140 120)) "moved far soon: the list scrolls, no drag")
+    (t/is (= :dragging (:phase (tdrag/moved drag 100 140 300))) "moved far after resting: a drag")
+    (t/is (= :dragging (:phase (tdrag/moved (tdrag/moved drag 100 140 300) 300 300 310)))
+          "and it drags on")
+    (t/is (false? (tdrag/held? drag 200)) "before resting, the list may scroll")
+    (t/is (true? (tdrag/held? drag tdrag/hold-ms)) "after, it may not")
+    (t/is (true? (tdrag/held? (assoc drag :phase :dragging) 0)) "nor while it drags")))
+
+(t/deftest what-a-finger-drags-carries
+  (let [dt    (tdrag/data-transfer)
+        event #js {:dataTransfer dt}]
+    (dnd/set-data! event "penpot/files" {:ids [1 2]})
+    (.setData dt "Text/Plain" "a")
+    (.setData dt "text/plain" "b")
+    (t/is (= ["penpot/files" "text/plain"] (vec (.-types dt))) "each type once, as a browser keeps it")
+    (t/is (true? (dnd/has-type? event "penpot/files")))
+    (t/is (= {:ids [1 2]} (dnd/get-data event "penpot/files")) "the data of the page, as it put it")
+    (t/is (= "b" (.getData dt "text/plain")))
+    (t/is (= "" (.getData dt "penpot/component")) "none of a type: empty")
+    (dnd/set-drag-image! event :image 3 4)
+    (t/is (= [:image 3 4] (vec (.-penpotImage dt))) "the image of its ghost")))

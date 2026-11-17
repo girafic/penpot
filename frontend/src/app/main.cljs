@@ -29,6 +29,7 @@
    [app.util.dom :as dom]
    [app.util.i18n :as i18n]
    [app.util.touch :as touch]
+   [app.util.touch-drag :as touch-drag]
    [beicon.v2.core :as rx]
    [cuerdas.core :as str]
    [debug]
@@ -120,6 +121,7 @@
       (i18n/init)
       (cur/init-styles)
       (touch/init!)
+      (touch-drag/init!)
 
       (mf/set-update-scheduler {:on-trip errors/on-update-loop})
 
