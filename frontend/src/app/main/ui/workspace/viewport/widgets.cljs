@@ -36,6 +36,7 @@
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
    [app.util.timers :as ts]
+   [app.util.touch :as touch]
    [cuerdas.core :as str]
    [goog.events :as events]
    [okulary.core :as l]
@@ -212,10 +213,13 @@
         text-pos-x       (if show-icon? 15 0)
         ;; An animated board shows so at the right end of its title,
         ;; where, while it is selected or plays, a button plays and stops
-        ;; its animation (see `dwa/toggle-board-play`).
-        show-motion?     (and is-animated (> text-width 40))
+        ;; its animation (see `dwa/toggle-board-play`). For a finger, clear
+        ;; of the handle at the corner of the board under it, which takes
+        ;; a finger 25 px round it (see `touch/grab-scale`).
+        corner-room      (if (mf/deref touch/touch-ui) 28 0)
+        show-motion?     (and is-animated (> text-width (+ 40 corner-room)))
         show-play?       (and show-motion? (or is-selected is-playing))
-        text-end         (if show-motion? (- text-width 20) text-width)
+        text-end         (if show-motion? (- text-width 20 corner-room) text-width)
 
         on-play-pointer-down
         (mf/use-fn
@@ -293,7 +297,7 @@
             is-variant?                [:use {:href "#icon-component"}])])
 
        (when show-motion?
-         [:svg {:x (- text-width 16)
+         [:svg {:x (- text-width 16 corner-room)
                 :y -12
                 :width 16
                 :height 16
@@ -303,7 +307,11 @@
                 :style {:stroke color
                         :fill "none"}
                 :visibility (if is-show-artboard-names "visible" "hidden")
-                :on-pointer-down (if show-play? on-play-pointer-down on-pointer-down)}
+                :on-pointer-down (if show-play? on-play-pointer-down on-pointer-down)
+                ;; a finger's press reaches it late, as no gesture of the
+                ;; user (see `vtouch/use-touch-handlers`): the click of the
+                ;; tap is one, which a page needs to start sound
+                :on-click (when show-play? (fn [_] (audio/unlock!)))}
           [:title (cond
                     is-playing (tr "workspace.animation.stop-animation")
                     show-play? (tr "workspace.animation.play-animation")
