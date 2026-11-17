@@ -5,6 +5,7 @@
 // Copyright (c) KALEIDOS INC
 
 @use "ds/_borders.scss" as *;
+@use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
 
 // the row of the workspace over the canvas (`.workspace.compact`): the
@@ -21,15 +22,19 @@
   background-color: var(--color-background-primary);
 }
 
-// the header of the left sidebar, as wide as room allows: the menu
-// places itself by `--left-sidebar-width` (see `main_menu.scss`)
+// the header of the left sidebar, in all the room the right one leaves
+// (which needs some 250 px), up to the widest a sidebar gets: its names
+// shorten only when there is no more. Sized by its names instead, it
+// would cut their last per cent (they are at most 99 % of it). The menu
+// places itself by `--left-sidebar-width` (see `main_menu.scss`), here
+// the width of the header, its box
 .bar-left {
-  --left-sidebar-width: clamp(#{px2rem(160)}, 32vw, #{px2rem(280)});
+  --left-sidebar-width: 100%;
 
   position: relative;
-  flex: 0 0 auto;
-  inline-size: var(--left-sidebar-width);
-  min-inline-size: 0;
+  flex: 1 1 0;
+  min-inline-size: px2rem(160);
+  max-inline-size: $sz-500;
 }
 
 .bar-left .bar-header {
@@ -37,9 +42,9 @@
   min-block-size: 0;
 }
 
+// as wide as what it holds, never less: the left one gives way
 .bar-right {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   justify-content: flex-end;
-  min-inline-size: 0;
 }
