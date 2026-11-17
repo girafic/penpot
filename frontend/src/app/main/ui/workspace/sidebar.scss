@@ -189,12 +189,15 @@ $compact-grip-room: px2rem(12);
   // what they hold leaves room for a header of 52 px above it, which
   // the bar shows instead (see `compact-bar*`): the panel keeps a gap of
   // it at its top, over its tabs, and the rest of it as their room. It
-  // floats: apart from the bar, the edges of the window and its bottom
-  // (`--compact-panel-margin`), its corners round, its edge and its
+  // floats: apart from the bar, the edges of the box of the canvas and
+  // its bottom (`--compact-panel-margin`, `--compact-canvas-margin`, see
+  // `workspace.scss`), its corners round, its edge and its
   // shadow as the toolbars over the canvas have them (the edge a ring
   // outside it, taking nothing from its width)
   --workspace-panel-gap: var(--sp-m);
-  --workspace-panel-margins: calc(var(--compact-panel-top) + var(--compact-panel-margin));
+  --workspace-panel-margins: calc(
+    var(--compact-panel-top) + var(--compact-panel-margin) + var(--compact-canvas-margin)
+  );
   --workspace-panel-dock: var(--workspace-bottom-dock-height, 0px);
   --workspace-panel-bars: calc(
     var(--workspace-compact-bar-height) + var(--workspace-panel-dock) + var(--workspace-panel-margins)

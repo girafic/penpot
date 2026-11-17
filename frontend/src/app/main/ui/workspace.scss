@@ -41,22 +41,29 @@
   }
 
   // On a tablet in a narrow window (see `compact-bar*`): a bar over the
-  // canvas, the canvas as wide as the window, and the sidebars floating
-  // over it as panels (`sidebar.scss`), so their columns take no room.
+  // canvas, the canvas a box as wide as the window but for a margin
+  // (see `.workspace-content`), and the sidebars floating over it as
+  // panels (`sidebar.scss`), so their columns take no room.
   &.compact {
     --workspace-compact-bar-height: #{px2rem(44)};
 
-    // how far the panels floating over the canvas keep from the bar, the
-    // edges of the window and its bottom (see `sidebar.scss`), and what
+    // how far the box of the canvas keeps from the edges of the window
+    // and its bottom (the margin in the color of the bar); how far the
+    // panels floating over the canvas keep from the bar and from the
+    // edges and the bottom of that box (see `sidebar.scss`), and what
     // keeps clear of them from it; and from the rulers, shown above and
     // on the left of the canvas (`data-rulers`)
+    --compact-canvas-margin: var(--sp-s);
     --compact-panel-margin: var(--sp-s);
     --compact-ruler: 0px;
     --compact-panel-top: calc(var(--compact-ruler) + var(--compact-panel-margin));
-    --compact-left-start: calc(var(--compact-ruler) + var(--compact-panel-margin));
-    --compact-right-start: var(--compact-panel-margin);
+    --compact-left-start: calc(
+      var(--compact-canvas-margin) + var(--compact-ruler) + var(--compact-panel-margin)
+    );
+    --compact-right-start: calc(var(--compact-canvas-margin) + var(--compact-panel-margin));
     --workspace-height: calc(var(--page-height) - var(--workspace-compact-bar-height));
 
+    background-color: var(--color-background-primary);
     grid-template:
       "bar bar bar" auto
       "left-sidebar viewport right-sidebar" minmax(0, 1fr)
@@ -88,6 +95,16 @@
   padding: 0;
   margin: 0;
   grid-area: viewport;
+}
+
+// on a tablet (`.workspace.compact`): a box under the bar, apart from
+// the edges of the window and from its bottom (or the timeline), its
+// corners round, as a page shows its content under its header (not the
+// canvas in its own window, see `.pip`)
+.workspace.compact .workspace-content:not(.pip) {
+  margin: 0 var(--compact-canvas-margin) var(--compact-canvas-margin);
+  border-radius: $br-12;
+  overflow: hidden;
 }
 
 // Over the maximized timeline (see `timeline.scss`), the canvas in a

@@ -47,10 +47,11 @@
 (defn panel-room
   "The height (px) a panel gets at most in a window `height` px high:
   under the bar (44 px) and the ruler, if shown (`rulers?`), apart from
-  them and from the bottom (8 px each); see `sidebar.scss`, which keeps
-  it within the room left by a timeline too."
+  them and from the bottom of the box of the canvas (8 px each), which
+  keeps 8 px from the bottom of the window; see `sidebar.scss`, which
+  keeps it within the room left by a timeline too."
   [height rulers?]
-  (- height 44 (if rulers? ruler-size 0) (* 2 8)))
+  (- height 44 (if rulers? ruler-size 0) (* 3 8)))
 
 (defn panel-size
   "The width of the panel of `side` the resize hook holds, `size`, kept

@@ -4,7 +4,6 @@
 //
 // Copyright (c) KALEIDOS INC
 
-@use "ds/_borders.scss" as *;
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
 
@@ -18,7 +17,6 @@
   gap: var(--sp-s);
   block-size: var(--workspace-compact-bar-height);
   padding-inline: var(--sp-s);
-  border-block-end: $b-1 solid var(--color-background-quaternary);
   background-color: var(--color-background-primary);
 }
 
