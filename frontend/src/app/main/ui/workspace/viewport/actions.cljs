@@ -37,7 +37,6 @@
    [app.util.rxops :refer [throttle-fn]]
    [app.util.text.ui :as txu]
    [app.util.timers :as ts]
-   [app.util.touch :as touch]
    [app.util.webapi :as wapi]
    [beicon.v2.core :as rx]
    [cuerdas.core :as str]
@@ -277,12 +276,6 @@
              grid-layout-id (->> @hover-ids reverse (d/seek (partial ctl/grid-layout? objects)))]
 
          (st/emit! (mse/->MouseEvent :double-click ctrl? shift? alt? meta?))
-
-         ;; a text to edit by a finger: the keyboard of the screen opens
-         ;; now, its editor comes too late for it (see
-         ;; `touch/prime-keyboard!`)
-         (when (and (= :text type) (not= id edition) (not read-only?) (touch/touch-ui?))
-           (touch/prime-keyboard!))
 
          ;; Emit asynchronously so the double click to exit shapes won't break
          (ts/schedule

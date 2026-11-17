@@ -348,24 +348,6 @@
             point (gpt/point (/ (- (:x to) (:x from)) k) (/ (- (:y to) (:y from)) k))]
         (zoom-about from point (* z0 (mth/pow (/ z1 z0) e)))))))
 
-(def double-tap-ms
-  "How soon, ms, a second tap coming down after the first ended makes a
-  double tap."
-  300)
-
-(def ^:private double-tap-px
-  "How near, px of the screen, a second tap makes a double tap."
-  24)
-
-(defn double-tap?
-  "Whether the `tap` coming down (`{:t :x :y}`, ms and px of the screen)
-  is the second of a double tap after the tap `before` ended: soon and
-  near enough."
-  [before tap]
-  (and (some? before)
-       (< (- (:t tap) (:t before)) double-tap-ms)
-       (< (mth/hypot (- (:x tap) (:x before)) (- (:y tap) (:y before))) double-tap-px)))
-
 (def long-press-ms
   "How long, ms, a finger rests on the canvas to begin a comment there:
   as long as two fingers hold to open the sheet of the prototype."

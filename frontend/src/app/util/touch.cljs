@@ -508,6 +508,132 @@
                              (.stopPropagation event))
       (some? @press)     (cancel-press!))))
 
+;; --- Two taps: a double click
+
+(def double-tap-ms
+  "How soon, ms, a second tap coming down after the first ended makes a
+  double tap."
+  300)
+
+(def ^:private double-tap-px
+  "How near, px of the screen, a second tap makes a double tap."
+  24)
+
+(defn double-tap?
+  "Whether the `tap` coming down (`{:t :x :y}`, ms and px of the screen)
+  is the second of a double tap after the tap `before` ended: soon and
+  near enough."
+  [before tap]
+  (and (some? before)
+       (< (- (:t tap) (:t before)) double-tap-ms)
+       (< (mth/hypot (- (:x tap) (:x before)) (- (:y tap) (:y before))) double-tap-px)))
+
+(defn tap-down
+  "The `taps` of fingers and pens (`{:down :last :double}`) once a
+  pointer (`{:id :x :y :tap?}`, `tap?` for the first finger or pen
+  down) came down at `now` (ms): it may tap, unless another finger is
+  down too (two fingers tapped undo, see the canvas) or a mouse came
+  down."
+  [taps {:keys [id x y tap?]} now]
+  (if tap?
+    (assoc taps :down {:id id :t now :x x :y y} :double nil)
+    (assoc taps :down nil :last nil :double nil)))
+
+(defn tap-move
+  "The `taps` once the pointer `id` moved to `x y`: further than a press
+  allows from where it came down, it taps no more."
+  [taps {:keys [id x y]}]
+  (let [down (:down taps)]
+    (if (and (some? down)
+             (= id (:id down))
+             (> (mth/hypot (- x (:x down)) (- y (:y down))) press-slop-px))
+      (assoc taps :down nil :last nil)
+      taps)))
+
+(defn tap-up
+  "The `taps` once the pointer `id` lifted at `now` (ms): a tap if it
+  came down shortly before and stayed (a finger held opens a menu
+  instead), and with the tap before it a double tap (`:double`, where it
+  came down: `{:x :y}`), after which a third tap starts anew."
+  [taps {:keys [id]} now]
+  (let [{:keys [down last]} taps]
+    (cond
+      (or (nil? down) (not= id (:id down)))
+      taps
+
+      (>= (- now (:t down)) long-press-ms)
+      (assoc taps :down nil :last nil :double nil)
+
+      (double-tap? last down)
+      (assoc taps :down nil :last nil :double (select-keys down [:x :y]))
+
+      :else
+      (assoc taps :down nil :last {:t now :x (:x down) :y (:y down)} :double nil))))
+
+(def ^:private native-double-ms
+  "How long after a double tap made a double click the one the browser
+  may send for it comes."
+  700)
+
+(defonce ^:private taps
+  (volatile! {:down nil :last nil :double nil :target nil :made 0}))
+
+(defn- tap-pointer
+  [^js event]
+  {:id (.-pointerId event)
+   :x (.-clientX event)
+   :y (.-clientY event)
+   :tap? (and (contains? #{"touch" "pen"} (.-pointerType event))
+              (true? (.-isPrimary event)))})
+
+(defn- on-tap-down
+  [^js event]
+  (vswap! taps tap-down (tap-pointer event) (js/Date.now)))
+
+(defn- on-tap-move
+  [^js event]
+  (when (some? (:down @taps))
+    (vswap! taps tap-move (tap-pointer event))))
+
+(defn- on-tap-up
+  [^js event]
+  (vswap! taps #(-> (tap-up % (tap-pointer event) (js/Date.now))
+                    (assoc :target (.-target event)))))
+
+(defn- on-tap-cancel
+  [_]
+  (vswap! taps assoc :down nil :last nil :double nil))
+
+(defn- on-tap-end
+  "The touch of a double tap ended: a double click where it tapped, on
+  what it tapped. Safari sends none for a finger, and as the touch ends,
+  a field focused for it opens the keyboard of the screen (an editor a
+  double click opens, a name to rename)."
+  [^js event]
+  (when (zero? (.. event -touches -length))
+    (let [{:keys [double ^js target]} @taps]
+      (vswap! taps assoc :double nil :target nil)
+      (when (some? double)
+        (let [{:keys [x y]} double
+              ^js target (if (and (some? target) (.-isConnected target))
+                           target
+                           (.elementFromPoint ^js g/document x y))]
+          (when (some? target)
+            (vswap! taps assoc :made (js/Date.now))
+            (.dispatchEvent target (js/MouseEvent. "dblclick"
+                                                   #js {:bubbles true :cancelable true :composed true
+                                                        :detail 2 :clientX x :clientY y
+                                                        :view g/global}))))))))
+
+(defn- on-native-double
+  "The double click a browser sends for a double tap that made one
+  already (Chrome does): it would come twice."
+  [^js event]
+  (when (and (.-isTrusted event)
+             (< (- (js/Date.now) (:made @taps)) native-double-ms))
+    (.preventDefault event)
+    (.stopPropagation event)))
+
 (defn middle
   "The middle of the `points` (`{:x :y}`)."
   [points]
@@ -543,8 +669,9 @@
                         (+ y' (/ (:y middle) zoom)))}))
 
 (defn init!
-  "Notes the first finger or pen, links the web app tags, and opens the
-  context menu for a finger held still."
+  "Notes the first finger or pen, links the web app tags, opens the
+  context menu for a finger held still, and makes two taps a double
+  click."
   []
   (when @touch-ui
     (dom/add-class! (.-documentElement ^js g/document) "touch-ui"))
@@ -554,7 +681,13 @@
     (.addEventListener g/global "pointerdown" on-press-down opts)
     (.addEventListener g/global "pointermove" on-press-move opts)
     (.addEventListener g/global "pointerup" on-press-up opts)
-    (.addEventListener g/global "pointercancel" cancel-press! opts))
+    (.addEventListener g/global "pointercancel" cancel-press! opts)
+    (.addEventListener g/global "pointerdown" on-tap-down opts)
+    (.addEventListener g/global "pointermove" on-tap-move opts)
+    (.addEventListener g/global "pointerup" on-tap-up opts)
+    (.addEventListener g/global "pointercancel" on-tap-cancel opts)
+    (.addEventListener g/global "touchend" on-tap-end opts))
   (doseq [type ["mousedown" "mouseup" "click"]]
     (.addEventListener g/global type on-lift-click #js {:capture true}))
+  (.addEventListener g/global "dblclick" on-native-double #js {:capture true})
   (.addEventListener g/global "contextmenu" on-press-menu #js {:capture true}))

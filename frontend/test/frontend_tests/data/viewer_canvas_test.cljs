@@ -557,13 +557,6 @@
     (t/is (= {:zoom 1 :x 50 :y 25} (dvc/tween-view {:zoom 1 :x 0 :y 0} {:zoom 1 :x 100 :y 50} 0.5))
           "at one zoom, straight")))
 
-(t/deftest two-taps-soon-and-near-are-a-double-tap
-  (let [tap {:t 1000 :x 100 :y 100}]
-    (t/is (dvc/double-tap? tap {:t 1200 :x 110 :y 105}))
-    (t/is (not (dvc/double-tap? tap {:t 1350 :x 100 :y 100})) "too late")
-    (t/is (not (dvc/double-tap? tap {:t 1100 :x 150 :y 100})) "too far")
-    (t/is (not (dvc/double-tap? nil tap)))))
-
 (t/deftest past-an-edge-the-page-gives-as-rubber
   (let [bounds (grc/make-rect 0 0 4520 21760)
         inside {:zoom 1 :x 100 :y 100}]

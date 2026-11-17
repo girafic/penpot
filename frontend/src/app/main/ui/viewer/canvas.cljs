@@ -328,7 +328,7 @@
                     (let [tap {:t now :x (:x start) :y (:y start)}]
                       (vswap! state assoc :mode nil)
                       ;; how soon it came down after the one before ended
-                      (if (dvc/double-tap? (:last-tap @state) (assoc tap :t down-t))
+                      (if (touch/double-tap? (:last-tap @state) (assoc tap :t down-t))
                         (let [from (get-view)
                               to   (dvc/double-tap-view from (:objects (mf/ref-val live-ref)) (get-bounds)
                                                         (get-screen) (gpt/point (:x tap) (:y tap)))]

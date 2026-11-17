@@ -399,3 +399,57 @@
           "a board of two screens: the pixels of one")
     (t/is (= 1 (rwv/canvas-dpr 3 393 20000 393 852 true)) "never below ratio 1")
     (t/is (= 1 (rwv/canvas-dpr 1 393 1773 393 852 true)) "never above the screen's")))
+
+(t/deftest two-taps-soon-and-near-are-a-double-tap
+  (let [tap {:t 1000 :x 100 :y 100}]
+    (t/is (touch/double-tap? tap {:t 1200 :x 110 :y 105}))
+    (t/is (not (touch/double-tap? tap {:t 1350 :x 100 :y 100})) "too late")
+    (t/is (not (touch/double-tap? tap {:t 1100 :x 150 :y 100})) "too far")
+    (t/is (not (touch/double-tap? nil tap)))))
+
+(defn- taps-of
+  "The taps of fingers after `steps`: `[:down id x y t]`, `[:move id x y]`,
+  `[:up id t]`, `[:mouse]` (a mouse came down) or `[:other id]` (a second
+  finger came down)."
+  [steps]
+  (reduce (fn [taps [kind id x y t]]
+            (case kind
+              :down  (touch/tap-down taps {:id id :x x :y y :tap? true} t)
+              :other (touch/tap-down taps {:id id :x 0 :y 0 :tap? false} 0)
+              :mouse (touch/tap-down taps {:id 99 :x 0 :y 0 :tap? false} 0)
+              :move  (touch/tap-move taps {:id id :x x :y y})
+              :up    (touch/tap-up taps {:id id} x)))
+          {}
+          steps))
+
+(t/deftest two-taps-of-a-finger-make-a-double-click
+  (t/is (= {:x 102 :y 101}
+           (:double (taps-of [[:down 1 100 100 0] [:up 1 80]
+                              [:down 2 102 101 250] [:up 2 330]])))
+        "soon and near: where the second came down")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:up 1 80]
+                                 [:down 2 100 100 420] [:up 2 500]])))
+        "the second too late")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:up 1 80]
+                                 [:down 2 140 100 200] [:up 2 280]])))
+        "the second too far")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:move 1 120 100] [:up 1 80]
+                                 [:down 2 100 100 200] [:up 2 280]])))
+        "the first moved: a swipe")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:up 1 600]
+                                 [:down 2 100 100 700] [:up 2 780]])))
+        "the first held: a long press")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:other 5] [:up 1 80]
+                                 [:down 2 100 100 200] [:up 2 280]])))
+        "two fingers tapped: no tap of one")
+  (t/is (nil? (:double (taps-of [[:down 1 100 100 0] [:up 1 80] [:mouse]
+                                 [:down 2 100 100 200] [:up 2 280]])))
+        "a mouse in between")
+  (let [taps (taps-of [[:down 1 100 100 0] [:up 1 80]
+                       [:down 2 100 100 200] [:up 2 280]
+                       [:down 3 100 100 400] [:up 3 480]])]
+    (t/is (nil? (:double taps)) "a third tap starts anew")
+    (t/is (= {:x 100 :y 100}
+             (:double (touch/tap-up (touch/tap-down taps {:id 4 :x 100 :y 100 :tap? true} 600)
+                                    {:id 4} 680)))
+          "and the fourth is a double tap again")))

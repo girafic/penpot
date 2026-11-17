@@ -7,16 +7,20 @@
 (ns app.main.ui.workspace.viewport.touch
   "Fingers on the canvas (an iPad, a touch screen): two fingers move it
   and zoom it as they spread, two fingers tapped undo and three redo, a
-  finger held still opens the context menu where it is. A
-  finger alone waits `hold-ms` (or until it moves `slop-px`) before its
-  tool starts, so that a second finger still makes a gesture of it.
+  finger held still opens the context menu where it is, a double tap
+  is a double click (see `touch/init!`). A finger alone waits
+  `hold-ms` (or until it moves `slop-px`) before its tool starts, so
+  that a second finger still makes a gesture of it.
   Once a pen was used, a finger alone moves the canvas and only the pen
   draws and selects (see `touch/fingers-pan?`). A mouse and a pen go to
   the viewport as they come."
   (:require
    [app.common.data.macros :as dm]
+   [app.common.files.helpers :as cfh]
    [app.common.geom.point :as gpt]
+   [app.common.geom.shapes :as gsh]
    [app.common.math :as mth]
+   [app.main.data.helpers :as dsh]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.touch :as dwt]
    [app.main.store :as st]
@@ -49,6 +53,24 @@
   opens for it (see `touch/prime-keyboard!`)."
   []
   (= :text (dm/get-in @st/state [:workspace-drawing :tool])))
+
+(defn- text-to-edit?
+  "Whether a double tap at `point` (client px) edits a text (see
+  `actions/on-double-click`): one selected under it, not edited yet, in
+  a file the user may edit."
+  [point]
+  (let [state    @st/state
+        edition  (dm/get-in state [:workspace-local :edition])
+        objects  (dsh/lookup-page-objects state)
+        pt       (uwvv/point->viewport point)]
+    (and (some? pt)
+         (not (dm/get-in state [:workspace-global :read-only?]))
+         (some (fn [id]
+                 (let [shape (get objects id)]
+                   (and (cfh/text-shape? shape)
+                        (not= id edition)
+                        (gsh/has-point? shape pt))))
+               (dm/get-in state [:workspace-local :selected])))))
 
 (def hover-wait-ms
   "How long a finger waits at most for the shape under it to be found
@@ -125,22 +147,25 @@
 
 (defn use-touch-handlers
   "The pointer handlers of the viewport, `on-pointer-down`,
-  `on-pointer-move` and `on-pointer-up`, its `on-click` and its
-  `on-context-menu`, with the fingers in between (see the namespace):
-  `[on-pointer-down on-pointer-move on-pointer-up on-pointer-cancel
-  on-click on-context-menu on-pointer-down-capture]`. The click of a
-  finger tapped waits for its tap to reach the tool; a finger held opens
-  the context menu itself. A finger on a part of the canvas with its own
+  `on-pointer-move` and `on-pointer-up`, its `on-click`, its
+  `on-context-menu` and its `on-double-click`, with the fingers in
+  between (see the namespace): `[on-pointer-down on-pointer-move
+  on-pointer-up on-pointer-cancel on-click on-context-menu
+  on-pointer-down-capture on-double-click]`. The click of a finger
+  tapped waits for its tap to reach the tool, the double click of a
+  double tap for the click of its second tap; a finger held opens the
+  context menu itself. A finger on a part of the canvas with its own
   handler (a handle) waits as well (`on-pointer-down-capture`, its press
   replayed to it later): with a second finger it makes a gesture too."
-  [on-pointer-down on-pointer-move on-pointer-up on-click on-context-menu]
+  [on-pointer-down on-pointer-move on-pointer-up on-click on-context-menu on-double-click]
   (let [handlers-ref (mf/use-ref nil)
         g-ref        (mf/use-ref nil)
         _            (mf/set-ref-val! handlers-ref #js {:down on-pointer-down
                                                         :move on-pointer-move
                                                         :up on-pointer-up
                                                         :click on-click
-                                                        :menu on-context-menu})
+                                                        :menu on-context-menu
+                                                        :dblclick on-double-click})
         ^js g        (or (mf/ref-val g-ref)
                          (let [g #js {:points (sorted-map) :order 0 :mode :idle
                                       :held nil :timer nil :start nil :moved false
@@ -148,7 +173,8 @@
                                       :press nil :press-timer nil :other false :latest nil
                                       :starting nil :lifted nil :rendered 0
                                       :dx 0 :dy 0 :scale 1 :middle nil :raf 0
-                                      :canvas-touch false}]
+                                      :canvas-touch false :dblclick nil :double-timer nil
+                                      :double-tapped false}]
                            (mf/set-ref-val! g-ref g)
                            g))
 
@@ -167,6 +193,23 @@
           (when-let [timer (.-press-timer g)]
             (ts/dispose! timer)
             (set! (.-press-timer g) nil)))
+
+        ;; the double click of a double tap, once the click of its second
+        ;; tap reached the tool (or none came): as a mouse's comes
+        deliver-double!
+        (fn []
+          (when-let [timer (.-double-timer g)]
+            (ts/dispose! timer)
+            (set! (.-double-timer g) nil))
+          (when-let [event (.-dblclick g)]
+            (set! (.-dblclick g) nil)
+            ((handler "dblclick") event)))
+
+        ;; the tap reached the tool: its click comes now, or none
+        wait-double!
+        (fn []
+          (when (and (some? (.-dblclick g)) (nil? (.-double-timer g)))
+            (set! (.-double-timer g) (ts/schedule tap-ms deliver-double!))))
 
         ;; the finger held still: its tool ends, its context menu opens
         ;; where it is (as a right click there would)
@@ -297,6 +340,7 @@
            (when (and (= "touch" (.-pointerType event))
                       (not (replayed? event))
                       (not (identical? (.-target event) (.-currentTarget event))))
+             (set! (.-canvas-touch g) true)
              (.stopPropagation event)
              (down! event true))))
 
@@ -354,9 +398,11 @@
                                  (deliver-down! held)
                                  ((handler "up") event)
                                  (set! (.-tapping g) false)
-                                 (when-let [click (.-click g)]
-                                   (set! (.-click g) nil)
-                                   ((handler "click") click)))))
+                                 (if-let [click (.-click g)]
+                                   (do (set! (.-click g) nil)
+                                       ((handler "click") click)
+                                       (deliver-double!))
+                                   (wait-double!)))))
                    ;; lifted before its tool got it: it ends once it starts
                    ;; (see `start-tool!`)
                    :starting (set! (.-lifted g) event)
@@ -386,7 +432,24 @@
          (fn [event]
            (if (.-tapping g)
              (set! (.-click g) event)
-             ((handler "click") event))))
+             (do ((handler "click") event)
+                 (deliver-double!)))))
+
+        ;; the double click of a double tap comes as its touch ends (see
+        ;; `touch/init!`), before its second tap reached the tool and
+        ;; before the click of it: it waits for both, a mouse's comes after
+        ;; them (a press that came late would end what it starts, the
+        ;; edition of a text)
+        on-tap-double-click
+        (mf/use-fn
+         (fn [event]
+           (if (.-canvas-touch g)
+             (do (set! (.-double-tapped g) true)
+                 (deliver-double!)
+                 (set! (.-dblclick g) event)
+                 (when-not (.-tapping g)
+                   (wait-double!)))
+             ((handler "dblclick") event))))
 
         ;; a finger held opens the menu itself (see `long-press!`): the
         ;; one a browser opens for it then would come twice
@@ -427,20 +490,28 @@
           (.removeEventListener js/window "pointerup" on-lift opts)
           (.removeEventListener js/window "pointercancel" on-lift opts))))
 
-    ;; a finger or a pen on the canvas with the text tool, lifted: the
-    ;; keyboard of the screen opens for the text it makes, as the touch
-    ;; ends (iOS opens it then only, see `touch/prime-keyboard!`); not
-    ;; for two fingers, which move the canvas
+    ;; a finger or a pen on the canvas with the text tool, or tapped
+    ;; twice on a text it edits then, lifted: the keyboard of the screen
+    ;; opens for the text, as the touch ends (iOS opens it then only, see
+    ;; `touch/prime-keyboard!`; the double click of the double tap came
+    ;; just before, see `on-tap-double-click`); not for two fingers,
+    ;; which move the canvas
     (mf/with-effect []
       (let [on-touch-end
             (fn [^js event]
               (when (and (.-canvas-touch g)
                          (zero? (.. event -touches -length)))
-                (set! (.-canvas-touch g) false)
-                (when (and (= 1 (.-count g)) (text-tool?))
-                  (touch/prime-keyboard!))))
+                (let [double? (.-double-tapped g)
+                      ^js touch (aget (.-changedTouches event) 0)]
+                  (set! (.-canvas-touch g) false)
+                  (set! (.-double-tapped g) false)
+                  (when (and (= 1 (.-count g))
+                             (or (text-tool?)
+                                 (and double? (some? touch)
+                                      (text-to-edit? (gpt/point (.-clientX touch) (.-clientY touch))))))
+                    (touch/prime-keyboard!)))))
             opts #js {:capture true :passive true}]
         (.addEventListener js/window "touchend" on-touch-end opts)
         #(.removeEventListener js/window "touchend" on-touch-end opts)))
 
-    [on-down on-move on-up on-up on-tap-click on-menu on-down-capture]))
+    [on-down on-move on-up on-up on-tap-click on-menu on-down-capture on-tap-double-click]))
