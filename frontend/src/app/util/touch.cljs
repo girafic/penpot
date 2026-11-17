@@ -319,7 +319,9 @@
   a 16 px font, so that Safari does not zoom in for it."
   []
   (or (let [^js node @primer]
-        (when (and (some? node) (.-isConnected node)) node))
+        (when (and (some? node) (.-isConnected node)
+                   (identical? (.-ownerDocument node) g/document))
+          node))
       (let [node (dom/create-element "textarea")]
         (dom/set-attribute! node "aria-hidden" "true")
         (dom/set-attribute! node "tabindex" "-1")
@@ -330,17 +332,41 @@
         (vreset! primer node)
         node)))
 
+(def ^:private primed-mouse-ms
+  "How long after the touch that primed the keyboard the mouse the
+  browser sends for it may come (iOS: some 50 ms after the touch ends)."
+  1000)
+
+(defn- keep-primed-focus!
+  "The mousedown a browser sends for the touch that focused `node` (iOS
+  sends one after the touch ends, on the canvas) moves the focus away
+  from it, to nothing focusable, and the keyboard closes before the
+  editor takes it: kept from moving it."
+  [^js node]
+  (let [until (+ (js/Date.now) primed-mouse-ms)
+        opts  #js {:capture true}]
+    (letfn [(on-down [^js event]
+              (.removeEventListener g/window "mousedown" on-down opts)
+              (when (and (< (js/Date.now) until)
+                         (identical? (.-activeElement ^js g/document) node))
+                (.preventDefault event)))]
+      (.addEventListener g/window "mousedown" on-down opts)
+      (js/setTimeout #(.removeEventListener g/window "mousedown" on-down opts)
+                     primed-mouse-ms))))
+
 (defn prime-keyboard!
   "Opens the keyboard of the screen for what is edited next. iOS opens it
   only for a field focused while it handles a touch, and an editor that
   mounts after the finger lifted (the text the text tool just made, or
   one a double tap edits) takes its focus too late. Called as the
-  touch ends, a hidden field takes the focus and the keyboard opens; the
-  editor taking the focus from it keeps the keyboard open. Should none
-  take it in `primer-ms`, the field lets it go and the keyboard closes."
+  touch ends, a hidden field takes the focus and the keyboard opens,
+  and keeps it through the mouse of the touch; the editor taking the
+  focus from it keeps the keyboard open. Should none take it in
+  `primer-ms`, the field lets it go and the keyboard closes."
   []
   (let [^js node (primer-node)]
     (.focus node #js {:preventScroll true})
+    (keep-primed-focus! node)
     (js/setTimeout #(when (identical? (.-activeElement ^js g/document) node)
                       (.blur node))
                    primer-ms)))

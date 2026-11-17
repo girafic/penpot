@@ -96,3 +96,17 @@
       (->> stream
            (rx/filter #(= % :interrupt)))
       (rx/empty)))))
+
+(defn heard-drag-stopper
+  "As `drag-stopper`, heard from now on, not from when it is subscribed:
+  a stop that came meanwhile stops at once. For a drag that waits for
+  something before it listens for its end (the snap of its first point,
+  which the worker finds): the tap of a finger gives its press and its
+  lift at once (see `app.main.ui.workspace.viewport.touch`), and the
+  drag would miss its end, waiting for the next one."
+  [stream]
+  (let [stopped (rx/behavior-subject nil)]
+    (->> (drag-stopper stream)
+         (rx/take 1)
+         (rx/subs! #(rx/push! stopped %)))
+    (rx/filter some? stopped)))

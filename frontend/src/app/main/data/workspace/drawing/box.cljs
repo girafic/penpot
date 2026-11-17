@@ -93,7 +93,9 @@
   (ptk/reify ::handle-drawing
     ptk/WatchEvent
     (watch [_ state stream]
-      (let [stopper      (mse/drag-stopper stream)
+      (let [;; heard from now on: the snap of the first point comes
+            ;; before the moves listen, a tap ends meanwhile
+            stopper      (mse/heard-drag-stopper stream)
             layout       (get state :workspace-layout)
             zoom         (dm/get-in state [:workspace-local :zoom] 1)
 

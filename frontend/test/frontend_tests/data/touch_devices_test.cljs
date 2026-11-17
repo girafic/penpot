@@ -21,7 +21,9 @@
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
    [app.util.keyboard :as kbd]
+   [app.util.mouse :as mse]
    [app.util.touch :as touch]
+   [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
    [potok.v2.core :as ptk]))
@@ -278,6 +280,36 @@
         (t/is (= "true" (.getAttribute field "aria-hidden")))
         (touch/prime-keyboard!)
         (t/is (identical? field (.-activeElement document)) "the same field the next time")))))
+
+(t/deftest keyboard-field-keeps-its-focus-through-the-mouse-of-the-touch
+  ;; iOS sends a mousedown after the touch ends: on the canvas, it would
+  ;; move the focus to nothing and close the keyboard before the editor
+  ;; takes it
+  (thd/with-dom
+    (fn [{:keys [document window]}]
+      (touch/prime-keyboard!)
+      (let [field (.-activeElement document)
+            down  (fn [] (let [event (new (.-MouseEvent window) "mousedown" #js {:bubbles true :cancelable true})]
+                           (.dispatchEvent (.-body document) event)
+                           event))]
+        (t/is (true? (.-defaultPrevented (down))) "the mousedown of the touch moves no focus")
+        (t/is (identical? field (.-activeElement document)))
+        (t/is (false? (.-defaultPrevented (down))) "the next one is a press of its own")))))
+
+(t/deftest a-tap-ends-a-drawing-that-listens-late
+  ;; a finger's tap gives its press and its lift at once: the drawing
+  ;; listens for its end once the worker snapped its first point
+  (let [stream  (rx/subject)
+        up      (mse/->MouseEvent :up false false false false)
+        heard   (mse/heard-drag-stopper stream)
+        plain   (mse/drag-stopper stream)
+        seen    (fn [ob] (let [out (atom [])] (rx/sub! ob #(swap! out conj %)) @out))]
+    (t/is (= [] (seen heard)) "no end yet")
+    (rx/push! stream up)
+    (t/is (= [up] (seen heard)) "the end that came before it listened")
+    (t/is (= [] (seen plain)) "where the plain stopper misses it")
+    (rx/push! stream (mse/->MouseEvent :up false false false false))
+    (t/is (= [up] (seen heard)) "the first end only")))
 
 (t/deftest touch-keys
   (t/is (= [:shift :alt :meta] (map :latch (touch-bar/modifier-keys true))) "a Mac or an iPad")
