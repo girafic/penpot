@@ -19,18 +19,29 @@
 (def sides
   #{:left :right})
 
-(def panel-width
-  "The width (px) of a panel at first: a sidebar's."
-  318)
+(def grip-room
+  "The room (px) a panel keeps along its inner edge for the grip that
+  resizes it (see `panel-resizer*`), apart from what it holds."
+  12)
+
+(def panel-widths
+  "The width (px) each panel has at first and the narrowest it gets,
+  with the room of its grip: the layers still read at 240, the design
+  options need the width of a sidebar (318) besides it."
+  {:left  {:default 318 :min 240}
+   :right {:default (+ 318 grip-room) :min (+ 318 grip-room)}})
 
 (def panel-max-width
   "The widest a panel gets (px): a sidebar's widest."
   500)
 
-(def panel-min-widths
-  "The narrowest each panel gets (px): the layers still read at 240,
-  the design options need the width of a sidebar."
-  {:left 240 :right 318})
+(defn panel-size
+  "The width of the panel of `side` the resize hook holds, `size`, kept
+  within its limits (one stored before a limit changed may be out)."
+  [side size]
+  (-> (or size (get-in panel-widths [side :default]))
+      (max (get-in panel-widths [side :min]))
+      (min panel-max-width)))
 
 (defn panel-style
   "The widths of the panels, `left` and `right` (px), as the variables

@@ -53,6 +53,12 @@
     (t/is (= "0px" (unchecked-get style "--compact-left-open")) "closed: nothing to keep clear of")
     (t/is (= "calc(420px + var(--compact-panel-margin))" (unchecked-get style "--compact-right-open"))
           "open: its width and its margin"))
-  (t/is (= [240 318] [(:left dwc/panel-min-widths) (:right dwc/panel-min-widths)])
-        "the layers read narrower than the design options")
+  (t/is (= [240 330] [(get-in dwc/panel-widths [:left :min]) (get-in dwc/panel-widths [:right :min])])
+        "the layers read narrower than the design options, which keep a sidebar's width besides the grip")
   (t/is (= 500 dwc/panel-max-width)))
+
+(t/deftest a-width-stored-out-of-the-limits
+  (t/is (= 330 (dwc/panel-size :right 318)) "stored before the room of the grip: as wide as the design options need")
+  (t/is (= 500 (dwc/panel-size :left 900)))
+  (t/is (= 300 (dwc/panel-size :left 300)))
+  (t/is (= 318 (dwc/panel-size :left nil)) "none stored: the first width"))

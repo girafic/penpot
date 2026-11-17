@@ -183,12 +183,14 @@
         ;; (`compact`): a finger drags their inner edge (see
         ;; `panel-resizer*`), each kept for the file
         left-panel
-        (use-resize-hook :compact-left-panel dwc/panel-width (:left dwc/panel-min-widths)
-                         dwc/panel-max-width :x false nil)
+        (-> (use-resize-hook :compact-left-panel (get-in dwc/panel-widths [:left :default])
+                             (get-in dwc/panel-widths [:left :min]) dwc/panel-max-width :x false nil)
+            (update :size (partial dwc/panel-size :left)))
 
         right-panel
-        (use-resize-hook :compact-right-panel dwc/panel-width (:right dwc/panel-min-widths)
-                         dwc/panel-max-width :x true nil)]
+        (-> (use-resize-hook :compact-right-panel (get-in dwc/panel-widths [:right :default])
+                             (get-in dwc/panel-widths [:right :min]) dwc/panel-max-width :x true nil)
+            (update :size (partial dwc/panel-size :right)))]
 
     (use-panels-on-demand compact layout (get drawing :tool))
 

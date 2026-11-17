@@ -172,6 +172,9 @@
   overflow: hidden;
 }
 
+// the room a panel of a tablet keeps for its grip (`dwc/grip-room`)
+$compact-grip-room: px2rem(12);
+
 // Both sidebars on a tablet in a narrow window (see `compact-bar*`):
 // panels over the canvas, under the bar, each in the cell of its column
 // (which takes no room then), shown one at a time on request. A closed
@@ -214,15 +217,22 @@
   }
 }
 
+// what they hold as wide as their variable of width says, the room of
+// the grip along their inner edge besides it (`dwc/grip-room`): the
+// buttons at the end of the rows of the layers apart from it
 .left-sidebar.compact {
   grid-template: "content resize" minmax(0, 1fr) / 1fr 0;
   inset-inline-start: var(--compact-panel-margin);
   min-inline-size: 0;
+  inline-size: calc(var(--left-sidebar-width) + #{$compact-grip-room});
+  padding-inline-end: $compact-grip-room;
 }
 
 .right-sidebar.compact {
   grid-template-rows: minmax(0, 1fr);
   inset-inline-end: var(--compact-panel-margin);
+  inline-size: calc(var(--right-sidebar-width) + #{$compact-grip-room});
+  padding-inline-start: $compact-grip-room;
 }
 
 // the inner edge of a panel, which a finger drags to make it wider or

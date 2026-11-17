@@ -20,6 +20,7 @@
    [app.main.data.style-dictionary :as sd]
    [app.main.data.tokenscript :as ts]
    [app.main.data.workspace :as dw]
+   [app.main.data.workspace.compact :as dwc]
    [app.main.features :as features]
    [app.main.refs :as refs]
    [app.main.store :as st]
@@ -156,9 +157,9 @@
          width :size}
         (use-resize-hook :left-sidebar left-sidebar-default-width left-sidebar-default-width left-sidebar-default-max-width :x false :left)
 
-        ;; floating over the canvas, as wide as the panel is (see
-        ;; `panel-resizer*`)
-        width (if (and compact (some? panel)) (:size panel) width)
+        ;; floating over the canvas, as wide as the panel is, less the
+        ;; room of its grip (see `panel-resizer*`)
+        width (if (and compact (some? panel)) (- (:size panel) dwc/grip-room) width)
 
         on-tab-change
         (mf/use-fn
@@ -369,8 +370,9 @@
         :on-context-menu dom/prevent-default-context-menu
         :style {:--right-sidebar-width (cond
                                          ;; floating over the canvas, as wide
-                                         ;; as the panel is (see `panel-resizer*`)
-                                         (and compact (some? panel)) (dm/str (:size panel) "px")
+                                         ;; as the panel is, less the room of
+                                         ;; its grip (see `panel-resizer*`)
+                                         (and compact (some? panel)) (dm/str (- (:size panel) dwc/grip-room) "px")
                                          is-debug? (dm/str right-sidebar-default-max-width "px")
                                          can-be-expanded? (dm/str width "px")
                                          :else (dm/str right-sidebar-default-width "px"))}}
