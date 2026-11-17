@@ -116,6 +116,20 @@
          (contains? layout :animation-timeline)
          (not (contains? layout :hide-ui)))))
 
+
+(defn- use-panel-height
+  "The height of a panel floating over the canvas of a tablet, which a
+  finger drags by its bottom edge (see `panel-resizer*`), kept for the
+  file under `key`: all of the `room` at first, never more (the window
+  lower, turned, it shrinks with it)."
+  [key room]
+  (let [{:keys [size set-size] :as resize}
+        (use-resize-hook key room dwc/panel-min-height room :y false nil)]
+    (mf/with-effect [size room set-size]
+      (when (> size room)
+        (set-size room)))
+    resize))
+
 (mf/defc workspace-content*
   {::mf/private true}
   [{:keys [file layout page wglobal compact]}]
@@ -190,7 +204,12 @@
         right-panel
         (-> (use-resize-hook :compact-right-panel (get-in dwc/panel-widths [:right :default])
                              (get-in dwc/panel-widths [:right :min]) dwc/panel-max-width :x true nil)
-            (update :size (partial dwc/panel-size :right)))]
+            (update :size (partial dwc/panel-size :right)))
+
+        ;; and their heights: a finger drags their bottom edge
+        panel-room   (dwc/panel-room vh)
+        left-height  (use-panel-height :compact-left-panel-height panel-room)
+        right-height (use-panel-height :compact-right-panel-height panel-room)]
 
     (use-panels-on-demand compact layout (get drawing :tool))
 
@@ -270,7 +289,9 @@
                      :compact compact
                      :panels panels
                      :left-panel left-panel
-                     :right-panel right-panel}])
+                     :right-panel right-panel
+                     :left-height left-height
+                     :right-height right-height}])
 
      ;; the prototype in a window over it all (Shift + Space)
      [:> prototype-preview* {:file-id (get file :id)}]

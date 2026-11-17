@@ -117,15 +117,26 @@
                           :scroll-store scroll-store}]]))
 
 
+(defn- compact-style
+  "The `style` of a sidebar (a JS object, built at run time), with the
+  height of its panel floating over the canvas of a tablet (`compact`)
+  that `panel-height` holds, if any."
+  [style compact panel-height]
+  (when (and compact (some? panel-height))
+    (unchecked-set style "--compact-panel-height" (dm/str (:size panel-height) "px")))
+  style)
+
 (mf/defc panel-resizer*
   "The inner edge of a panel floating over the canvas of a tablet, which
-  a finger drags to make the panel wider or narrower: a grip along it,
-  as a sheet has one. `resize` holds the handlers of its width (see
+  a finger drags to make the panel wider or narrower, or its bottom edge
+  (`bottom`), to make it higher or lower: a grip along it, as a sheet
+  has one. `resize` holds the handlers of its size (see
   `use-resize-hook`)."
-  [{:keys [resize]}]
-  [:div {:class (stl/css :compact-resize)
+  [{:keys [resize bottom]}]
+  [:div {:class (stl/css-case :compact-resize (not bottom)
+                              :compact-resize-bottom bottom)
          :role "separator"
-         :aria-orientation "vertical"
+         :aria-orientation (if bottom "horizontal" "vertical")
          :aria-label (tr "workspace.compact.resize-panel")
          :on-pointer-down (:on-pointer-down resize)
          :on-lost-pointer-capture (:on-lost-pointer-capture resize)
@@ -134,7 +145,7 @@
 
 (mf/defc left-sidebar*
   {::mf/memo true}
-  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown panel]}]
+  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown panel panel-height]}]
   (let [options-mode   (mf/deref refs/options-mode-global)
         project        (mf/deref refs/project)
         file-id        (get file :id)
@@ -208,7 +219,8 @@
               ;; again), out of the way of the keys and the readers
               :inert (and compact (not shown))
               :on-context-menu dom/prevent-default-context-menu
-              :style {:--left-sidebar-width (dm/str width "px")}}
+              :style (compact-style #js {"--left-sidebar-width" (dm/str width "px")}
+                                    compact panel-height)}
 
       ;; floating over the canvas, the panel leaves its header to the
       ;; bar over the canvas (see `compact-bar*`)
@@ -217,6 +229,9 @@
                           :layout layout
                           :project project
                           :class (stl/css :left-sidebar-header)}])
+
+      (when (and compact (some? panel-height))
+        [:> panel-resizer* {:resize panel-height :bottom true}])
 
       (if (and compact (some? panel))
         [:> panel-resizer* {:resize panel}]
@@ -316,7 +331,7 @@
         [:> history-toolbox*]])]))
 
 (mf/defc right-sidebar*
-  [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown panel] :as props}]
+  [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown panel panel-height] :as props}]
   (let [is-comments?     (= drawing-tool :comments)
         is-history?      (contains? layout :document-history)
         is-inspect?      (= section :inspect)
@@ -368,17 +383,22 @@
         :data-size (str width)
         :inert (and compact (not shown))
         :on-context-menu dom/prevent-default-context-menu
-        :style {:--right-sidebar-width (cond
-                                         ;; floating over the canvas, as wide
-                                         ;; as the panel is, less the room of
-                                         ;; its grip (see `panel-resizer*`)
-                                         (and compact (some? panel)) (dm/str (- (:size panel) dwc/grip-room) "px")
-                                         is-debug? (dm/str right-sidebar-default-max-width "px")
-                                         can-be-expanded? (dm/str width "px")
-                                         :else (dm/str right-sidebar-default-width "px"))}}
+        :style (compact-style
+                #js {"--right-sidebar-width"
+                     (cond
+                       ;; floating over the canvas, as wide as the panel is,
+                       ;; less the room of its grip (see `panel-resizer*`)
+                       (and compact (some? panel)) (dm/str (- (:size panel) dwc/grip-room) "px")
+                       is-debug? (dm/str right-sidebar-default-max-width "px")
+                       can-be-expanded? (dm/str width "px")
+                       :else (dm/str right-sidebar-default-width "px"))}
+                compact panel-height)}
 
        (when (and compact (some? panel))
          [:> panel-resizer* {:resize panel}])
+
+       (when (and compact (some? panel-height))
+         [:> panel-resizer* {:resize panel-height :bottom true}])
 
        (when (and can-be-expanded? (not compact))
          [:div {:class (stl/css :resize-area)
@@ -406,7 +426,8 @@
             [:> options-toolbox* props]))]]]]))
 
 (mf/defc sidebar*
-  [{:keys [layout file file-id page-id section drawing-tool selected compact panels left-panel right-panel]}]
+  [{:keys [layout file file-id page-id section drawing-tool selected compact panels
+           left-panel right-panel left-height right-height]}]
   (let [tokens-lib
         (mf/deref refs/tokens-lib)
 
@@ -456,6 +477,7 @@
                            :compact compact
                            :shown (contains? panels :left)
                            :panel left-panel
+                           :panel-height left-height
                            :tokens-lib tokens-lib
                            :tokens-status tokens-status
                            :active-tokens active-tokens-force-set
@@ -473,6 +495,7 @@
                           :compact compact
                           :shown (contains? panels :right)
                           :panel right-panel
+                          :panel-height right-height
                           :active-tokens (if tokenscript?
                                            tokenscript-resolved-active-tokens
                                            resolved-active-tokens)}]]]))

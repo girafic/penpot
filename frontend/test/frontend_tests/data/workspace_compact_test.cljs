@@ -62,3 +62,7 @@
   (t/is (= 500 (dwc/panel-size :left 900)))
   (t/is (= 300 (dwc/panel-size :left 300)))
   (t/is (= 318 (dwc/panel-size :left nil)) "none stored: the first width"))
+
+(t/deftest the-room-of-a-panel-in-height
+  (t/is (= 774 (dwc/panel-room 834)) "under the bar of 44 px, 8 px from it and from the bottom")
+  (t/is (= 200 dwc/panel-min-height)))

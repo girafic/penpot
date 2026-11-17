@@ -199,13 +199,19 @@ $compact-grip-room: px2rem(12);
     var(--workspace-compact-bar-height) + var(--workspace-panel-dock) + var(--workspace-panel-margins)
   );
   --workspace-panel-room: calc(var(--page-height) - var(--workspace-panel-bars));
-  --workspace-height: calc(var(--workspace-panel-room) - var(--workspace-panel-gap) + #{px2rem(52)});
+
+  // as high as a finger made it (`--compact-panel-height`, see
+  // `panel-resizer*`), never more than the room; what it holds keeps
+  // the room of the grip at its bottom
+  --workspace-panel-block: min(var(--compact-panel-height, 100vh), var(--workspace-panel-room));
+  --workspace-panel-inner: calc(var(--workspace-panel-block) - var(--workspace-panel-gap));
+  --workspace-height: calc(var(--workspace-panel-inner) - #{$compact-grip-room} + #{px2rem(52)});
 
   position: absolute;
   inset-block-start: var(--compact-panel-margin);
-  block-size: var(--workspace-panel-room);
+  block-size: var(--workspace-panel-block);
   max-block-size: none;
-  padding-block-start: var(--workspace-panel-gap);
+  padding-block: var(--workspace-panel-gap) $compact-grip-room;
   max-inline-size: calc(100vw - #{px2rem(48)});
   border-radius: $br-8;
   box-shadow:
@@ -264,12 +270,38 @@ $compact-grip-room: px2rem(12);
   justify-content: flex-end;
 }
 
-// as the grip of a sheet (see `phone_sheet.scss`), upright
+// the bottom edge, which a finger drags to make the panel higher or
+// lower: a grip in its middle, 4 px from it, and a strip a finger
+// takes round it, 10 px over the panel, the rest over the canvas
+.compact-resize-bottom {
+  --compact-resize-inside: #{px2rem(10)};
+
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-end: calc(var(--compact-resize-inside) - #{$sz-24});
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  inline-size: px2rem(96);
+  block-size: $sz-24;
+  margin-inline: auto;
+  padding-block: px2rem(1);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+// as the grip of a sheet (see `phone_sheet.scss`), upright on a side
 .compact-resize-grip {
   inline-size: px2rem(5);
   block-size: $sz-36;
   border-radius: $br-4;
   background-color: var(--color-foreground-secondary);
+
+  .compact-resize-bottom & {
+    inline-size: $sz-36;
+    block-size: px2rem(5);
+  }
 }
 
 // Component: history-content*

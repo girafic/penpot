@@ -35,6 +35,18 @@
   "The widest a panel gets (px): a sidebar's widest."
   500)
 
+(def panel-min-height
+  "The lowest a panel gets (px)."
+  200)
+
+(defn panel-room
+  "The height (px) a panel gets at most in a window `height` px high:
+  under the bar (44 px), apart from it and from the bottom (8 px each);
+  see `sidebar.scss`, which keeps it within the room left by a timeline
+  too."
+  [height]
+  (- height 44 (* 2 8)))
+
 (defn panel-size
   "The width of the panel of `side` the resize hook holds, `size`, kept
   within its limits (one stored before a limit changed may be out)."
