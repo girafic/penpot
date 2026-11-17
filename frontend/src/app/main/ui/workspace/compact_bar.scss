@@ -22,17 +22,17 @@
   background-color: var(--color-background-primary);
 }
 
-// the header of the left sidebar, in all the room the right one leaves
-// (which needs some 250 px), up to the widest a sidebar gets: its names
-// shorten only when there is no more. Sized by its names instead, it
-// would cut their last per cent (they are at most 99 % of it). The menu
-// places itself by `--left-sidebar-width` (see `main_menu.scss`), here
-// the width of the header, its box
+// the header of the left sidebar, as wide as the names of the file and
+// its project (`fit-names`), its menu right after them, up to the widest
+// a sidebar gets: the names shorten only past it or when the right one
+// (which needs some 250 px) leaves no more room. The menu places itself
+// by `--left-sidebar-width` (see `main_menu.scss`), here the width of
+// the header, its box
 .bar-left {
   --left-sidebar-width: 100%;
 
   position: relative;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-inline-size: px2rem(160);
   max-inline-size: $sz-500;
 }

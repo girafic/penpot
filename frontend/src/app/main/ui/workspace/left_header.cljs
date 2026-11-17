@@ -27,7 +27,10 @@
 ;; --- Header Component
 
 (mf/defc left-header*
-  [{:keys [file layout project class]}]
+  "The header of the file: its project, its name, its menu. As wide as
+  its names with `fit-names` (the bar of a tablet, see `compact-bar*`),
+  else as the sidebar it is in."
+  [{:keys [file layout project class fit-names]}]
   (let [file-id     (:id file)
         file-name   (:name file)
         project-id  (:id project)
@@ -89,7 +92,8 @@
       (when ^boolean editing?
         (dom/select-text! (mf/ref-val input-ref))))
 
-    [:header {:class (dm/str class " " (stl/css :workspace-header-left))}
+    [:header {:class (dm/str class " " (stl/css :workspace-header-left))
+              :data-fit-names (when ^boolean fit-names "true")}
      [:a {:on-click go-back
           :class (stl/css :main-icon)} deprecated-icon/logo-icon]
      [:div {:alt (tr "workspace.sitemap")

@@ -55,6 +55,7 @@
   cursor: pointer;
 }
 
+
 .project-name {
   @include use-typography("headline-small");
 
@@ -76,6 +77,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// as wide as the names (see `fit-names`): none of them cut short by the
+// per cent kept free above, which a header as wide as they are would
+// take from them (and keep as it was, the name changed)
+[data-fit-names="true"] .project-name,
+[data-fit-names="true"] .file-name,
+[data-fit-names="true"] .file-name-label {
+  max-inline-size: none;
+}
+
+// its menu after them, apart
+[data-fit-names="true"] .menu-section {
+  margin-inline-start: var(--sp-s);
 }
 
 .file-name-input {

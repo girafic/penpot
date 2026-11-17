@@ -54,6 +54,7 @@
      ;; `main_menu.scss`), as it does in the sidebar
      [:div {:class (stl/css :bar-left)}
       [:> left-header* {:file file
+                        :fit-names true
                         :layout layout
                         :project project
                         :class (stl/css :bar-header)}]]
