@@ -63,30 +63,57 @@
                                (and c (not= c ""))))
 
         submenu-ref (mf/use-ref nil)
+        item-ref    (mf/use-ref nil)
         hovering?   (mf/use-ref false)
 
+        ;; its submenu beside it, the other ones of its menu hidden: where
+        ;; it is in its menu, which scrolls when it is higher than the
+        ;; window (the submenu is placed out of it)
+        show-submenu!
+        (mf/use-fn
+         (fn []
+           (let [submenu-node (mf/ref-val submenu-ref)
+                 item         (mf/ref-val item-ref)]
+             (when (and (some? submenu-node) (some? item))
+               (let [menu (.-parentElement ^js item)]
+                 (doseq [other (dom/query-all menu ":scope > li > ul")]
+                   (when-not (identical? other submenu-node)
+                     (dom/set-css-property! other "display" "none")))
+                 (dom/set-css-property! submenu-node "top"
+                                        (str (- (.-offsetTop ^js item) (.-scrollTop ^js menu)) "px"))
+                 (dom/set-css-property! submenu-node "display" "block"))))))
+
+        ;; an entry with a submenu shows it (a finger has no hover), the
+        ;; menu stays; the others do what they do and the menu closes
         on-click'
         (mf/use-fn
-         (mf/deps on-click)
+         (mf/deps on-click show-submenu!)
          (fn [event]
-           (st/emit! dw/hide-context-menu)
-           (when on-click (on-click event))))
+           (let [submenu-node (mf/ref-val submenu-ref)]
+             (if (some? submenu-node)
+               (when-not (dom/child? (dom/get-target event) submenu-node)
+                 (dom/stop-propagation event)
+                 (show-submenu!))
+               (do (st/emit! dw/hide-context-menu)
+                   (when on-click (on-click event)))))))
 
         on-pointer-enter
         (mf/use-fn
+         (mf/deps show-submenu!)
          (fn []
            (mf/set-ref-val! hovering? true)
-           (let [submenu-node (mf/ref-val submenu-ref)]
-             (when (some? submenu-node)
-               (dom/set-css-property! submenu-node "display" "block")))
+           (show-submenu!)
            (when on-pointer-enter (on-pointer-enter))))
 
+        ;; a finger leaves what it touched as it lifts: its submenu
+        ;; stays, until another one shows or the menu closes
         on-pointer-leave
         (mf/use-fn
-         (fn []
+         (fn [^js event]
            (mf/set-ref-val! hovering? false)
            (let [submenu-node (mf/ref-val submenu-ref)]
-             (when (some? submenu-node)
+             (when (and (some? submenu-node)
+                        (not= "touch" (some-> event .-pointerType)))
                (timers/schedule
                 200
                 #(when-not (mf/ref-val hovering?)
@@ -96,9 +123,7 @@
         set-dom-node
         (mf/use-fn
          (fn [dom]
-           (let [submenu-node (mf/ref-val submenu-ref)]
-             (when (and (some? dom) (some? submenu-node))
-               (dom/set-css-property! submenu-node "top" (str (.-offsetTop dom) "px"))))))]
+           (mf/set-ref-val! item-ref dom)))]
 
     (mf/use-effect
      (mf/deps on-unmount)
