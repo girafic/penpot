@@ -54,7 +54,7 @@
   inset-block-start: px2rem(50);
   inline-size: px2rem(272);
   padding: px2rem(6);
-  max-block-size: calc(100vh - #{px2rem(150)});
+  max-block-size: calc(var(--page-height) - #{px2rem(150)});
   overflow: auto;
 }
 

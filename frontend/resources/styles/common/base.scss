@@ -18,6 +18,20 @@ $lh-115: 1.15;
 $lh-133: 1.33;
 $size-4: 1rem;
 
+// The height of the page: of the window, but on a touch device (a
+// tablet, a phone) of what the browser shows of it, less its bars, which
+// `100vh` counts in (iPadOS Safari: 54 px of the page under its bars, the
+// bottom of the workspace out of sight)
+:root {
+  --page-height: 100vh;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --page-height: 100dvh;
+  }
+}
+
 body {
   background-color: var(--color-background-primary);
   color: var(--color-foreground-primary);
@@ -25,13 +39,13 @@ body {
   flex-direction: column;
   font-family: "worksans", "vazirmatn", sans-serif;
   width: 100vw;
-  height: 100vh;
+  height: var(--page-height);
   overflow: hidden;
 }
 
 #app {
   width: 100vw;
-  height: 100vh;
+  height: var(--page-height);
   overflow: hidden;
   position: relative;
 }

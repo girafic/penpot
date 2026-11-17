@@ -11,14 +11,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-s);
-  height: calc(100vh - #{deprecated.$s-160}); // as the code tab
+  height: calc(var(--page-height) - #{deprecated.$s-160}); // as the code tab
   overflow-y: auto;
   padding-inline: var(--sp-m);
   padding-block-end: var(--sp-l);
 }
 
 .viewer {
-  height: calc(100vh - #{deprecated.$s-108});
+  height: calc(var(--page-height) - #{deprecated.$s-108});
 }
 
 .empty {

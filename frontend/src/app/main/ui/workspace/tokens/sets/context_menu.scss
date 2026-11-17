@@ -21,7 +21,7 @@
   border-radius: deprecated.$br-8;
   border: deprecated.$s-2 solid var(--panel-border-color);
   background-color: var(--menu-background-color);
-  max-height: 100vh;
+  max-height: var(--page-height);
   overflow-y: auto;
 }
 

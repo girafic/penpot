@@ -105,7 +105,7 @@
   inset-inline-end: 0;
   inset-block-start: px2rem(44);
   inline-size: var(--right-sidebar-width);
-  block-size: calc(100vh - #{$sz-48});
+  block-size: calc(var(--page-height) - #{$sz-48});
   background-color: var(--color-background-primary);
 
   // TODO: no DS z-index token for 10; it keeps the list above the viewer

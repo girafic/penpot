@@ -21,7 +21,7 @@
   inline-size: px2rem(408);
 
   // taller than the shared modal allows: the QR code, the hints, the link
-  max-block-size: calc(100vh - var(--sp-xxxl));
+  max-block-size: calc(var(--page-height) - var(--sp-xxxl));
   overflow-y: auto;
 }
 

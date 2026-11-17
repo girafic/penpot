@@ -72,7 +72,7 @@
 
   &.plugins {
     max-width: $sz-364;
-    max-height: calc(100vh - $sz-200);
+    max-height: calc(var(--page-height) - $sz-200);
     overflow: hidden auto;
   }
 }

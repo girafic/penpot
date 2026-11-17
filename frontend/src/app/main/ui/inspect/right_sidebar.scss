@@ -12,7 +12,7 @@
 .settings-bar-right {
   min-inline-size: px2rem(252);
   inline-size: 100%;
-  block-size: 100vh;
+  block-size: var(--page-height);
   position: relative;
   inset-inline-start: unset;
   inset-inline-end: unset;
@@ -20,7 +20,7 @@
   overflow: hidden;
 
   &.viewer-code {
-    block-size: calc(100vh - $sz-48);
+    block-size: calc(var(--page-height) - $sz-48);
   }
 
   // as high as what it shows, which the tab it is in scrolls, not

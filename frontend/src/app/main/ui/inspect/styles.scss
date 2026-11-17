@@ -7,7 +7,7 @@
 @use "ds/_utils.scss" as *;
 
 .styles-tab {
-  block-size: calc(100vh - px2rem(140)); // TODO: Fix this hardcoded value
+  block-size: calc(var(--page-height) - px2rem(140)); // TODO: Fix this hardcoded value
 }
 
 // in the sheet of a phone as high as what it shows, which the tab of the
@@ -18,7 +18,7 @@
 }
 
 .styles-tab-workspace {
-  block-size: calc(100vh - px2rem(180)); // TODO: Fix this hardcoded value
+  block-size: calc(var(--page-height) - px2rem(180)); // TODO: Fix this hardcoded value
 }
 
 .exports-wrapper {

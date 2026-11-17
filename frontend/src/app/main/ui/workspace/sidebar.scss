@@ -189,7 +189,7 @@
   --workspace-panel-bars: calc(
     var(--workspace-compact-bar-height) + var(--workspace-bottom-dock-height, 0px)
   );
-  --workspace-panel-room: calc(100vh - var(--workspace-panel-bars));
+  --workspace-panel-room: calc(var(--page-height) - var(--workspace-panel-bars));
   --workspace-height: calc(var(--workspace-panel-room) - var(--workspace-panel-gap) + #{px2rem(52)});
 
   position: absolute;

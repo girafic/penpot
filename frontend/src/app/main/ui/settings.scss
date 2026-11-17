@@ -15,7 +15,7 @@
   display: grid;
   grid-template-rows: $sz-48 1fr;
   grid-template-columns: $sz-40 px2rem(256) 1fr;
-  block-size: 100vh;
+  block-size: var(--page-height);
 }
 
 .dashboard-content {

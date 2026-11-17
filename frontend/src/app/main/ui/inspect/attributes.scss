@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: var(--sp-l);
   width: 100%;
-  max-height: calc(100vh - px2rem(128)); // TODO: Fix this hardcoded value
+  max-height: calc(var(--page-height) - px2rem(128)); // TODO: Fix this hardcoded value
   padding-top: var(--sp-s);
   padding-inline: var(--sp-m);
   overflow: hidden auto;
@@ -21,7 +21,7 @@
 }
 
 .workspace-element-options {
-  max-height: calc(100vh - px2rem(180)); // TODO: Fix this hardcoded value
+  max-height: calc(var(--page-height) - px2rem(180)); // TODO: Fix this hardcoded value
   padding-inline: var(--sp-m);
   background-color: var(--low-emphasis-background);
 }

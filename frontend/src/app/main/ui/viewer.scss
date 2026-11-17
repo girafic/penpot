@@ -12,7 +12,7 @@
 @use "ds/typography.scss" as *;
 
 .viewer-layout {
-  block-size: 100vh;
+  block-size: var(--page-height);
   display: grid;
   grid-template-rows: $sz-48 auto;
   grid-template-columns: 1fr;
@@ -42,7 +42,7 @@
   display: grid;
   grid-template-rows: $sz-48 auto;
   grid-template-columns: 1fr;
-  block-size: 100vh;
+  block-size: var(--page-height);
   margin-block-start: 0;
   user-select: none;
 }
@@ -72,7 +72,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  block-size: calc(100vh - #{$sz-48});
+  block-size: calc(var(--page-height) - #{$sz-48});
   overflow: auto;
 
   // The comments layer renders inside the section: its text selection and
@@ -100,7 +100,7 @@
   z-index: 0;
   grid-row: 1 / span 2;
   grid-column: 1 / span 1;
-  height: calc(100vh - deprecated.$s-48 - deprecated.$s-40);
+  height: calc(var(--page-height) - deprecated.$s-48 - deprecated.$s-40);
   overflow: hidden;
   pointer-events: none;
 }
@@ -334,7 +334,7 @@
 /** PREVIEW: in a window of the workspace, the board alone fitted in it */
 [data-preview="true"] {
   grid-template-rows: 1fr;
-  height: 100vh;
+  height: var(--page-height);
 }
 
 [data-preview="true"] .viewer-content {
@@ -344,7 +344,7 @@
 
 [data-preview="true"] .viewer-section,
 [data-preview="true"] .device-stage {
-  height: 100vh;
+  height: var(--page-height);
 }
 
 [data-preview="true"] .viewer-go-next,
@@ -384,15 +384,15 @@
 
 [data-fullscreen="true"] .viewer-content {
   transform: translateY(-#{$sz-48});
-  block-size: 100vh;
+  block-size: var(--page-height);
 }
 
 [data-fullscreen="true"] .viewer-section {
-  block-size: 100vh;
+  block-size: var(--page-height);
 }
 
 [data-fullscreen="true"] .device-stage {
-  height: calc(100vh - deprecated.$s-40);
+  height: calc(var(--page-height) - deprecated.$s-40);
 }
 
 [data-force-visible="true"] .viewer-go-next {

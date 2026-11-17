@@ -23,11 +23,11 @@
 
 .dashboard-projects {
   user-select: none;
-  block-size: calc(100vh - px2rem(80));
+  block-size: calc(var(--page-height) - px2rem(80));
 }
 
 .with-team-hero {
-  block-size: calc(100vh - px2rem(360));
+  block-size: calc(var(--page-height) - px2rem(360));
 }
 
 .dashboard-shared {
