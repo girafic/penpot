@@ -48,3 +48,9 @@
   flex: 0 0 auto;
   justify-content: flex-end;
 }
+
+// as high as the bar, inside its border: taller (its padding), it
+// covered the line under the bar
+.bar-right .bar-header {
+  padding-block: 0;
+}

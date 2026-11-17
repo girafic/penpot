@@ -60,5 +60,6 @@
                         :class (stl/css :bar-header)}]]
      [:div {:class (stl/css :bar-right)}
       [:> right-header* {:file-id (:id file)
+                         :class (stl/css :bar-header)
                          :layout layout
                          :page-id page-id}]]]))

@@ -234,7 +234,7 @@
 ;; --- Header Component
 
 (mf/defc right-header*
-  [{:keys [file-id layout page-id]}]
+  [{:keys [file-id layout page-id class]}]
   (let [threads-map       (mf/deref refs/comment-threads)
 
         zoom              (mf/deref refs/selected-zoom)
@@ -319,7 +319,7 @@
       (when ^boolean editing?
         (dom/select-text! (mf/ref-val input-ref))))
 
-    [:div {:class (stl/css :workspace-header-right)}
+    [:div {:class (dm/str class " " (stl/css :workspace-header-right))}
      [:div {:class (stl/css :users-section)}
       [:> active-sessions*]]
 
