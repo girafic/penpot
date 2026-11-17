@@ -53,6 +53,13 @@
   it may come: it is none."
   700)
 
+(defn- text-tool?
+  "Whether the tool of the canvas is the text tool: a touch that ends on
+  the canvas makes or edits a text then, and the keyboard of the screen
+  opens for it (see `touch/prime-keyboard!`)."
+  []
+  (= :text (dm/get-in @st/state [:workspace-drawing :tool])))
+
 (defn- panel-open?
   "Whether a panel floats over the canvas (see
   `app.main.data.workspace.compact`): a tap only closes it."
@@ -157,7 +164,7 @@
                                       :press nil :press-timer nil :other false :latest nil
                                       :starting nil :lifted nil :rendered 0
                                       :dx 0 :dy 0 :scale 1 :middle nil :raf 0
-                                      :pointer nil :noclick 0}]
+                                      :pointer nil :noclick 0 :canvas-touch false}]
                            (mf/set-ref-val! g-ref g)
                            g))
 
@@ -168,6 +175,8 @@
         close-panel!
         (fn []
           (set! (.-noclick g) (+ (js/performance.now) closing-click-ms))
+          ;; a tap that closes a panel makes no text either
+          (set! (.-canvas-touch g) false)
           (st/emit! dwc/close-panel))
 
         handler     (fn [k] (unchecked-get (mf/ref-val handlers-ref) k))
@@ -295,6 +304,9 @@
         on-down
         (mf/use-fn
          (fn [^js event]
+           (when (and (not (replayed? event))
+                      (contains? #{"touch" "pen"} (.-pointerType event)))
+             (set! (.-canvas-touch g) true))
            (cond
              (or (replayed? event) (not= "touch" (.-pointerType event)))
              ;; a pen or a mouse with a panel over the canvas waits
@@ -448,5 +460,21 @@
            (if (seq (.-points g))
              (.preventDefault ^js event)
              ((handler "menu") event))))]
+
+    ;; a finger or a pen on the canvas with the text tool, lifted: the
+    ;; keyboard of the screen opens for the text it makes, as the touch
+    ;; ends (iOS opens it then only, see `touch/prime-keyboard!`); not
+    ;; for two fingers, which move the canvas
+    (mf/with-effect []
+      (let [on-touch-end
+            (fn [^js event]
+              (when (and (.-canvas-touch g)
+                         (zero? (.. event -touches -length)))
+                (set! (.-canvas-touch g) false)
+                (when (and (= 1 (.-count g)) (text-tool?) (not (panel-open?)))
+                  (touch/prime-keyboard!))))
+            opts #js {:capture true :passive true}]
+        (.addEventListener js/window "touchend" on-touch-end opts)
+        #(.removeEventListener js/window "touchend" on-touch-end opts)))
 
     [on-down on-move on-up on-up on-tap-click on-menu on-down-capture]))

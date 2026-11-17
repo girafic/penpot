@@ -265,6 +265,20 @@
         (t/is (= "" (.. panel -style -paddingBlockEnd)) "the keyboard gone, the room goes")
         (t/is (nil? (.getAttribute panel "data-keyboard-room")))))))
 
+(t/deftest the-keyboard-opens-as-the-touch-ends
+  ;; iOS opens it only for a field focused while it handles the touch:
+  ;; a hidden one takes the focus then, the editor of the text after it
+  (thd/with-dom
+    (fn [{:keys [document]}]
+      (touch/prime-keyboard!)
+      (let [field (.-activeElement document)]
+        (t/is (= "TEXTAREA" (.-tagName field)) "a field has the focus")
+        (t/is (= "16px" (.. field -style -fontSize)) "no smaller font: Safari would zoom in for it")
+        (t/is (= "fixed" (.. field -style -position)) "in view: nothing scrolls to it")
+        (t/is (= "true" (.getAttribute field "aria-hidden")))
+        (touch/prime-keyboard!)
+        (t/is (identical? field (.-activeElement document)) "the same field the next time")))))
+
 (t/deftest touch-keys
   (t/is (= [:shift :alt :meta] (map :latch (touch-bar/modifier-keys true))) "a Mac or an iPad")
   (t/is (= ["⇧" "⌥" "⌘"] (map :label (touch-bar/modifier-keys true))))

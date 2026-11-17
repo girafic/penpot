@@ -246,6 +246,48 @@
                   (swap! storage/global assoc ::pen-seen true)))
     nil))
 
+;; --- The keyboard of the screen
+
+(def ^:private primer-ms
+  "How long the field that opened the keyboard of the screen keeps it
+  open for an editor to take its focus."
+  2500)
+
+(defonce ^:private primer
+  (volatile! nil))
+
+(defn- primer-node
+  "The hidden field that opens the keyboard (see `prime-keyboard!`): in
+  view at the top of the page, so that nothing scrolls to it, and with
+  a 16 px font, so that Safari does not zoom in for it."
+  []
+  (or (let [^js node @primer]
+        (when (and (some? node) (.-isConnected node)) node))
+      (let [node (dom/create-element "textarea")]
+        (dom/set-attribute! node "aria-hidden" "true")
+        (dom/set-attribute! node "tabindex" "-1")
+        (set! (.. node -style -cssText)
+              (str "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;"
+                   "opacity:0;font-size:16px;pointer-events:none;"))
+        (dom/append-child! (.-body ^js g/document) node)
+        (vreset! primer node)
+        node)))
+
+(defn prime-keyboard!
+  "Opens the keyboard of the screen for what is edited next. iOS opens it
+  only for a field focused while it handles a touch, and an editor that
+  mounts after the finger lifted (the text the text tool just made, or
+  one a double tap edits) takes its focus too late. Called as the
+  touch ends, a hidden field takes the focus and the keyboard opens; the
+  editor taking the focus from it keeps the keyboard open. Should none
+  take it in `primer-ms`, the field lets it go and the keyboard closes."
+  []
+  (let [^js node (primer-node)]
+    (.focus node #js {:preventScroll true})
+    (js/setTimeout #(when (identical? (.-activeElement ^js g/document) node)
+                      (.blur node))
+                   primer-ms)))
+
 ;; --- A finger held: the context menu
 
 (def long-press-ms
