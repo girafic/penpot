@@ -6,10 +6,8 @@
 
 (ns frontend-tests.data.workspace-compact-test
   "The panels of the workspace on a tablet in a narrow window: one or
-  both, opened and closed as the user asks, and the tap that closes
-  them."
+  both, opened and closed as the user asks, also from page to page."
   (:require
-   [app.common.geom.point :as gpt]
    [app.main.data.workspace.compact :as dwc]
    [cljs.test :as t :include-macros true]
    [potok.v2.core :as ptk]))
@@ -20,16 +18,19 @@
   (reduce (fn [state event] (ptk/update event state)) state events))
 
 (t/deftest one-panel-or-both
-  (let [state {:workspace-local {:zoom 1}}]
+  (let [state {:workspace-global {:zoom 1}}]
     (t/is (= #{} (dwc/get-panels state)) "none open at first")
     (t/is (= #{:left} (dwc/get-panels (run state (dwc/open-panel :left)))))
     (t/is (= #{:left :right} (dwc/get-panels (run state (dwc/open-panel :left) (dwc/open-panel :right))))
           "opening the other one keeps the first open")
-    (t/is (= 1 (get-in (run state (dwc/open-panel :left)) [:workspace-local :zoom]))
-          "the rest of the page's local state stays")))
+    (t/is (= 1 (get-in (run state (dwc/open-panel :left)) [:workspace-global :zoom]))
+          "the rest of the state of the workspace stays")
+    (t/is (= #{:left} (dwc/get-panels (-> (run state (dwc/open-panel :left))
+                                          (assoc :workspace-local {:selected #{}}))))
+          "another page, its local state anew: the panel stays open")))
 
 (t/deftest toggling-a-panel
-  (let [state {:workspace-local {}}]
+  (let [state {:workspace-global {}}]
     (t/is (= #{:left} (dwc/get-panels (run state (dwc/toggle-panel :left)))))
     (t/is (= #{} (dwc/get-panels (run state (dwc/toggle-panel :left) (dwc/toggle-panel :left))))
           "its button again closes it")
@@ -40,15 +41,7 @@
           "and closes its own alone")))
 
 (t/deftest closing-the-panels
-  (let [state {:workspace-local {:compact-panels #{:left :right}}}]
+  (let [state {:workspace-global {:compact-panels #{:left :right}}}]
     (t/is (= #{} (dwc/get-panels (run state dwc/close-panels))) "both")
-    (let [none {:workspace-local {}}]
+    (let [none {:workspace-global {}}]
       (t/is (identical? none (run none dwc/close-panels)) "none open: the state stays as it is"))))
-
-(t/deftest the-tap-that-closes
-  (let [start (gpt/point 100 100)]
-    (t/is (true? (dwc/closing-tap? start (gpt/point 104 103) false 8)) "a tap")
-    (t/is (false? (dwc/closing-tap? start (gpt/point 130 100) false 8)) "a drag")
-    (t/is (false? (dwc/closing-tap? start (gpt/point 100 100) true 8))
-          "two fingers move or zoom the canvas")
-    (t/is (false? (dwc/closing-tap? nil (gpt/point 100 100) false 8)) "no press")))

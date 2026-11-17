@@ -34,7 +34,7 @@
           (thd/click! window (button "right"))
           (t/is (= [::dwc/toggle-panel] (map ptk/type @emitted)))
           (t/is (= #{:left :right} (dwc/get-panels (ptk/update (first @emitted)
-                                                               {:workspace-local {:compact-panels #{:left}}})))
+                                                               {:workspace-global {:compact-panels #{:left}}})))
                 "the other panel opens too"))))))
 
 (t/deftest no-panel-buttons-when-the-panels-dock
@@ -56,7 +56,7 @@
 (t/deftest escape-closes-the-panel-open
   (let [emitted (atom [])
         stopped (atom #{})]
-    (with-redefs [st/state (l/atom {:workspace-local {:compact-panels #{:right}}})
+    (with-redefs [st/state (l/atom {:workspace-global {:compact-panels #{:right}}})
                   st/emit! (mock/stub (fn [& events] (swap! emitted into events)))]
       (#'cb/on-escape (key-event "Escape" #js {:tagName "DIV"} stopped))
       (t/is (= [::dwc/close-panels] (map ptk/type @emitted)))
@@ -70,7 +70,7 @@
       (#'cb/on-escape (key-event "a" #js {:tagName "DIV"} (atom #{})))
       (t/is (empty? @emitted) "another key"))
 
-    (with-redefs [st/state (l/atom {:workspace-local {}})
+    (with-redefs [st/state (l/atom {:workspace-global {}})
                   st/emit! (mock/stub (fn [& events] (swap! emitted into events)))]
       (#'cb/on-escape (key-event "Escape" #js {:tagName "DIV"} (atom #{})))
       (t/is (empty? @emitted) "no panel open: the shortcuts get it"))))
