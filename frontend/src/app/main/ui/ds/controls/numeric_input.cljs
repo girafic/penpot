@@ -738,6 +738,10 @@
         input-props
         (mf/spread-props props {:ref ref
                                 :type "text"
+                                ;; the keyboard of a screen opens on its
+                                ;; numbers (its letters a key away, for
+                                ;; the name of a token)
+                                :input-mode "decimal"
                                 :id id
                                 :class inner-class
                                 :placeholder (if is-multiple?

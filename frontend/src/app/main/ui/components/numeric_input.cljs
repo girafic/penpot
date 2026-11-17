@@ -292,6 +292,9 @@
                                 :on-change handle-change
                                 :class class
                                 :type "text"
+                                ;; the keyboard of a screen opens on its
+                                ;; numbers (an expression may need more)
+                                :input-mode "decimal"
                                 :ref ref
                                 :default-value (fmt/format-number value)
                                 :title title

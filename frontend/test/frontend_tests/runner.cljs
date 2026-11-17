@@ -203,6 +203,7 @@
    [frontend-tests.ui.measures-menu-props-test]
    [frontend-tests.ui.motion-split-test]
    [frontend-tests.ui.narrow-tablet-test]
+   [frontend-tests.ui.numeric-keyboard-test]
    [frontend-tests.ui.offset-lines-menu-test]
    [frontend-tests.ui.organization-team-switch-test]
    [frontend-tests.ui.phone-sheet-test]
@@ -470,6 +471,7 @@
    'frontend-tests.ui.measures-menu-props-test
    'frontend-tests.ui.motion-split-test
    'frontend-tests.ui.narrow-tablet-test
+   'frontend-tests.ui.numeric-keyboard-test
    'frontend-tests.ui.offset-lines-menu-test
    'frontend-tests.ui.organization-team-switch-test
    'frontend-tests.ui.mcp-authorize-test
