@@ -197,6 +197,11 @@
         last-point-ref (mf/use-var nil)
         mod-str (mf/use-memo #(rx/subject))
 
+        ;; the hover as the viewport last drew it: the state the stream
+        ;; below holds is the one of when it subscribed, its value stale
+        hover-ref (mf/use-ref hover)
+        _         (mf/set-ref-val! hover-ref hover)
+
         query-point
         (mf/use-callback
          (mf/deps page-id)
@@ -384,8 +389,11 @@
                       (filter #(or (empty? focus) (cpf/is-in-focus? objects focus %)))
                       (first)
                       (get objects)))]
+           ;; whether the viewport draws anew for it: a finger waits for
+           ;; that (see `vtouch/use-touch-handlers`), never when its hover
+           ;; stays as drawn
            (vreset! uwvv/hover-answered [(js/performance.now)
-                                         (not= (:id @hover) (:id hover-shape))])
+                                         (not= (:id @(mf/ref-val hover-ref)) (:id hover-shape))])
            (reset! hover hover-shape)
            (reset! measure-hover measure-hover-shape)
            ;; Skip hover-ids update during drag
