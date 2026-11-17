@@ -184,21 +184,30 @@
 .right-sidebar.compact {
   // what they hold leaves room for a header of 52 px above it, which
   // the bar shows instead (see `compact-bar*`): the panel keeps a gap of
-  // it at its top, over its tabs, and the rest of it as their room
+  // it at its top, over its tabs, and the rest of it as their room. It
+  // floats: apart from the bar, the edges of the window and its bottom
+  // (`--compact-panel-margin`), its corners round, its edge and its
+  // shadow as the toolbars over the canvas have them (the edge a ring
+  // outside it, taking nothing from its width)
   --workspace-panel-gap: var(--sp-m);
+  --workspace-panel-margins: calc(2 * var(--compact-panel-margin));
+  --workspace-panel-dock: var(--workspace-bottom-dock-height, 0px);
   --workspace-panel-bars: calc(
-    var(--workspace-compact-bar-height) + var(--workspace-bottom-dock-height, 0px)
+    var(--workspace-compact-bar-height) + var(--workspace-panel-dock) + var(--workspace-panel-margins)
   );
   --workspace-panel-room: calc(var(--page-height) - var(--workspace-panel-bars));
   --workspace-height: calc(var(--workspace-panel-room) - var(--workspace-panel-gap) + #{px2rem(52)});
 
   position: absolute;
-  inset-block-start: 0;
+  inset-block-start: var(--compact-panel-margin);
   block-size: var(--workspace-panel-room);
   max-block-size: none;
   padding-block-start: var(--workspace-panel-gap);
   max-inline-size: calc(100vw - #{px2rem(48)});
-  box-shadow: 0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
+  border-radius: $br-8;
+  box-shadow:
+    0 0 0 $b-2 var(--color-background-quaternary),
+    0 px2rem(4) px2rem(16) rgb(0 0 0 / 0.2);
 
   &:not(.shown) {
     display: none;
@@ -207,13 +216,13 @@
 
 .left-sidebar.compact {
   grid-template: "content resize" minmax(0, 1fr) / 1fr 0;
-  inset-inline-start: 0;
+  inset-inline-start: var(--compact-panel-margin);
   min-inline-size: 0;
 }
 
 .right-sidebar.compact {
   grid-template-rows: minmax(0, 1fr);
-  inset-inline-end: 0;
+  inset-inline-end: var(--compact-panel-margin);
 }
 
 // the inner edge of a panel, which a finger drags to make it wider or

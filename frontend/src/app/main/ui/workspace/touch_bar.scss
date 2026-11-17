@@ -39,15 +39,20 @@
 // beside the panels that float over the canvas, in the middle of what is
 // left of it (see `compact-bar*`): as wide as the panel, at most the
 // window less 48 px (see `sidebar.scss`)
+.touch-anchor[data-open-left="true"],
+.touch-anchor[data-open-right="true"] {
+  --touch-panel-clear: calc(var(--compact-panel-margin) + var(--sp-m));
+}
+
 .touch-anchor[data-open-left="true"] {
   padding-inline-start: calc(
-    min(var(--compact-left-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--sp-m)
+    min(var(--compact-left-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--touch-panel-clear)
   );
 }
 
 .touch-anchor[data-open-right="true"] {
   padding-inline-end: calc(
-    min(var(--compact-right-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--sp-m)
+    min(var(--compact-right-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--touch-panel-clear)
   );
 }
 

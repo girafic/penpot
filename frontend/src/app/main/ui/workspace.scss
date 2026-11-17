@@ -45,6 +45,11 @@
   // over it as panels (`sidebar.scss`), so their columns take no room.
   &.compact {
     --workspace-compact-bar-height: #{px2rem(44)};
+
+    // how far the panels floating over the canvas keep from the bar, the
+    // edges of the window and its bottom (see `sidebar.scss`), and what
+    // keeps clear of them from it
+    --compact-panel-margin: var(--sp-s);
     --workspace-height: calc(var(--page-height) - var(--workspace-compact-bar-height));
 
     grid-template:

@@ -36,13 +36,18 @@
   "The widths of the panels, `left` and `right` (px), as the variables
   of the styles that place them and what keeps clear of them: the touch
   bar beside the one open, the toolbar of the tools in the middle of
-  the canvas they leave (`--compact-*-open`, 0 for a closed one).
-  `panels` are the ones open (see `get-panels`)."
+  the canvas they leave (`--compact-*-open`: the room an open one takes,
+  with its margin, 0 for a closed one). `panels` are the ones open (see
+  `get-panels`)."
   [left right panels]
-  #js {"--compact-left-width" (str left "px")
-       "--compact-right-width" (str right "px")
-       "--compact-left-open" (str (if (contains? panels :left) left 0) "px")
-       "--compact-right-open" (str (if (contains? panels :right) right 0) "px")})
+  (let [room (fn [side width]
+               (if (contains? panels side)
+                 (str "calc(" width "px + var(--compact-panel-margin))")
+                 "0px"))]
+    #js {"--compact-left-width" (str left "px")
+         "--compact-right-width" (str right "px")
+         "--compact-left-open" (room :left left)
+         "--compact-right-open" (room :right right)}))
 
 (defn get-panels
   "The panels open in `state`: a set of `:left` and `:right`."
