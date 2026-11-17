@@ -45,3 +45,13 @@
     (t/is (= #{} (dwc/get-panels (run state dwc/close-panels))) "both")
     (let [none {:workspace-global {}}]
       (t/is (identical? none (run none dwc/close-panels)) "none open: the state stays as it is"))))
+
+(t/deftest the-widths-of-the-panels-as-styles
+  (let [style (dwc/panel-style 300 420 #{:right})]
+    (t/is (= "300px" (unchecked-get style "--compact-left-width")))
+    (t/is (= "420px" (unchecked-get style "--compact-right-width")))
+    (t/is (= "0px" (unchecked-get style "--compact-left-open")) "closed: nothing to keep clear of")
+    (t/is (= "420px" (unchecked-get style "--compact-right-open")) "open: its width"))
+  (t/is (= [240 318] [(:left dwc/panel-min-widths) (:right dwc/panel-min-widths)])
+        "the layers read narrower than the design options")
+  (t/is (= 500 dwc/panel-max-width)))

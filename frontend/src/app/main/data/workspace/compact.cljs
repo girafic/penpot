@@ -19,6 +19,31 @@
 (def sides
   #{:left :right})
 
+(def panel-width
+  "The width (px) of a panel at first: a sidebar's."
+  318)
+
+(def panel-max-width
+  "The widest a panel gets (px): a sidebar's widest."
+  500)
+
+(def panel-min-widths
+  "The narrowest each panel gets (px): the layers still read at 240,
+  the design options need the width of a sidebar."
+  {:left 240 :right 318})
+
+(defn panel-style
+  "The widths of the panels, `left` and `right` (px), as the variables
+  of the styles that place them and what keeps clear of them: the touch
+  bar beside the one open, the toolbar of the tools in the middle of
+  the canvas they leave (`--compact-*-open`, 0 for a closed one).
+  `panels` are the ones open (see `get-panels`)."
+  [left right panels]
+  #js {"--compact-left-width" (str left "px")
+       "--compact-right-width" (str right "px")
+       "--compact-left-open" (str (if (contains? panels :left) left 0) "px")
+       "--compact-right-open" (str (if (contains? panels :right) right 0) "px")})
+
 (defn get-panels
   "The panels open in `state`: a set of `:left` and `:right`."
   [state]

@@ -116,9 +116,24 @@
                           :scroll-store scroll-store}]]))
 
 
+(mf/defc panel-resizer*
+  "The inner edge of a panel floating over the canvas of a tablet, which
+  a finger drags to make the panel wider or narrower: a tab with a grip
+  on it. `resize` holds the handlers of its width (see
+  `use-resize-hook`)."
+  [{:keys [resize]}]
+  [:div {:class (stl/css :compact-resize)
+         :role "separator"
+         :aria-orientation "vertical"
+         :aria-label (tr "workspace.compact.resize-panel")
+         :on-pointer-down (:on-pointer-down resize)
+         :on-lost-pointer-capture (:on-lost-pointer-capture resize)
+         :on-pointer-move (:on-pointer-move resize)}
+   [:span {:class (stl/css :compact-resize-grip)}]])
+
 (mf/defc left-sidebar*
   {::mf/memo true}
-  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown]}]
+  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown panel]}]
   (let [options-mode   (mf/deref refs/options-mode-global)
         project        (mf/deref refs/project)
         file-id        (get file :id)
@@ -140,6 +155,10 @@
          parent-ref :parent-ref
          width :size}
         (use-resize-hook :left-sidebar left-sidebar-default-width left-sidebar-default-width left-sidebar-default-max-width :x false :left)
+
+        ;; floating over the canvas, as wide as the panel is (see
+        ;; `panel-resizer*`)
+        width (if (and compact (some? panel)) (:size panel) width)
 
         on-tab-change
         (mf/use-fn
@@ -198,11 +217,13 @@
                           :project project
                           :class (stl/css :left-sidebar-header)}])
 
-      (when-not compact
-        [:div {:on-pointer-down on-pointer-down
-               :on-lost-pointer-capture on-lost-pointer-capture
-               :on-pointer-move on-pointer-move
-               :class (stl/css :left-sidebar-resize-area)}])
+      (if (and compact (some? panel))
+        [:> panel-resizer* {:resize panel}]
+        (when-not compact
+          [:div {:on-pointer-down on-pointer-down
+                 :on-lost-pointer-capture on-lost-pointer-capture
+                 :on-pointer-move on-pointer-move
+                 :class (stl/css :left-sidebar-resize-area)}]))
 
       (cond
         (true? shortcuts?)
@@ -294,7 +315,7 @@
         [:> history-toolbox*]])]))
 
 (mf/defc right-sidebar*
-  [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown] :as props}]
+  [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown panel] :as props}]
   (let [is-comments?     (= drawing-tool :comments)
         is-history?      (contains? layout :document-history)
         is-inspect?      (= section :inspect)
@@ -347,9 +368,15 @@
         :inert (and compact (not shown))
         :on-context-menu dom/prevent-default-context-menu
         :style {:--right-sidebar-width (cond
+                                         ;; floating over the canvas, as wide
+                                         ;; as the panel is (see `panel-resizer*`)
+                                         (and compact (some? panel)) (dm/str (:size panel) "px")
                                          is-debug? (dm/str right-sidebar-default-max-width "px")
                                          can-be-expanded? (dm/str width "px")
                                          :else (dm/str right-sidebar-default-width "px"))}}
+
+       (when (and compact (some? panel))
+         [:> panel-resizer* {:resize panel}])
 
        (when (and can-be-expanded? (not compact))
          [:div {:class (stl/css :resize-area)
@@ -377,7 +404,7 @@
             [:> options-toolbox* props]))]]]]))
 
 (mf/defc sidebar*
-  [{:keys [layout file file-id page-id section drawing-tool selected compact panels]}]
+  [{:keys [layout file file-id page-id section drawing-tool selected compact panels left-panel right-panel]}]
   (let [tokens-lib
         (mf/deref refs/tokens-lib)
 
@@ -426,6 +453,7 @@
                            :page-id page-id
                            :compact compact
                            :shown (contains? panels :left)
+                           :panel left-panel
                            :tokens-lib tokens-lib
                            :tokens-status tokens-status
                            :active-tokens active-tokens-force-set
@@ -442,6 +470,7 @@
                           :tokens-lib tokens-lib
                           :compact compact
                           :shown (contains? panels :right)
+                          :panel right-panel
                           :active-tokens (if tokenscript?
                                            tokenscript-resolved-active-tokens
                                            resolved-active-tokens)}]]]))

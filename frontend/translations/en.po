@@ -10176,6 +10176,10 @@ msgstr "Redo"
 msgid "workspace.touch.undo"
 msgstr "Undo"
 
+#: src/app/main/ui/workspace/sidebar.cljs
+msgid "workspace.compact.resize-panel"
+msgstr "Drag to resize the panel"
+
 #: src/app/main/ui/workspace/viewport/tilt_handles.cljs
 msgid "workspace.viewport.tilt-handle.x"
 msgstr "3D rotation X: drag up and down, with Shift in steps of 15°"

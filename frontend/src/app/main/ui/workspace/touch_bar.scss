@@ -40,11 +40,15 @@
 // left of it (see `compact-bar*`): as wide as the panel, at most the
 // window less 48 px (see `sidebar.scss`)
 .touch-anchor[data-open-left="true"] {
-  padding-inline-start: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
+  padding-inline-start: calc(
+    min(var(--compact-left-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--sp-m)
+  );
 }
 
 .touch-anchor[data-open-right="true"] {
-  padding-inline-end: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
+  padding-inline-end: calc(
+    min(var(--compact-right-width, #{px2rem(318)}), 100vw - #{px2rem(48)}) + var(--sp-m)
+  );
 }
 
 // as the toolbar of the tools over the canvas (see `top_toolbar.scss`):

@@ -23,7 +23,7 @@
    [app.main.ui.context :as ctx]
    [app.main.ui.ds.product.loader :refer [loader*]]
    [app.main.ui.hooks :as hooks]
-   [app.main.ui.hooks.resize :refer [use-resize-observer]]
+   [app.main.ui.hooks.resize :refer [use-resize-hook use-resize-observer]]
    [app.main.ui.modal :refer [modal-container*]]
    [app.main.ui.workspace.canvas-window :as cw]
    [app.main.ui.workspace.colorpicker]
@@ -177,7 +177,18 @@
 
         node-ref (use-resize-observer on-resize)
 
-        panels   (mf/deref ref:compact-panels)]
+        panels   (mf/deref ref:compact-panels)
+
+        ;; the widths of the panels floating over the canvas of a tablet
+        ;; (`compact`): a finger drags their inner edge (see
+        ;; `panel-resizer*`), each kept for the file
+        left-panel
+        (use-resize-hook :compact-left-panel dwc/panel-width (:left dwc/panel-min-widths)
+                         dwc/panel-max-width :x false nil)
+
+        right-panel
+        (use-resize-hook :compact-right-panel dwc/panel-width (:right dwc/panel-min-widths)
+                         dwc/panel-max-width :x true nil)]
 
     (use-panels-on-demand compact layout (get drawing :tool))
 
@@ -200,11 +211,14 @@
      [:section
       {:key (dm/str "workspace-" page-id)
        :class (stl/css-case :workspace-content true :pip pip? :pip-hidden (and pip? hidden?))
-       :style (when-let [{:keys [x y w h]} (some-> frame cw/canvas-box)]
+       :style (if-let [{:keys [x y w h]} (some-> frame cw/canvas-box)]
                 #js {"left" (dm/str x "px")
                      "top" (dm/str y "px")
                      "width" (dm/str w "px")
-                     "height" (dm/str h "px")})
+                     "height" (dm/str h "px")}
+                ;; the touch bar keeps clear of the panels open
+                (when compact
+                  (dwc/panel-style (:size left-panel) (:size right-panel) panels)))
        :ref node-ref}
 
       [:section {:class (stl/css :workspace-viewport)}
@@ -252,7 +266,9 @@
                      :section options-mode
                      :drawing-tool (get drawing :tool)
                      :compact compact
-                     :panels panels}])
+                     :panels panels
+                     :left-panel left-panel
+                     :right-panel right-panel}])
 
      ;; the prototype in a window over it all (Shift + Space)
      [:> prototype-preview* {:file-id (get file :id)}]

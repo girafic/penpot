@@ -216,6 +216,46 @@
   inset-inline-end: 0;
 }
 
+// the inner edge of a panel, which a finger drags to make it wider or
+// narrower (see `panel-resizer*`): a strip half over the panel, half
+// over the canvas, a tab with a grip in its middle
+.compact-resize {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  display: grid;
+  place-items: center;
+  inline-size: $sz-24;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.left-sidebar .compact-resize {
+  inset-inline-end: calc(-1 * #{$sz-12});
+}
+
+.right-sidebar .compact-resize {
+  inset-inline-start: calc(-1 * #{$sz-12});
+}
+
+.compact-resize-grip {
+  display: grid;
+  place-items: center;
+  inline-size: $sz-12;
+  block-size: $sz-48;
+  border: $b-1 solid var(--color-background-quaternary);
+  border-radius: $br-8;
+  background-color: var(--color-background-primary);
+
+  &::after {
+    content: "";
+    inline-size: px2rem(2);
+    block-size: $sz-24;
+    border-radius: $br-4;
+    background-color: var(--color-foreground-secondary);
+  }
+}
+
 // Component: history-content*
 
 .history-tab {

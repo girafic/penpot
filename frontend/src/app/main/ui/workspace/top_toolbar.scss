@@ -19,7 +19,12 @@
 
   cursor: default;
   position: absolute;
-  inset-inline-start: 50%;
+
+  // in the middle of the canvas the panels of a tablet open over it
+  // leave (see `dwc/panel-style`), of all of it on a desktop
+  inset-inline-start: calc(
+    50% + (var(--compact-left-open, 0px) - var(--compact-right-open, 0px)) / 2
+  );
   transform: translateX(-50%);
   display: flex;
   align-items: center;
