@@ -352,7 +352,10 @@
           (.then (fn [_]
                    (t/is (= :waiting (status)))
                    ((:post @ws) {:type :cancel})
-                   (thj/wait-until #(= :cancelled (status)))))
+                   ;; and its message has come, which the channel brings
+                   ;; later (a busy full run heard only :hello)
+                   (thj/wait-until #(and (= :cancelled (status))
+                                         (some #{:cancelled} (types heard))))))
           (.then (fn [_] (t/is (some #{:cancelled} (types heard)))))
           (.catch fail!)
           (.finally #(end! scene done))))))
