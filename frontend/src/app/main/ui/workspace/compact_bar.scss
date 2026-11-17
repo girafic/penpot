@@ -50,7 +50,10 @@
 }
 
 // as high as the bar, inside its border: taller (its padding), it
-// covered the line under the bar
+// covered the line under the bar; as wide as what it holds (`fit`): the
+// width of a sidebar it fills on a desktop kept its users far from the
+// rest
 .bar-right .bar-header {
+  min-inline-size: 0;
   padding-block: 0;
 }

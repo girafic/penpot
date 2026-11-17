@@ -36,6 +36,16 @@
   flex: 1;
 }
 
+// as wide as what it holds (see `fit`): no room to fill between the
+// users and the zoom, the users close to it
+[data-fit="true"] .separator {
+  display: none;
+}
+
+[data-fit="true"] .users-section {
+  padding-inline: 0;
+}
+
 .zoom-widget {
   --zoom-widget-foreground-color: var(--color-foreground-secondary);
 

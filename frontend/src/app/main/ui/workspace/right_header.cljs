@@ -234,7 +234,10 @@
 ;; --- Header Component
 
 (mf/defc right-header*
-  [{:keys [file-id layout page-id class]}]
+  "The header on the right: the users of the file, the zoom, comments,
+  history, the view mode. As wide as what it holds with `fit` (the bar
+  of a tablet, see `compact-bar*`), else as the sidebar it is in."
+  [{:keys [file-id layout page-id class fit]}]
   (let [threads-map       (mf/deref refs/comment-threads)
 
         zoom              (mf/deref refs/selected-zoom)
@@ -319,7 +322,8 @@
       (when ^boolean editing?
         (dom/select-text! (mf/ref-val input-ref))))
 
-    [:div {:class (dm/str class " " (stl/css :workspace-header-right))}
+    [:div {:class (dm/str class " " (stl/css :workspace-header-right))
+           :data-fit (when ^boolean fit "true")}
      [:div {:class (stl/css :users-section)}
       [:> active-sessions*]]
 
