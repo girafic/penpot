@@ -11,8 +11,17 @@
 @use "refactor/common-refactor.scss" as deprecated;
 
 // over the canvas (its cell of the grid of the workspace), in the middle
-// of its bottom: keys as large as a finger
+// of its bottom: keys as large as a finger. Above the palette when it
+// shows (`--touch-palette-room`) and above the keyboard of the screen
+// (`--keyboard-inset`, which iOS lays over the bottom of the page, see
+// `keep-edited-visible!`)
 .touch-anchor {
+  --touch-bar-room: max(
+    env(safe-area-inset-bottom),
+    var(--touch-palette-room, 0px),
+    var(--keyboard-inset, 0px)
+  );
+
   position: relative;
   z-index: deprecated.$z-index-2;
   grid-column: 1 / span 2;
@@ -21,8 +30,19 @@
   align-items: flex-end;
   justify-content: center;
   padding: var(--sp-m);
-  padding-block-end: calc(var(--sp-m) + env(safe-area-inset-bottom));
+  padding-block-end: calc(var(--sp-m) + var(--touch-bar-room));
   pointer-events: none;
+}
+
+// beside a panel that floats over the canvas, in the middle of what is
+// left of it (see `compact-bar*`): as wide as the panel, at most the
+// window less 48 px (see `sidebar.scss`)
+.touch-anchor[data-panel="left"] {
+  padding-inline-start: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
+}
+
+.touch-anchor[data-panel="right"] {
+  padding-inline-end: calc(min(#{px2rem(318)}, 100vw - #{px2rem(48)}) + var(--sp-m));
 }
 
 .touch-bar {

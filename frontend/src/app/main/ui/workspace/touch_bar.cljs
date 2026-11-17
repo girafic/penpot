@@ -107,7 +107,13 @@
   (when (pos? (.-scrollY g/global))
     (.scrollTo g/global 0 0))
   (let [active  (.-activeElement g/document)
-        visible (+ (.-offsetTop viewport) (.-height viewport))]
+        visible (+ (.-offsetTop viewport) (.-height viewport))
+        inset   (max 0 (- (.-innerHeight g/global) visible))
+        root    (.. ^js g/document -documentElement -style)]
+    ;; how high the keyboard covers the page: the bar keeps above it
+    (if (pos? inset)
+      (.setProperty root "--keyboard-inset" (dm/str inset "px"))
+      (.removeProperty root "--keyboard-inset"))
     (when (>= visible (dec (.-innerHeight g/global)))
       (drop-keyboard-room!))
     (cond
@@ -124,8 +130,10 @@
 
 (mf/defc touch-bar*
   "The bar, above the palette of colors or texts when it shows,
-  `palette-size` high."
-  [{:keys [palette-size]}]
+  `palette-size` high, and above the keyboard of the screen; beside the
+  `panel` that floats over the canvas (`:left` or `:right`, see
+  `app.main.data.workspace.compact`), not under it."
+  [{:keys [palette-size panel]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
         ;; something selected, not a text in edition: it can go
         selected   (mf/deref refs/selected-shapes)
@@ -164,7 +172,8 @@
 
     (when touch-ui?
       [:div {:class (stl/css :touch-anchor)
-             :style {:padding-block-end (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
+             :data-panel (some-> panel name)
+             :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
        [:div {:class (stl/css :touch-bar)
               :role "toolbar"
               :aria-label (tr "workspace.touch.bar")}

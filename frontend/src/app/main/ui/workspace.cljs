@@ -228,7 +228,8 @@
            @palete-size)}]
 
        ;; the keys a finger has no keyboard for, above the palette
-       [:> touch-bar* {:palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
+       [:> touch-bar* {:panel (when compact panel)
+                       :palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
                                        @palete-size)}]]]
 
      (when ^boolean timeline?
