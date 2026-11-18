@@ -21,6 +21,7 @@
    [app.main.data.workspace.undo :as dwu]
    [app.main.render-viewer-wasm :as rwv]
    [app.main.ui.dashboard.grid :as grid]
+   [app.main.ui.ds.tooltip.tooltip :as tooltip]
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
    [app.main.ui.workspace.viewport.selection :as selection]
@@ -280,6 +281,14 @@
             (if (some? saved)
               (unchecked-set js/globalThis "PointerEvent" saved)
               (js-delete js/globalThis "PointerEvent"))))))))
+
+(t/deftest a-tooltip-shows-for-a-focus-of-the-keyboard-only
+  ;; a tap of a finger focuses the button it taps: its tooltip stayed
+  ;; there over the touch bar (a mouse shows it as it hovers)
+  (t/is (true? (tooltip/keyboard-focus? #js {:matches (fn [_] true)})) "moved there by the keyboard")
+  (t/is (false? (tooltip/keyboard-focus? #js {:matches (fn [_] false)})) "a tap or a click")
+  (t/is (true? (tooltip/keyboard-focus? #js {:matches (fn [_] (throw (js/Error. "unknown selector")))}))
+        "a browser that knows no such focus: as a keyboard's"))
 
 (t/deftest keyboard-room
   (t/is (= 124 (touch/keyboard-lift 700 600 24)) "under the keyboard: up by as much, and a margin")

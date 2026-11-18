@@ -194,6 +194,15 @@
    [:placement {:optional true}
     [:maybe [:enum "top" "bottom" "left" "right" "top-right" "bottom-right" "bottom-left" "top-left"]]]])
 
+(defn keyboard-focus?
+  "Whether `node` got its focus from a keyboard (`:focus-visible`), not
+  from a pointer that pressed it; a browser that knows no such focus
+  shows it as a keyboard's."
+  [^js node]
+  (try
+    (.matches node ":focus-visible")
+    (catch :default _ true)))
+
 (mf/defc tooltip*
   {::mf/schema schema:tooltip}
   [{:keys [class id children content placement offset delay trigger-ref aria-label] :rest props}]
@@ -266,12 +275,15 @@
            (when-not (= "touch" (.-pointerType event))
              (on-show event))))
 
+        ;; for a focus a keyboard moved there only: a tap of a finger
+        ;; focuses what it taps too, and the tooltip stayed there (a
+        ;; mouse shows it as it hovers)
         on-show-focus
         (mf/use-fn
          (mf/deps on-show)
          (fn [event]
            (let [related (dom/get-related-target event)]
-             (when (some? related)
+             (when (and (some? related) (keyboard-focus? (dom/get-target event)))
                (on-show event)))))
 
         on-hide
