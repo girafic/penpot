@@ -584,17 +584,24 @@
 (defonce ^:private taps
   (volatile! {:down nil :last nil :double nil :target nil :made 0}))
 
-(defn- tap-pointer
+(defn tap-pointer
+  "The pointer of `event` for the taps (see `tap-down`); nil for the
+  press the canvas gives its target again as the finger lifts (see
+  `vtouch/replay!`): that finger counted already, and taken for a new
+  one it lost the double tap it ended (Safari on an iPad sends it before
+  the touch ends)."
   [^js event]
-  {:id (.-pointerId event)
-   :x (.-clientX event)
-   :y (.-clientY event)
-   :tap? (and (contains? #{"touch" "pen"} (.-pointerType event))
-              (true? (.-isPrimary event)))})
+  (when-not (true? (.-penpotReplay event))
+    {:id (.-pointerId event)
+     :x (.-clientX event)
+     :y (.-clientY event)
+     :tap? (and (contains? #{"touch" "pen"} (.-pointerType event))
+                (true? (.-isPrimary event)))}))
 
 (defn- on-tap-down
   [^js event]
-  (vswap! taps tap-down (tap-pointer event) (js/Date.now)))
+  (when-let [pointer (tap-pointer event)]
+    (vswap! taps tap-down pointer (js/Date.now))))
 
 (defn- on-tap-move
   [^js event]

@@ -327,11 +327,29 @@
   ;; much of it inside at the size a finger needs: they go outside it
   (let [aligns (fn [touch?]
                  (with-redefs [touch/touch-ui (atom touch?)]
-                   (->> (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :rect} 1 false)
+                   (->> (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :rect} 1 false false)
                         (keep #(some-> (.-props %) (.-align)))
                         (set))))]
     (t/is (= #{:inside} (aligns false)) "a mouse keeps them on the edges of a shape this large")
     (t/is (= #{:outside} (aligns true)) "a finger finds them outside")))
+
+(t/deftest the-name-of-a-board-stays-free-for-a-finger
+  ;; outside a board on the page its top side lay over its name: a
+  ;; finger's second tap of a double tap, after the first selected the
+  ;; board, resized it instead of renaming it (iPad, 11-18), and the
+  ;; button at the end of the name that plays an animated board took no
+  ;; tap; the corners resize it still
+  (let [handles (fn [touch? titled?]
+                  (with-redefs [touch/touch-ui (atom touch?)]
+                    (into #{}
+                          (map #(vector (.-type %) (.-position %)))
+                          (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame} 1 false titled?))))]
+    (t/is (not (contains? (handles true true) [:resize-side :top])) "a finger: no top side under the name")
+    (t/is (every? (handles true true) [[:resize-side :bottom] [:resize-side :left] [:resize-side :right]
+                                       [:resize-point :top-left] [:resize-point :top-right]])
+          "the other sides and the corners stay")
+    (t/is (contains? (handles true false) [:resize-side :top]) "a board with no name shown keeps it")
+    (t/is (contains? (handles false true) [:resize-side :top]) "a mouse's lies on the edge, under the name")))
 
 (defn- emitted-by
   "The events the event `event` emits in `state`, by their types."
@@ -455,6 +473,24 @@
              (:double (touch/tap-up (touch/tap-down taps {:id 4 :x 100 :y 100 :tap? true} 600)
                                     {:id 4} 680)))
           "and the fourth is a double tap again")))
+
+(t/deftest the-press-the-canvas-gives-again-is-no-tap
+  ;; the canvas gives the press of a tap to its target again as the
+  ;; finger lifts (see `vtouch/replay!`), on an iPad before the touch
+  ;; ended: taken for a new tap, it lost the double tap of the lift
+  (let [event  (fn [replay?] (cond-> #js {:pointerId 1 :clientX 100 :clientY 100 :pointerType "touch" :isPrimary true}
+                               replay? (doto (unchecked-set "penpotReplay" true))))
+        down   (fn [taps e now] (if-let [p (touch/tap-pointer e)] (touch/tap-down taps p now) taps))
+        taps   (-> {}
+                   (down (event false) 0)
+                   (touch/tap-up {:id 1} 70)
+                   (down (event true) 75)
+                   (down (event false) 160)
+                   (touch/tap-up {:id 1} 230)
+                   (down (event true) 235))]
+    (t/is (= {:id 1 :x 100 :y 100 :tap? true} (touch/tap-pointer (event false))) "a finger's press")
+    (t/is (nil? (touch/tap-pointer (event true))) "the press given again: none")
+    (t/is (= {:x 100 :y 100} (:double taps)) "the double tap holds till the touch ends")))
 
 (t/deftest a-finger-drags-what-it-rested-on
   (let [drag (tdrag/press 1 100 100 0)]

@@ -85,8 +85,12 @@
               :fill "none"}}]))
 
 (defn- calculate-handlers
-  "Calculates resize and rotation handles for the selection."
-  [selection shape zoom only-rotation?]
+  "Calculates resize and rotation handles for the selection. A board
+  `titled?` shows its name over its top side (see `widgets/frame-title`):
+  when the handles lie outside it, that side has none, and a finger taps,
+  double taps and drags the name (and the button at its end that plays
+  an animated board); its corners still resize it."
+  [selection shape zoom only-rotation? titled?]
   (let [x                (dm/get-prop selection :x)
         y                (dm/get-prop selection :y)
         width            (dm/get-prop selection :width)
@@ -113,6 +117,8 @@
                            :outside
                            :inside)
 
+        top-side?        (not (and ^boolean titled? (= align :outside)))
+
         result           #js [#js {:type :rotation
                                    :position :top-left
                                    :props #js {:cx x :cy y}}
@@ -133,7 +139,7 @@
     (if ^boolean only-rotation?
       result
       (do
-        (when-not ^boolean horizontal-line?
+        (when (and (not ^boolean horizontal-line?) ^boolean top-side?)
           (array/conj! result
                        #js {:type :resize-side
                             :position :top
@@ -146,7 +152,10 @@
                                                   width)
                                         :angle 0
                                         :align align
-                                        :show-handler tiny-width?}}
+                                        :show-handler tiny-width?}}))
+
+        (when-not ^boolean horizontal-line?
+          (array/conj! result
                        #js {:type :resize-side
                             :position :bottom
                             :props #js {:x (if ^boolean small-width?
@@ -394,7 +403,11 @@
         flip-x         (get shape :flip-x)
         flip-y         (get shape :flip-y)
         half-flip?     (or (and flip-x (not flip-y))
-                           (and flip-y (not flip-x)))]
+                           (and flip-y (not flip-x)))
+
+        ;; a board on the page shows its name over its top side
+        titled?        (and (cfh/root-frame? shape)
+                            (contains? layout :display-artboard-names))]
 
     (when (and (not ^boolean read-only?)
                (not (:blocked shape))
@@ -402,7 +415,7 @@
                         (= transform-type :rotate))))
 
       [:g.controls {:pointer-events (if ^boolean disabled "none" "visible")}
-       (for [handler (calculate-handlers selrect shape zoom only-rotation?)]
+       (for [handler (calculate-handlers selrect shape zoom only-rotation? titled?)]
          (let [type     (obj/get handler "type")
                position (obj/get handler "position")
                props    (obj/get handler "props")

@@ -36,7 +36,6 @@
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
    [app.util.timers :as ts]
-   [app.util.touch :as touch]
    [cuerdas.core :as str]
    [goog.events :as events]
    [okulary.core :as l]
@@ -213,13 +212,12 @@
         text-pos-x       (if show-icon? 15 0)
         ;; An animated board shows so at the right end of its title,
         ;; where, while it is selected or plays, a button plays and stops
-        ;; its animation (see `dwa/toggle-board-play`). For a finger, clear
-        ;; of the handle at the corner of the board under it, which takes
-        ;; a finger 25 px round it (see `touch/grab-scale`).
-        corner-room      (if (mf/deref touch/touch-ui) 28 0)
-        show-motion?     (and is-animated (> text-width (+ 40 corner-room)))
+        ;; its animation (see `dwa/toggle-board-play`), at the right edge
+        ;; of the board: the handle at its corner takes a finger only
+        ;; outside the board (see `selection/resize-point-handler`)
+        show-motion?     (and is-animated (> text-width 40))
         show-play?       (and show-motion? (or is-selected is-playing))
-        text-end         (if show-motion? (- text-width 20 corner-room) text-width)
+        text-end         (if show-motion? (- text-width 20) text-width)
 
         on-play-pointer-down
         (mf/use-fn
@@ -297,7 +295,7 @@
             is-variant?                [:use {:href "#icon-component"}])])
 
        (when show-motion?
-         [:svg {:x (- text-width 16 corner-room)
+         [:svg {:x (- text-width 16)
                 :y -12
                 :width 16
                 :height 16
