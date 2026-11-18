@@ -396,6 +396,24 @@
           (unchecked-set js/globalThis "innerHeight" saved-h)
           (js-delete js/globalThis "innerHeight"))))))
 
+(t/deftest a-dragged-bar-keeps-above-the-keyboard
+  ;; a fixed element takes its place from the window, which an iPad keeps
+  ;; as high with its keyboard up: the bar is placed on the window, the
+  ;; part the keyboard covers kept clear (it showed 0.9 of the window
+  ;; down, under the keyboard)
+  (t/is (= {:bottom 408} (touch-bar/keyboard-insets 764 #js {:offsetTop 0 :height 356})))
+  (t/is (= {:bottom 0} (touch-bar/keyboard-insets 498 #js {:offsetTop 266 :height 356}))
+        "the page still scrolled up under it: nothing known yet")
+  (t/is (= {:bottom 0} (touch-bar/keyboard-insets 764 nil)) "no visual viewport")
+  (let [place (touch/kept-floating-place {:x 0.5 :y 0.9} 442 60 {:width 1112 :height 764} {:bottom 408})
+        top   (- (* (:y place) 764) 30)]
+    (t/is (<= (+ top 60) (- 356 8)) "above the keyboard, 8 px clear of it")
+    (t/is (= 0.5 (:x place)) "where it was across"))
+  (t/is (= {:x 0.5 :y 0.9}
+           (update (touch/kept-floating-place {:x 0.5 :y 0.9} 442 60 {:width 1112 :height 764} {:bottom 0})
+                   :y #(/ (js/Math.round (* % 1000)) 1000)))
+        "the keyboard gone: where it was dropped"))
+
 (t/deftest the-keyboard-opens-as-the-touch-ends
   ;; iOS opens it only for a field focused while it handles the touch:
   ;; a hidden one takes the focus then, the editor of the text after it

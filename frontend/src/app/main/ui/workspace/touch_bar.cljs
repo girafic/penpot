@@ -193,15 +193,26 @@
   of the screen a hand holds its keys as the other draws."
   ::vertical)
 
-(defn- visible-screen
-  "The part of the screen the page shows, px: less what the keyboard of
-  the screen covers."
+(defn- page-screen
+  "The screen the bar is placed on, px: the window, which a fixed element
+  takes its place from (on an iPad as high with its keyboard up)."
   []
-  (let [^js viewport (unchecked-get g/global "visualViewport")]
-    {:width  (.-innerWidth g/global)
-     :height (if (some? viewport)
-               (min (.-innerHeight g/global) (+ (.-offsetTop viewport) (.-height viewport)))
-               (.-innerHeight g/global))}))
+  {:width  (.-innerWidth g/global)
+   :height (.-innerHeight g/global)})
+
+(defn keyboard-insets
+  "What the keyboard of the screen covers of a window `inner-height` px
+  high whose visual viewport (`viewport`, nil without) ends lower down
+  at `offsetTop` + `height`: the room at the bottom the bar keeps clear
+  of (see `touch/floating-place`)."
+  [inner-height ^js viewport]
+  {:bottom (if (some? viewport)
+             (max 0 (- inner-height (+ (.-offsetTop viewport) (.-height viewport))))
+             0)})
+
+(defn- page-insets
+  []
+  (keyboard-insets (.-innerHeight g/global) (unchecked-get g/global "visualViewport")))
 
 (defn- show-place!
   "The bar `node` at `to` (see `touch/floating-place`), by its style: React
@@ -245,7 +256,7 @@
                      dy (- (.-clientY event) y0)]
                  (when (or dragging (> (mth/hypot dx dy) touch/drag-slop-px))
                    (let [^js node (mf/ref-val node-ref)
-                         to       (touch/floating-place rect dx dy (visible-screen))]
+                         to       (touch/floating-place rect dx dy (page-screen) (page-insets))]
                      (when-not dragging
                        (.setPointerCapture node id)
                        (mf/set-ref-val! drag-ref (assoc (mf/ref-val drag-ref) :dragging true)))
@@ -266,7 +277,8 @@
 
     ;; whole on what the page shows as the bar grows (the delete button),
     ;; the screen turns or its keyboard opens: from where it was dropped,
-    ;; which stays the choice
+    ;; which stays the choice. The keyboard of an iPad says where it ends
+    ;; by a `scroll` of the visual viewport (see `touch-bar*`)
     (mf/with-layout-effect [place]
       (when-let [^js node (when (some? place) (mf/ref-val node-ref))]
         (let [^js viewport (unchecked-get g/global "visualViewport")
@@ -275,17 +287,19 @@
                                (let [rect (.getBoundingClientRect node)]
                                  (show-place! node (touch/kept-floating-place
                                                     place (.-width rect) (.-height rect)
-                                                    (visible-screen) nil)))))
+                                                    (page-screen) (page-insets))))))
               observer     (when-let [observer-class (unchecked-get g/global "ResizeObserver")]
                              (new observer-class keep!))]
           (keep!)
           (some-> observer (.observe node))
           (.addEventListener g/global "resize" keep!)
           (some-> viewport (.addEventListener "resize" keep!))
+          (some-> viewport (.addEventListener "scroll" keep!))
           (fn []
             (some-> observer (.disconnect))
             (.removeEventListener g/global "resize" keep!)
-            (some-> viewport (.removeEventListener "resize" keep!))))))
+            (some-> viewport (.removeEventListener "resize" keep!))
+            (some-> viewport (.removeEventListener "scroll" keep!))))))
 
     [place #js {:down on-pointer-down :move on-pointer-move :up on-pointer-up}]))
 
