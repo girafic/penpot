@@ -124,19 +124,23 @@ $header-height: $ruler-height + $row-height;
   }
 }
 
+// One row; in a window too narrow for it (an iPad held upright), what
+// does not fit goes to a row below (the right end, see `.toolbar-end`),
+// all of it in reach
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: deprecated.$s-8;
-  height: 40px;
-  padding: 0 deprecated.$s-8;
+  gap: deprecated.$s-4 deprecated.$s-8;
+  min-block-size: 40px;
+  padding: deprecated.$s-4 deprecated.$s-8;
   border-bottom: 1px solid var(--panel-border-color);
 }
 
 // under the grip of a finger (see `.resize-area`): what it holds that
 // much lower, clear of it
 :global(.touch-ui) .toolbar {
-  block-size: px2rem(52);
+  min-block-size: px2rem(52);
   padding-block-start: px2rem(12);
 }
 
