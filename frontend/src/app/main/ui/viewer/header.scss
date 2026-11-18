@@ -308,3 +308,29 @@
 [data-phone="true"] .viewer-header {
   display: none;
 }
+
+// back to the workspace and share: in a narrow window (an iPad held
+// upright, the preview of the workspace in it) in a menu of their own
+.more-wrapper {
+  position: relative;
+  display: none;
+}
+
+.dropdown-more {
+  @extend %menu-dropdown;
+
+  inset-inline-end: 0;
+  inset-block-start: px2rem(44);
+  inline-size: px2rem(200);
+  padding: px2rem(6);
+}
+
+@media (width < 900px) {
+  .more-wrapper {
+    display: block;
+  }
+
+  .wide-only {
+    display: none;
+  }
+}

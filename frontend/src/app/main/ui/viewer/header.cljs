@@ -136,7 +136,14 @@
 
 (mf/defc header-options
   [{:keys [section zoom page file index permissions interactions-mode share device framed turns]}]
-  (let [toggle-fullscreen
+  (let [;; back to the workspace and share, in a menu of their own in a
+        ;; narrow window (an iPad held upright, see `header.scss`)
+        more*          (mf/use-state false)
+        more?          (deref more*)
+        close-more     (mf/use-fn #(reset! more* false))
+        toggle-more    (mf/use-fn #(swap! more* not))
+
+        toggle-fullscreen
         (mf/use-fn
          (fn [] (st/emit! dv/toggle-fullscreen)))
 
@@ -204,6 +211,7 @@
 
      (when (:in-team permissions)
        [:> icon-button* {:variant "ghost"
+                         :class (stl/css :wide-only)
                          :aria-label (tr "labels.edit")
                          :icon i/curve
                          :on-click go-to-workspace}])
@@ -213,9 +221,28 @@
 
      (when (:in-team permissions)
        [:> button* {:variant "primary"
-                    :class (stl/css :share-btn)
+                    :class (stl/css :share-btn :wide-only)
                     :on-click open-share-dialog}
         (tr "labels.share")])
+
+     (when (:in-team permissions)
+       [:div {:class (stl/css :more-wrapper)}
+        [:> icon-button* {:variant "ghost"
+                          :aria-label (tr "labels.options")
+                          :aria-expanded more?
+                          :aria-haspopup "menu"
+                          :icon i/menu
+                          :on-click toggle-more}]
+        [:& dropdown {:show more? :on-close close-more}
+         [:ul {:class (stl/css :dropdown-more) :role "menu"}
+          [:li {:class (stl/css :dropdown-element)
+                :role "menuitem"
+                :on-click (fn [] (close-more) (go-to-workspace))}
+           [:span {:class (stl/css :label)} (tr "labels.edit")]]
+          [:li {:class (stl/css :dropdown-element)
+                :role "menuitem"
+                :on-click (fn [] (close-more) (open-share-dialog))}
+           [:span {:class (stl/css :label)} (tr "labels.share")]]]]])
 
      (when-not (:is-logged permissions)
        [:> button* {:variant "ghost"
