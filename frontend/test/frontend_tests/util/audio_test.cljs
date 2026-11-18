@@ -381,6 +381,47 @@
     (audio/use-context! nil)
     (t/is (nil? (audio/now-ms)) "without a context, none")))
 
+;; Safari on an iPad keeps the time of the output timestamp at its first
+;; value as the context runs on: playback that kept time with it stood
+;; still, and its sound started again at each frame
+(t/deftest a-stale-output-timestamp-is-not-the-audible-time
+  (let [clock (atom 0.2)
+        stamp (atom 0.009)
+        ctx   (live-context clock (atom []) :output-latency 0.003)]
+    (set! (.-getOutputTimestamp ctx) (fn [] #js {:contextTime @stamp :performanceTime 0}))
+    (audio/use-context! ctx)
+    (t/is (= 9 (js/Math.round (audio/now-ms))) "where the speakers are, as it says")
+    (reset! clock 0.23)
+    (t/is (= 9 (js/Math.round (audio/now-ms))) "a frame on, it may not have moved yet")
+    (reset! clock 0.3)
+    (t/is (= 297 (js/Math.round (audio/now-ms))) "standing still while the context ran on: its current time")
+    (reset! clock 0.4)
+    (t/is (= 397 (js/Math.round (audio/now-ms))) "and so on, for that context")
+    (reset! stamp 0.39)
+    (t/is (= 397 (js/Math.round (audio/now-ms))) "though it moves again")
+
+    (let [moving (live-context (atom 5.0) (atom []))]
+      (set! (.-getOutputTimestamp moving) (fn [] #js {:contextTime 4.98 :performanceTime 0}))
+      (audio/use-context! moving)
+      (t/is (= 4980 (js/Math.round (audio/now-ms))) "another context: its stamp counts again"))
+
+    (let [behind (live-context (atom 15.0) (atom []) :output-latency 0.003)]
+      (set! (.-getOutputTimestamp behind) (fn [] #js {:contextTime 0.009 :performanceTime 0}))
+      (audio/use-context! behind)
+      (t/is (= 14997 (js/Math.round (audio/now-ms)))
+            "further behind than any output latency: stale at once, no jump later"))
+    (audio/use-context! nil)))
+
+(t/deftest stale-stamps
+  (let [ctx #js {}]
+    (t/is (not (audio/stale-stamp? nil ctx 0.009 0.2)) "seen first")
+    (t/is (audio/stale-stamp? nil ctx 0.009 15) "seconds behind")
+    (t/is (not (audio/stale-stamp? {:ctx ctx :stamp 0.009 :current 0.2} ctx 0.009 0.23)) "a frame")
+    (t/is (audio/stale-stamp? {:ctx ctx :stamp 0.009 :current 0.2} ctx 0.009 0.3) "a few frames")
+    (t/is (not (audio/stale-stamp? {:ctx ctx :stamp 0.2 :current 0.2} ctx 0.29 0.3)) "moving on")
+    (t/is (not (audio/stale-stamp? {:ctx #js {} :stamp 0.009 :current 0.2} ctx 0.009 0.3))
+          "another context")))
+
 ;; THE DECODED FILES KEPT
 
 (defn- mono

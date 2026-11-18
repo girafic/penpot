@@ -410,19 +410,61 @@
     (when (and (some? ctx) (= "running" (.-state ctx)))
       ctx)))
 
+(def ^:private stale-after-s
+  "How long (s of the context) the time of its output timestamp may stand
+  still while the context runs on before it counts as stale (see
+  `stale-stamp?`): a few frames."
+  0.05)
+
+(def ^:private stamp-lag-max-s
+  "How far (s) behind the current time of the context the time of its
+  output timestamp may be (see `stale-stamp?`): its output latency, even
+  through Bluetooth, is well under it."
+  1)
+
+(defonce ^:private stamp-seen
+  ;; the output timestamp of live playback last read (see `now-ms`):
+  ;; `{:ctx :stamp :current :stale?}`
+  (volatile! nil))
+
+(defn stale-stamp?
+  "Whether the output timestamp of the context `ctx` is stale: its time
+  `stamp` (s) is further behind the current time `current` (s) of the
+  context than an output latency, or stood still while that ran on since
+  it was `seen` last (see `stamp-seen`). Safari on an iPad keeps it at
+  its first value (9 ms) as the context runs on: the picture that keeps
+  time with it stood still, and the sound that follows the picture
+  started again at each frame. Once stale, stale for that context."
+  [seen ctx stamp current]
+  (or (< stamp (- current stamp-lag-max-s))
+      (and (identical? ctx (:ctx seen))
+           (or (true? (:stale? seen))
+               (and (= stamp (:stamp seen))
+                    (> (- current (:current seen)) stale-after-s))))))
+
 (defn now-ms
   "The audible time of the context of live playback, in ms: the time of
-  the sound the speakers play now (its output timestamp, else its
-  current time less its output and base latencies). Nil when no context
-  runs."
+  the sound the speakers play now (its output timestamp, while it moves
+  on, see `stale-stamp?`; else its current time less its output and base
+  latencies). Nil when no context runs."
   []
   (when-let [^js ctx (running)]
-    (let [^js stamp (when (fn? (.-getOutputTimestamp ctx)) (.getOutputTimestamp ctx))
-          time      (if (and (some? stamp) (pos? (.-contextTime stamp)))
-                      (.-contextTime stamp)
-                      (- (.-currentTime ctx)
+    (let [current   (.-currentTime ctx)
+          ^js stamp (when (fn? (.-getOutputTimestamp ctx)) (.getOutputTimestamp ctx))
+          stamped   (some-> stamp .-contextTime)
+          stale?    (and (some? stamped) (stale-stamp? @stamp-seen ctx stamped current))
+          time      (if (and (some? stamped) (pos? stamped) (not stale?))
+                      stamped
+                      (- current
                          (or (.-outputLatency ctx) 0)
                          (or (.-baseLatency ctx) 0)))]
+      (when (some? stamped)
+        (let [seen @stamp-seen]
+          ;; where it was first seen standing, kept: it stands still there
+          (vreset! stamp-seen
+                   (if (and (identical? ctx (:ctx seen)) (= stamped (:stamp seen)))
+                     (assoc seen :stale? stale?)
+                     {:ctx ctx :stamp stamped :current current :stale? stale?}))))
       (* 1000 time))))
 
 (defn- release!
