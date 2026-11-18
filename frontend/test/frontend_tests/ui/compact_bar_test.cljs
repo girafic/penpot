@@ -106,6 +106,34 @@
           (thd/act #(reset! refs/workspace-edit-path {path-id {:selection {:nodes #{} :segments #{} :handlers #{}}}}))
           (t/is (nil? (delete)) "none selected: no key"))))))
 
+(t/deftest a-dropped-bar-floats-over-the-page
+  ;; dropped by a finger, in the box of the canvas Safari on an iPad cut
+  ;; it off at its edge, under the timeline (user, 11-18): over the page
+  ;; itself it is, as a portal; not dropped, over the canvas still
+  (swap! storage/user assoc ::touch-bar/place {:x 0.4 :y 0.9})
+  ;; a bar dropped follows the window as it resizes: the global object of
+  ;; Node is none
+  (unchecked-set js/globalThis "addEventListener" (fn [& _]))
+  (unchecked-set js/globalThis "removeEventListener" (fn [& _]))
+  (try
+    (thd/with-dom
+      (fn [{:keys [root document]}]
+        (with-redefs [touch/touch-ui (l/atom true)]
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+          (let [bar (.querySelector document "[role=toolbar]")]
+            (t/is (identical? (.-body document) (.-parentElement bar)) "in the page, out of the box of the canvas")
+            (t/is (= "true" (.getAttribute bar "data-placed")))))))
+    (finally
+      (js-delete js/globalThis "addEventListener")
+      (js-delete js/globalThis "removeEventListener")
+      (swap! storage/user dissoc ::touch-bar/place)))
+  (thd/with-dom
+    (fn [{:keys [root document]}]
+      (with-redefs [touch/touch-ui (l/atom true)]
+        (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+        (let [bar (.querySelector document "[role=toolbar]")]
+          (t/is (re-find #"touch-anchor" (.. bar -parentElement -className)) "not dropped: over the canvas"))))))
+
 (t/deftest the-bar-floats-over-the-maximized-timeline
   ;; the canvas in a window of its own over the maximized timeline would
   ;; cut the bar: it floats over the whole window then (see `workspace*`)

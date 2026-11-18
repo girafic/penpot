@@ -88,8 +88,12 @@
 }
 
 // dragged by a finger: where it was dropped on the screen, its middle
-// at the parts of it its place says (see `use-drag-place`)
+// at the parts of it its place says (see `use-drag-place`), over the
+// page itself (a portal, see `touch-bar*`): in front of the timeline,
+// maximized too, and of the window of the canvas, behind the menus,
+// the dialogs and the preview of the prototype
 .touch-bar[data-placed="true"] {
+  z-index: calc(var(--timeline-maximized-z) + 2);
   position: fixed;
   inset-inline-start: calc(var(--touch-bar-x) * 100%);
   inset-block-start: calc(var(--touch-bar-y) * 100%);

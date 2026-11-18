@@ -374,82 +374,91 @@
             (hold! latch key false)))))
 
     (when (or touch-ui? compact)
-      [:div {:class (stl/css-case :touch-anchor true :over-all over-all)
-             :data-open-left (contains? panels :left)
-             :data-open-right (contains? panels :right)
-             :data-vertical vertical?
-             :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
-       [:div {:ref node-ref
-              :class (stl/css :touch-bar)
-              :role "toolbar"
-              :aria-label (tr "workspace.touch.bar")
-              :aria-orientation (if vertical? "vertical" "horizontal")
-              :data-vertical vertical?
-              :data-placed (some? place)
-              :style (when (some? place) (place-style place))
-              :on-pointer-down (unchecked-get drag "down")
-              :on-pointer-move (unchecked-get drag "move")
-              :on-pointer-up (unchecked-get drag "up")
-              :on-pointer-cancel (unchecked-get drag "up")}
-        ;; the keys of a keyboard it has none of: as a button of the
-        ;; toolbar, with its sign for an icon
-        (for [{:keys [latch key label icon] :as modifier} (modifier-keys mac?)]
-          [:button {:key (name latch)
-                    :class (stl/css :touch-key)
-                    :data-latch (name latch)
-                    :data-key key
-                    :aria-pressed (contains? held latch)
-                    :aria-label (tr "workspace.touch.hold" (:name modifier))
-                    :on-click on-key}
-           (if (some? icon)
-             [:> icon* {:icon-id icon :aria-hidden true}]
-             label)])
-        [:span {:class (stl/css :touch-separator)}]
-        [:> icon-button* {:variant "ghost"
-                          :aria-label (tr "workspace.touch.undo")
-                          :icon i/undo
-                          :on-click #(st/emit! dwt/undo)}]
-        [:> icon-button* {:variant "ghost"
-                          :aria-label (tr "workspace.touch.redo")
-                          :icon i/redo
-                          :on-click #(st/emit! dwt/redo)}]
-        (when (or deletable? points? guides?)
-          [:> icon-button* {:variant "ghost"
-                            :data-testid "touch-delete"
-                            :aria-label (tr "workspace.shape.menu.delete")
-                            :icon i/delete
-                            :on-click #(st/emit! (if points?
-                                                   (drp/delete-selected)
-                                                   (dw/delete-selected)))}])
-        [:span {:class (stl/css :touch-separator)}]
-        ;; the panels that float over the canvas of a narrow window
-        (when compact
-          [:*
-           [:> icon-button* {:variant "ghost"
-                             :data-panel "left"
-                             :aria-pressed (contains? panels :left)
-                             :aria-label (tr "workspace.sidebar.layers")
-                             :icon i/layers
-                             :on-click #(st/emit! (dwc/toggle-panel :left))}]
-           [:> icon-button* {:variant "ghost"
-                             :data-panel "right"
-                             :aria-pressed (contains? panels :right)
-                             :aria-label (tr "workspace.options.design")
-                             :icon i/settings
-                             :on-click #(st/emit! (dwc/toggle-panel :right))}]])
-        [:> icon-button* {:variant "ghost"
-                          :aria-label (tr "workspace.touch.panels")
-                          :icon i/eye-off
-                          :on-click #(st/emit! (dw/toggle-layout-flag :hide-ui))}]
-        (when pen-seen?
-          [:> icon-button* {:variant "ghost"
-                            :aria-pressed pan?
-                            :aria-label (tr "workspace.touch.pen-only")
-                            :icon i/pentool
-                            :on-click #(touch/set-fingers-pan! (not pan?))}])
-        [:> icon-button* {:variant "ghost"
-                          :data-testid "touch-turn"
-                          :aria-pressed vertical?
-                          :aria-label (tr "workspace.touch.turn")
-                          :icon i/turn-bar
-                          :on-click #(swap! vertical* not)}]]])))
+      (let [bar
+            (mf/html
+             [:div {:ref node-ref
+                    :class (stl/css :touch-bar)
+                    :role "toolbar"
+                    :aria-label (tr "workspace.touch.bar")
+                    :aria-orientation (if vertical? "vertical" "horizontal")
+                    :data-vertical vertical?
+                    :data-placed (some? place)
+                    :style (when (some? place) (place-style place))
+                    :on-pointer-down (unchecked-get drag "down")
+                    :on-pointer-move (unchecked-get drag "move")
+                    :on-pointer-up (unchecked-get drag "up")
+                    :on-pointer-cancel (unchecked-get drag "up")}
+              ;; the keys of a keyboard it has none of: as a button of the
+              ;; toolbar, with its sign for an icon
+              (for [{:keys [latch key label icon] :as modifier} (modifier-keys mac?)]
+                [:button {:key (name latch)
+                          :class (stl/css :touch-key)
+                          :data-latch (name latch)
+                          :data-key key
+                          :aria-pressed (contains? held latch)
+                          :aria-label (tr "workspace.touch.hold" (:name modifier))
+                          :on-click on-key}
+                 (if (some? icon)
+                   [:> icon* {:icon-id icon :aria-hidden true}]
+                   label)])
+              [:span {:class (stl/css :touch-separator)}]
+              [:> icon-button* {:variant "ghost"
+                                :aria-label (tr "workspace.touch.undo")
+                                :icon i/undo
+                                :on-click #(st/emit! dwt/undo)}]
+              [:> icon-button* {:variant "ghost"
+                                :aria-label (tr "workspace.touch.redo")
+                                :icon i/redo
+                                :on-click #(st/emit! dwt/redo)}]
+              (when (or deletable? points? guides?)
+                [:> icon-button* {:variant "ghost"
+                                  :data-testid "touch-delete"
+                                  :aria-label (tr "workspace.shape.menu.delete")
+                                  :icon i/delete
+                                  :on-click #(st/emit! (if points?
+                                                         (drp/delete-selected)
+                                                         (dw/delete-selected)))}])
+              [:span {:class (stl/css :touch-separator)}]
+              ;; the panels that float over the canvas of a narrow window
+              (when compact
+                [:*
+                 [:> icon-button* {:variant "ghost"
+                                   :data-panel "left"
+                                   :aria-pressed (contains? panels :left)
+                                   :aria-label (tr "workspace.sidebar.layers")
+                                   :icon i/layers
+                                   :on-click #(st/emit! (dwc/toggle-panel :left))}]
+                 [:> icon-button* {:variant "ghost"
+                                   :data-panel "right"
+                                   :aria-pressed (contains? panels :right)
+                                   :aria-label (tr "workspace.options.design")
+                                   :icon i/settings
+                                   :on-click #(st/emit! (dwc/toggle-panel :right))}]])
+              [:> icon-button* {:variant "ghost"
+                                :aria-label (tr "workspace.touch.panels")
+                                :icon i/eye-off
+                                :on-click #(st/emit! (dw/toggle-layout-flag :hide-ui))}]
+              (when pen-seen?
+                [:> icon-button* {:variant "ghost"
+                                  :aria-pressed pan?
+                                  :aria-label (tr "workspace.touch.pen-only")
+                                  :icon i/pentool
+                                  :on-click #(touch/set-fingers-pan! (not pan?))}])
+              [:> icon-button* {:variant "ghost"
+                                :data-testid "touch-turn"
+                                :aria-pressed vertical?
+                                :aria-label (tr "workspace.touch.turn")
+                                :icon i/turn-bar
+                                :on-click #(swap! vertical* not)}]])]
+        [:div {:class (stl/css-case :touch-anchor true :over-all over-all)
+               :data-open-left (contains? panels :left)
+               :data-open-right (contains? panels :right)
+               :data-vertical vertical?
+               :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
+         ;; dropped somewhere by a finger, over the page itself: in the
+         ;; box of the canvas (its round corners clip what it holds)
+         ;; Safari on an iPad cut it off at the edge of the box, under
+         ;; the timeline, though a finger still reached it there
+         (if (some? place)
+           (mf/portal bar (.-body ^js g/document))
+           bar)]))))
