@@ -403,8 +403,7 @@
   transform: translateX(0);
 }
 
-/** PHONE, and a TABLET whose board fills its screen (`dv/fills-screen?`,
-  `data-phone` and `data-page-phone` then): the board as wide as the
+/** PHONE (`data-phone` and `data-page-phone`): the board as wide as the
   screen, what the header and the bar at the bottom hold in a sheet two
   fingers open (see `phone-sheet*`); the page itself never bounces nor
   reloads by a pull, and is as high as what the browser shows (`100vh`

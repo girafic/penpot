@@ -5,9 +5,10 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns frontend-tests.data.viewer-tablet-test
-  "The view mode on a tablet: a board too big for a phone fills its
-  screen as a phone's boards fill a phone, with no device round it; a
-  board made for a phone keeps its device, also turned on its side."
+  "The view mode on a tablet: as on a desktop (user 11-18: \"den
+  prototype screen auf tablet kann genauso aussehen wie penpot bisher\"),
+  its bars round the board, a device picked round any board; on a phone
+  the board fills the screen, no device round it."
   (:require
    [app.common.uuid :as uuid]
    [app.main.data.viewer :as dv]
@@ -34,8 +35,7 @@
   (let [frames [ipad web phone phone-across]]
     {:route {:params {:query {:page-id (str page-id) :index (str index) :section "interactions"}}}
      :viewer {:pages {page-id {:frames frames :all-frames frames}}}
-     :viewer-local (merge {:tablet? true
-                           :device {:choice "iphone-island"}
+     :viewer-local (merge {:device {:choice "iphone-island"}
                            :viewport-size {:width 820 :height 1180}}
                           local)}))
 
@@ -46,40 +46,22 @@
     (rx/sub! (ptk/watch event state nil) #(swap! out conj (ptk/type %)))
     @out))
 
-(t/deftest which-boards-fill-the-screen
-  (t/testing "on a tablet, a board too big for a phone"
-    (t/is (true? (dv/board-fills-screen? false true false ipad)) "a tablet's")
-    (t/is (true? (dv/board-fills-screen? false true false web)) "a desktop's, as wide as the tablet")
-    (t/is (false? (dv/board-fills-screen? false true false phone)) "a phone's keeps its device")
-    (t/is (false? (dv/board-fills-screen? false true false phone-across))
-          "the counterpart of a phone's, on its side, too"))
-  (t/is (true? (dv/board-fills-screen? true false false phone)) "on a phone, every board")
-  (t/is (false? (dv/board-fills-screen? false false false ipad)) "on a desktop, none")
-  (t/is (false? (dv/board-fills-screen? false true true ipad)) "in the preview of the workspace, none")
-  (t/is (false? (dv/board-fills-screen? false true false nil)) "no board yet"))
+(t/deftest a-tablet-shows-the-view-mode-as-a-desktop
+  (t/is (false? (dv/fills-screen? (tablet-state 0))) "a tablet's board in the bars of the view mode")
+  (t/is (false? (dv/fills-screen? (tablet-state 1))) "a desktop's too")
+  (t/is (some? (dv/device-shown (tablet-state 0))) "the device picked round it, as on a desktop")
+  (t/is (some? (dv/device-shown (tablet-state 2))) "and round a phone's board"))
 
-(t/deftest a-tablet-board-has-no-device
-  (t/is (true? (dv/fills-screen? (tablet-state 0))))
-  (t/is (nil? (dv/device-shown (tablet-state 0))) "though one is picked")
-  (t/is (false? (dv/fills-screen? (tablet-state 2))))
-  (t/is (some? (dv/device-shown (tablet-state 2))) "a phone's board shows in the device picked"))
-
-(t/deftest turning-a-phone-board-keeps-its-device
-  (let [turned (tablet-state 2 :device {:choice "iphone-island" :hold :landscape})]
-    (t/is (false? (dv/fills-screen? turned)) "decided on the board as drawn, not as turned")
-    (t/is (some? (dv/device-shown turned)))))
-
-(t/deftest a-tablet-board-is-as-wide-as-the-screen
-  (let [zoomed (ptk/update dv/zoom-to-width (tablet-state 0))]
-    (t/is (= (/ 820 1024) (get-in zoomed [:viewer-local :zoom])))
-    (t/is (= :width (get-in zoomed [:viewer-local :zoom-type])))))
+(t/deftest a-phone-fills-its-screen
+  (t/is (true? (dv/fills-screen? (tablet-state 0 :phone? true))) "every board")
+  (t/is (nil? (dv/device-shown (tablet-state 0 :phone? true))) "no device round it, though one is picked"))
 
 (t/deftest the-zoom-follows-the-board-shown
-  (t/is (= [::dv/zoom-to-width] (emitted dv/refit-zoom (tablet-state 0)))
-        "a board that fills the screen: as wide as it, with no zoom type yet")
-  (t/is (= [::dv/zoom-to-device] (emitted dv/refit-zoom (tablet-state 2 :zoom-type :width)))
-        "a phone's board after it: as wide as the screen of its device")
-  (t/is (= [::dv/zoom-to-fit] (emitted dv/refit-zoom (tablet-state 0 :zoom-type :fit)))
+  (t/is (= [::dv/zoom-to-width] (emitted dv/refit-zoom (tablet-state 0 :phone? true :device {:choice nil})))
+        "on a phone: as wide as the screen, with no zoom type yet")
+  (t/is (= [::dv/zoom-to-device] (emitted dv/refit-zoom (tablet-state 0 :zoom-type :width)))
+        "on a tablet a board in the device picked: as wide as the screen of the device")
+  (t/is (= [::dv/zoom-to-fit] (emitted dv/refit-zoom (tablet-state 0 :zoom-type :fit :device {:choice nil})))
         "fitted, as the user asked")
-  (t/is (empty? (emitted dv/refit-zoom (tablet-state 0 :tablet? false :device {:choice nil})))
-        "a desktop at a zoom of its own keeps it"))
+  (t/is (empty? (emitted dv/refit-zoom (tablet-state 0 :device {:choice nil})))
+        "a tablet at a zoom of its own keeps it, as a desktop"))

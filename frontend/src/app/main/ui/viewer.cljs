@@ -617,13 +617,11 @@
         ;; a board stands, the phone shows it turned or its counterpart, as
         ;; a device does (see `dv/phone-hold`)
         phone?      (and (not preview) (true? (:phone? local)))
-        ;; on a tablet a board too big for a phone fills its screen as on
-        ;; a phone; a phone's board keeps its device there (see
-        ;; `dv/board-fills-screen?`), decided on the board as it is
-        ;; drawn, before it turns
+        ;; the board shown, as it is drawn, before it turns
         drawn       (get (:frames base-page) index)
-        fills?      (dv/board-fills-screen? phone? (true? (:tablet? local)) preview drawn)
-        tablet-fill? (and fills? (not phone?))
+        ;; a tablet shows the view mode as a desktop does (see
+        ;; `dv/fills-screen?`)
+        fills?      phone?
         ;; on a phone the page as a whole instead of a board (see
         ;; `app.main.data.viewer.canvas`): no board meanwhile
         canvas?     (dvc/canvas-shown? (and phone? wasm? (contains? cf/flags :phone-canvas))
@@ -1306,7 +1304,6 @@
     ;; on a phone while its board fills the screen, on a tablet too, its
     ;; sheets narrower there
     (hooks/use-root-attribute "data-page-phone" (when fills? "true"))
-    (hooks/use-root-attribute "data-page-tablet" (when tablet-fill? "true"))
     (hooks/use-root-attribute "data-page-device-only" (when device-only? "true"))
 
     [:div#viewer-layout

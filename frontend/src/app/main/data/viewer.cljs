@@ -113,10 +113,8 @@
                       lstate)))
           (assoc-in [:viewer-local :share-id] share-id)
           ;; on a phone the board fills it, the phone is its device
-          ;; (see `phone?`); on a tablet a board made for one does (see
-          ;; `fills-screen?`)
+          ;; (see `phone?`)
           (assoc-in [:viewer-local :phone?] (touch/phone?))
-          (assoc-in [:viewer-local :tablet?] (touch/tablet?))
           (assoc-in [:viewer-local :device] (initial-device (rt/get-params state) (touch/phone?)))
           (update :comments-local dcmt/merge-persisted-filters)
           ;; the canvas of a phone shows its comments once its sheet
@@ -668,34 +666,13 @@
     (when (seq frames)
       (nth frames (min (or index 0) (dec (count frames)))))))
 
-(defn tablet?
-  "Whether the view mode in `state` shows on a tablet (see
-  `touch/tablet?`): a board made for one fills it (see `fills-screen?`)."
-  [state]
-  (true? (dm/get-in state [:viewer-local :tablet?])))
-
-(defn board-fills-screen?
-  "Whether the view mode shows `board`, as it is drawn (before any turn),
-  as a phone shows its boards: as wide as the screen, no device round it,
-  its bars out of the way. Always on a `phone?`; on a `tablet?` any board
-  too big for a phone, a tablet's or a desktop's (see
-  `touch/phone-sized?`): one made for a phone keeps its device there, its
-  counterpart on its side too. Never in the `preview?` of the workspace."
-  [phone? tablet? preview? board]
-  (let [{:keys [width height]} (:selrect board)]
-    (boolean
-     (and (not preview?)
-          (or phone?
-              (and tablet?
-                   (number? width)
-                   (number? height)
-                   (not (touch/phone-sized? width height))))))))
-
 (defn fills-screen?
-  "Whether the view mode in `state` shows the board it shows filling the
-  screen (see `board-fills-screen?`)."
+  "Whether the view mode in `state` shows its board as a phone shows its
+  boards: as wide as the screen, no device round it, its bars out of the
+  way. On a phone only (a tablet shows the view mode as a desktop does,
+  user 11-18), never in the preview of the workspace."
   [state]
-  (board-fills-screen? (phone? state) (tablet? state) (preview? state) (shown-frame state)))
+  (and (phone? state) (not (preview? state))))
 
 (defn device-shown
   "The device the view mode in `state` shows its board in (see
