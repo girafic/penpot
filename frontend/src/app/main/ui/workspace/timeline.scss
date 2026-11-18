@@ -124,17 +124,27 @@ $header-height: $ruler-height + $row-height;
   }
 }
 
-// One row; in a window too narrow for it (an iPad held upright), what
-// does not fit goes to a row below (the right end, see `.toolbar-end`),
-// all of it in reach
+// One row. In a narrow window (an iPad held upright) its sliders are
+// shorter and its gaps less (see below); what does not fit even so (the
+// bar of a clip selected) a finger swipes into view, the row scrolling
+// across (its menus open in a portal, nothing of them is cut)
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: deprecated.$s-4 deprecated.$s-8;
+  gap: deprecated.$s-8;
   min-block-size: 40px;
-  padding: deprecated.$s-4 deprecated.$s-8;
+  padding: 0 deprecated.$s-8;
   border-bottom: 1px solid var(--panel-border-color);
+  overflow: auto hidden;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  & > * {
+    flex-shrink: 0;
+  }
 }
 
 // under the grip of a finger (see `.resize-area`): what it holds that
@@ -300,6 +310,31 @@ $header-height: $ruler-height + $row-height;
 // The zoom of the time: the icon of the row height, across.
 .zoom-icon {
   transform: rotate(90deg);
+}
+
+// A narrow window (an iPad held upright, 834 px): the toolbar in one row,
+// its sliders shorter and its gaps less (user, 11-18)
+@media (width <= 1000px) {
+  .toolbar,
+  .toolbar-end {
+    gap: deprecated.$s-4;
+  }
+
+  .toolbar {
+    padding-inline: deprecated.$s-4;
+  }
+
+  .playback-controls {
+    gap: deprecated.$s-2;
+  }
+
+  .rec-btn {
+    padding-inline: deprecated.$s-4;
+  }
+
+  .slider-control .row-height-slider {
+    inline-size: 40px;
+  }
 }
 
 // The settings of the selected audio clip (see `clip-bar*`).
@@ -553,6 +588,13 @@ $header-height: $ruler-height + $row-height;
 
   &::-moz-range-track {
     background: transparent;
+  }
+}
+
+// shorter in a narrow window (see `.toolbar`)
+@media (width <= 1000px) {
+  .zoom-slider {
+    inline-size: 64px;
   }
 }
 
