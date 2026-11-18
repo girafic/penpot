@@ -9,6 +9,7 @@
   button beside it that turns a phone or a tablet."
   (:require
    [app.main.ui.viewer.device-menu :refer [device-menu*]]
+   [app.util.i18n :refer [tr]]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
    [rumext.v2 :as mf]))
@@ -24,6 +25,12 @@
         (t/is (= 1 (.-length (buttons))) "the menu alone")
         (render! true)
         (t/is (= 2 (.-length (buttons))))
-        (let [named (.querySelector document "[aria-label]")]
+        ;; the menu is named too, by a label of its own (its words go in a
+        ;; narrow window): the turn is named by its tooltip
+        (let [turn  (aget (buttons) 1)
+              named (some #(when (and (not (identical? % (aget (buttons) 0))) (.contains % turn)) %)
+                          (array-seq (.querySelectorAll document "[aria-label]")))]
           (t/is (some? named) "named by its tooltip")
-          (t/is (.contains named (aget (buttons) 1))))))))
+          (t/is (.startsWith (str (some-> (aget (buttons) 0) (.getAttribute "aria-label")))
+                             (tr "viewer.header.device"))
+                "the menu named by what it shows"))))))

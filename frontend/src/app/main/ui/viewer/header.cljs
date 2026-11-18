@@ -136,9 +136,7 @@
 
 (mf/defc header-options
   [{:keys [section zoom page file index permissions interactions-mode share device framed turns]}]
-  (let [fullscreen?    (mf/deref fullscreen-ref)
-
-        toggle-fullscreen
+  (let [toggle-fullscreen
         (mf/use-fn
          (fn [] (st/emit! dv/toggle-fullscreen)))
 
@@ -210,11 +208,8 @@
                          :icon i/curve
                          :on-click go-to-workspace}])
 
-     [:> icon-button* {:variant "ghost"
-                       :aria-label (tr "viewer.header.fullscreen")
-                       :aria-pressed (boolean fullscreen?)
-                       :icon i/expand
-                       :on-click toggle-fullscreen}]
+     ;; full screen in the menu of the zoom (see `zoom-widget`): no button
+     ;; of its own beside it (user, 11-18)
 
      (when (:in-team permissions)
        [:> button* {:variant "primary"
