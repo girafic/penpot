@@ -53,3 +53,66 @@
         "AVIF smaller than MP4")
   (t/is (zero? (daf/estimated-size :svg 100 80 :high 1000 30)))
   (t/is (= "~2 KB" (daf/approx-size-label 2048))))
+
+(defn- canvas-writing
+  "A function making a canvas that writes pictures as `prefix` says."
+  [prefix]
+  (fn [] #js {:toDataURL (fn [_] (str prefix ",AAAA"))}))
+
+(defn- audio-encoder
+  "An `AudioEncoder` that encodes AAC or not."
+  [aac?]
+  #js {:isConfigSupported
+       (fn [^js config]
+         (js/Promise.resolve #js {:supported (and aac? (= "mp4a.40.2" (.-codec config)))}))})
+
+(t/deftest the-browser-encodes-the-options-of-a-format
+  (t/async
+    done
+    (-> (js/Promise.all
+         #js [(daf/codec-supported? :webp (canvas-writing "data:image/webp;base64"))
+              (daf/codec-supported? :webp (canvas-writing "data:image/png;base64"))
+              (daf/codec-supported? :m4a (audio-encoder true))
+              (daf/codec-supported? :m4a (audio-encoder false))
+              (daf/codec-supported? :m4a nil)
+              (daf/codec-supported? :png nil)
+              (daf/codec-supported? :wav nil)
+              (daf/codec-supported? :sequence nil)
+              (daf/codec-supported? :audio nil)])
+        (.then (fn [[webp webp-not m4a m4a-not no-encoder png wav sequence audio]]
+                 (t/is (true? webp) "WebP where a canvas writes it")
+                 (t/is (false? webp-not) "not where it writes a PNG instead (Safari)")
+                 (t/is (true? m4a) "M4A with AAC")
+                 (t/is (false? m4a-not))
+                 (t/is (false? no-encoder) "no M4A without WebCodecs")
+                 (t/is (every? true? [png wav sequence audio]) "the others, always")))
+        (.catch (fn [cause] (t/is false (ex-message cause))))
+        (.finally (fn [] (done) nil)))))
+
+(t/deftest the-size-the-new-formats-come-out
+  (t/is (= 192044 (daf/estimated-size :audio 100 80 :high 1000 30 {:audio-format :wav}))
+        "a WAV: 16-bit stereo at 48 kHz after its header")
+  (t/is (= 24000 (daf/estimated-size :audio 100 80 :high 1000 30 {:audio-format :m4a})))
+  (t/is (= 12000 (daf/estimated-size :audio 100 80 :low 1000 30 {:audio-format :m4a})))
+  (t/is (< (daf/estimated-size :sequence 100 80 :high 1000 30 {:image-format :jpg})
+           (daf/estimated-size :sequence 100 80 :high 1000 30 {:image-format :png}))
+        "JPG smaller than PNG")
+  (t/is (= (daf/estimated-size :sprite 100 80 :high 1000 30 {:image-format :jpg})
+           (daf/estimated-size :sequence 100 80 :high 1000 30 {:image-format :png}))
+        "a sprite sheet is a PNG"))
+
+(t/deftest the-options-of-a-format-have-defaults
+  (t/is (= [:png :grid :wav] ((juxt daf/image-format daf/sprite-layout daf/audio-format) {})))
+  (t/is (= [:webp :column :m4a]
+           ((juxt daf/image-format daf/sprite-layout daf/audio-format)
+            {:image-format :webp :sprite-layout :column :audio-format :m4a})))
+  (t/is (= :png (daf/image-format {:image-format :tiff})) "one it does not know")
+  (t/is (= ["MP4" "M4A" "WAV"]
+           [(daf/format-label :mp4) (daf/format-label :audio {:audio-format :m4a}) (daf/format-label :audio {})])))
+
+(t/deftest the-view-mode-offers-the-sound-alone-of-clips
+  (t/is (= [:lottie :dotlottie :audio] (daf/offered-formats false true))
+        "without WASM: what draws vectors, and the sound, which draws nothing")
+  (t/is (= [:lottie :dotlottie] (daf/offered-formats false false)))
+  (t/is (= daf/formats (daf/offered-formats true true)))
+  (t/is (not-any? #{:audio} (daf/offered-formats true false)) "no clips, no sound"))

@@ -9411,6 +9411,12 @@ msgstr "Transparency · Left out of %s"
 msgid "workspace.options.export.issue.mp4-alpha.text"
 msgstr "%s has no transparency: where the board shows through, the video is white. WebM keeps it."
 
+msgid "workspace.options.export.issue.jpg-alpha"
+msgstr "Transparency · Left out of %s"
+
+msgid "workspace.options.export.issue.jpg-alpha.text"
+msgstr "%s has no transparency: where the board shows through, the pictures are white. PNG and WebP keep it."
+
 msgid "workspace.options.export.include-audio"
 msgstr "Include audio"
 
@@ -9418,7 +9424,43 @@ msgid "workspace.options.export.audio-dropped"
 msgstr "This browser can't encode audio for this format: the video was exported without sound."
 
 msgid "workspace.options.export.audio-needs-wasm"
-msgstr "Audio export needs the new renderer."
+msgstr "Videos with sound need the new renderer. Audio only exports without it."
+
+msgid "workspace.options.export.format-sequence"
+msgstr "Image sequence"
+
+msgid "workspace.options.export.format-sprite"
+msgstr "Sprite sheet"
+
+msgid "workspace.options.export.format-audio"
+msgstr "Audio only"
+
+msgid "workspace.options.export.sequence-of"
+msgstr "%s sequence"
+
+msgid "workspace.options.export.file-type"
+msgstr "File type"
+
+msgid "workspace.options.export.sprite-layout"
+msgstr "Layout"
+
+msgid "workspace.options.export.sprite-grid"
+msgstr "Grid"
+
+msgid "workspace.options.export.sprite-row"
+msgstr "Row"
+
+msgid "workspace.options.export.sprite-column"
+msgstr "Column"
+
+msgid "workspace.options.export.sprite-size"
+msgstr "%s (%s)"
+
+msgid "workspace.options.export.frames"
+msgstr "Frames"
+
+msgid "workspace.options.export.sprite-too-large"
+msgstr "The sprite sheet would be %s px, larger than %s px a side. Lower the size or the frame rate, or lay it out as a grid."
 
 msgid "workspace.options.export.no-timeline"
 msgstr "This board has no animation yet."

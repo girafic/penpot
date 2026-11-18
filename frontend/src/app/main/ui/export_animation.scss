@@ -75,6 +75,12 @@
   object-fit: contain;
 }
 
+// the sound alone, as wide as the card
+.preview-audio {
+  display: block;
+  inline-size: 100%;
+}
+
 .title {
   @include t.use-typography("title-medium");
 

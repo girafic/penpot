@@ -157,7 +157,9 @@
                              :ext (:ext result)
                              :size (some-> (:blob result) .-size)
                              :notes (:notes (dea/export-notes result))
-                             :files (:files result)})
+                             :files (:files result)
+                             ;; what the preview plays: the sheet of a sprite
+                             :preview-ext (:preview-ext result)})
         state))
 
     ptk/WatchEvent
@@ -246,8 +248,9 @@
                                     :preview? true
                                     :on-progress #(st/emit! (progress %))}
                              ;; the pictures come from WASM
-                             (:wasm? params) (assoc :on-frame show-frame!))
-                           (select-keys params (into [:format :quality :fps :loop? :audio?] (keys job/svg-options)))
+                             (and (:wasm? params) (job/renders? (:format params)))
+                             (assoc :on-frame show-frame!))
+                           (select-keys params job/param-keys)
                            (job-boards params)
                            (get-in files [(:file-id params) :name]))]
       (swap! live assoc :cancel cancel)
@@ -272,9 +275,10 @@
                            :format (name format)
                            :in-tab true}))
          ;; WASM when the workspace renders with it: a Lottie may have
-         ;; layers that are no vectors, taken as pictures
+         ;; layers that are no vectors, taken as pictures; the sound alone
+         ;; draws nothing
          (->> (rx/from
-               (if wasm?
+               (if (and wasm? (job/renders? format))
                  (-> ((:start-wasm @live) (:objects page) board-id)
                      (p/then #(run-job params page files)))
                  (run-job params page files)))

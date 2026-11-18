@@ -96,7 +96,15 @@
   "The export settings a board has until they are set, as the export
   panel offers them."
   {:format :mp4 :quality :high :fps 30 :size "1" :loop true :audio true :ids false :bbox false
-   :outline false})
+   :outline false :image-format :png :sprite-layout :grid :audio-format :wav})
+
+(def ^:private export-kinds
+  "The options of the formats that name a kind: the property of each in
+  `TimelineExportSettings`, its key in the export settings, its values
+  and what says it is wrong."
+  [["imageFormat" :image-format cta/export-image-formats "The image format"]
+   ["spriteLayout" :sprite-layout cta/export-sprite-layouts "The sprite layout"]
+   ["audioFormat" :audio-format cta/export-audio-formats "The audio format"]])
 
 (defn- format-export
   "The export settings of a timeline (`cta/schema:export`) as the plugin
@@ -111,7 +119,20 @@
          :audio (:audio export)
          :includeIds (:ids export)
          :includeBoundingBox (:bbox export)
-         :outlineText (:outline export)}))
+         :outlineText (:outline export)
+         :imageFormat (name (:image-format export))
+         :spriteLayout (name (:sprite-layout export))
+         :audioFormat (name (:audio-format export))}))
+
+(defn- kind-error
+  "What is wrong with the options of `value` that name a kind (see
+  `export-kinds`), nil when nothing."
+  [value]
+  (some (fn [[prop _ values what]]
+          (let [kind (obj/get value prop)]
+            (when (and (some? kind) (not (and (string? kind) (some #{(keyword kind)} values))))
+              (dm/str what " should be one of " (pr-str (map name values))))))
+        export-kinds))
 
 (defn- parse-export
   "The export settings the object `value` of `Timeline.exportSettings`
@@ -156,8 +177,15 @@
       (and (some? outline?) (not (boolean? outline?)))
       "Whether an SVG has its texts as outlines should be true or false"
 
+      (some? (kind-error value))
+      (kind-error value)
+
       :else
-      (cond-> {}
+      (cond-> (into {}
+                    (keep (fn [[prop key]]
+                            (when-let [kind (obj/get value prop)]
+                              [key (keyword kind)])))
+                    export-kinds)
         (some? file-format) (assoc :format (keyword file-format))
         (some? quality)     (assoc :quality (keyword quality))
         (some? fps)         (assoc :fps fps)

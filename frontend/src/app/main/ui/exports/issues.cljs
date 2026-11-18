@@ -36,6 +36,7 @@
    :copy-clock      i/component-copy
    :gif/alpha       i/rgba
    :mp4/alpha       i/rgba
+   :jpg/alpha       i/rgba
    :lottie/three-d  i/rotation
    :svg/three-d     i/rotation
    :svg/dash        i/stroke-size

@@ -26,6 +26,7 @@
    [frontend-tests.data.export-animation-job-test]
    [frontend-tests.data.export-job-workspace-test]
    [frontend-tests.data.exports-animation-formats-test]
+   [frontend-tests.data.exports-animation-frames-test]
    [frontend-tests.data.exports-animation-test]
    [frontend-tests.data.exports-assets-test]
    [frontend-tests.data.exports-avif-test]
@@ -157,6 +158,7 @@
    [frontend-tests.tokens.token-path-test]
    [frontend-tests.tokens.tokenscript-test]
    [frontend-tests.tokens.workspace-tokens-remap-test]
+   [frontend-tests.ui.animated-export-formats-test]
    [frontend-tests.ui.board-play-test]
    [frontend-tests.ui.canvas-comments-test]
    [frontend-tests.ui.canvas-window-test]
@@ -306,6 +308,7 @@
    'frontend-tests.data.export-job-workspace-test
    'frontend-tests.data.exports-animation-test
    'frontend-tests.data.exports-animation-formats-test
+   'frontend-tests.data.exports-animation-frames-test
    'frontend-tests.data.exports-avif-test
    'frontend-tests.data.exports-files-test
    'frontend-tests.data.imports-test
@@ -456,6 +459,7 @@
    'frontend-tests.ui.dynamic-modifiers-test
    'frontend-tests.ui.easing-menu-test
    'frontend-tests.ui.error-boundary-test
+   'frontend-tests.ui.animated-export-formats-test
    'frontend-tests.ui.export-animation-test
    'frontend-tests.ui.exports-menu-test
    'frontend-tests.ui.frame-titles-test

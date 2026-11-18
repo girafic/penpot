@@ -34,6 +34,7 @@
    [app.common.types.stroke :as ctst]
    [app.main.data.event :as ev]
    [app.main.data.exports.animation-formats :as daf]
+   [app.main.data.exports.animation-frames :as exf]
    [app.main.data.exports.svg-vectors :as svgv]
    [app.main.data.helpers :as dsh]
    [app.main.data.notifications :as ntf]
@@ -436,7 +437,8 @@
    :first-codec   mb/getFirstEncodableVideoCodec
    :can-encode    mb/canEncodeVideo
    :audio-source  mb/AudioBufferSource
-   :first-audio-codec mb/getFirstEncodableAudioCodec})
+   :first-audio-codec mb/getFirstEncodableAudioCodec
+   :can-encode-audio mb/canEncodeAudio})
 
 (defn- output-format-ctor
   [format media]
@@ -500,8 +502,22 @@
    (codec-supported? format nil))
   ([format media]
    (case format
-     (:gif :svg :lottie :dotlottie)
+     (:gif :svg :lottie :dotlottie :sequence :sprite :audio :png :jpg :wav)
      (js/Promise.resolve true)
+
+     ;; a picture a canvas writes, as the export does
+     :webp
+     (daf/codec-supported? :webp (:make-canvas media #(js/document.createElement "canvas")))
+
+     :m4a
+     (let [can-encode (:can-encode-audio (merge (default-media) media))]
+       (if (nil? can-encode)
+         (js/Promise.resolve false)
+         (-> (can-encode "aac" #js {:numberOfChannels 2
+                                    :sampleRate audio/sample-rate
+                                    :bitrate (:medium daf/audio-bitrates)})
+             (.then boolean)
+             (.catch (fn [_] false)))))
 
      :avif
      (let [encoder (:video-encoder (merge (default-av1) media))]
@@ -525,19 +541,25 @@
      (js/Promise.resolve false))))
 
 (defn export-formats
-  "The formats `timeline` can be exported as, in menu order. Without the
-  WASM renderer only Lottie (as JSON or dotLottie), and only when every
-  layer draws as vectors: the other formats rasterize through it."
+  "The formats `timeline` can be exported as, in menu order: the sound
+  alone only of a timeline with audio clips. Without the WASM renderer
+  only Lottie (as JSON or dotLottie), and only when every layer draws as
+  vectors: the other formats rasterize through it; and the sound alone,
+  which draws nothing."
   [objects timeline render-wasm?]
-  (cond
-    (nil? timeline) []
-    render-wasm?    daf/formats
-    :else
-    (let [ids   (aexp/export-layer-ids objects timeline)
-          idset (set ids)]
-      (if (every? #(alottie/lottie-vector-layer? objects idset %) ids)
-        daf/vector-formats
-        []))))
+  (let [clips?  (boolean (seq (:audio-clips timeline)))
+        offered (fn [formats] (filterv #(or clips? (not= % :audio)) formats))]
+    (cond
+      (nil? timeline) []
+      render-wasm?    (offered daf/formats)
+      :else
+      (let [ids   (aexp/export-layer-ids objects timeline)
+            idset (set ids)]
+        (offered
+         (cond-> (if (every? #(alottie/lottie-vector-layer? objects idset %) ids)
+                   daf/vector-formats
+                   [])
+           :always (conj :audio)))))))
 
 (defn- decorated?
   "Whether the text `shape` underlines or strikes some of its text: lines
@@ -637,8 +659,10 @@
     their end bind to the board's: it stops at the end of a board that
     plays once and starts over with one that loops, unless its cycles
     fit the board's;
-  - `:gif/alpha` and `:mp4/alpha`, a board that shows through (see
-    `see-through?`): GIF has no partial transparency, MP4 none at all;
+  - `:gif/alpha`, `:mp4/alpha` and `:jpg/alpha`, a board that shows
+    through (see `see-through?`): GIF has no partial transparency, MP4
+    and the JPG pictures of an image sequence none at all (the panel
+    tells the last only of JPG, see `uea/issues-shown`);
   - `:svg/dash`, a stroke whose dash pattern plays (see
     `ctap/dashed-stroke?`) and that trims too: an SVG draws a trim by the
     dash of its vectors, so the trim plays and the dashes stay out;
@@ -753,11 +777,13 @@
             (some?* #(not (contains? #{nil :normal} (:blend-mode %))))]
            [:split-text whole-text-formats
             (boolean (some (fn [[id _]] (decorated? (get objects id))) units))]
-           [:no-audio #{:gif :avif :svg :lottie :dotlottie}
+           [:no-audio #{:gif :avif :sequence :sprite :svg :lottie :dotlottie}
             (boolean (seq (:audio-clips timeline)))]
-           [:copy-clock #{:gif :avif :svg :lottie :dotlottie} (boolean bound?)]
+           [:copy-clock #{:gif :avif :sequence :sprite :svg :lottie :dotlottie} (boolean bound?)]
            [:gif/alpha #{:gif} (boolean clear?)]
            [:mp4/alpha #{:mp4} (boolean clear?)]
+           ;; of a sequence of JPG pictures only (see `issues-shown`)
+           [:jpg/alpha #{:sequence} (boolean clear?)]
            [:lottie/three-d lottie-formats (boolean tilted?)]
            [:svg/three-d #{:svg} (boolean tilted?)]
            [:svg/dash #{:svg}
@@ -929,6 +955,20 @@
                                :quality (new quality #js {:bitrate audio-bitrate})})
            (.catch (fn [_] nil)))))))
 
+(defn sound-mix
+  "A promise of the sound of `timeline` over `length` ms, an `AudioBuffer`
+  exactly that long, or of nil when no clip sounds in it: the clips as
+  they play once from the start of the timeline (see `cta/audio-plan`),
+  so silent on the way back of ping-pong. `:load` and `:mix` replace
+  `audio/load!` and `audio/mix!` in tests."
+  [timeline length & {:keys [load mix]}]
+  (let [plan (cta/audio-plan timeline 0 (min length (cta/cycle-duration timeline)))
+        load (or load #(audio/load! (ctau/get-audio-clip timeline (:clip-id %))))]
+    (if (empty? plan)
+      (js/Promise.resolve nil)
+      ;; a native promise, as the others
+      (js/Promise.resolve ((or mix audio/mix!) plan length {:load load})))))
+
 (defn export-audio
   "A promise of the sound of a video of `timeline` `n` frames long at
   `fps`, an `AudioBuffer` exactly as long as the frames, or of nil when
@@ -936,13 +976,8 @@
   the timeline (see `cta/audio-plan`), so silent on the way back of
   ping-pong. `:load` and `:mix` replace `audio/load!` and `audio/mix!` in
   tests."
-  [timeline n fps & {:keys [load mix]}]
-  (let [length (/ (* 1000 n) fps)
-        plan   (cta/audio-plan timeline 0 (min length (cta/cycle-duration timeline)))
-        load   (or load #(audio/load! (ctau/get-audio-clip timeline (:clip-id %))))]
-    (if (empty? plan)
-      (js/Promise.resolve nil)
-      ((or mix audio/mix!) plan length {:load load}))))
+  [timeline n fps & {:as opts}]
+  (sound-mix timeline (/ (* 1000 n) fps) opts))
 
 (defn- prefetch-audio!
   "Start loading the files of the clips of `timeline` that sound, while
@@ -1636,7 +1671,8 @@
   "How far an export is, 0 to 100, from its `progress` (`{:phase :current
   :total}`): capturing the frames is the first 80 % of a raster export,
   encoding them the rest; the pictures of the layers are the first 90 %
-  of a markup export, writing the file the rest. Of several boards (see
+  of a markup export, writing the file the rest; mixing and encoding the
+  sound alone all of it. Of several boards (see
   `run-exports`), the `:board` of `:boards` exporting has its share."
   [{:keys [phase current total board boards]}]
   (let [f   (if (and (number? total) (pos? total)) (/ (or current 0) total) 0)
@@ -1645,6 +1681,7 @@
               :encode  (+ 80 (* 20 f))
               :layers  (* 90 f)
               :write   (+ 90 (* 10 f))
+              :sound   (* 100 f)
               0)]
     (mth/round (if (and (number? boards) (> boards 1))
                  (/ (+ (* 100 (or board 0)) one) boards)
@@ -1668,10 +1705,10 @@
       (on-progress {:phase phase :current current :total total}))))
 
 (defn- raster-export
-  "A promise of the raster export (`:mp4` `:webm` `:gif` `:avif`) of
-  `opts` (see `run-export`)."
+  "A promise of the raster export (`:mp4` `:webm` `:gif` `:avif`
+  `:sequence` `:sprite`) of `opts` (see `run-export`)."
   [{:keys [page files board-id format quality fps scale loop? audio? bridge
-           decode yield on-progress on-frame cancelled?]
+           decode yield on-progress on-frame cancelled? make-canvas]
     :or {audio? true}
     :as opts}]
   (let [tl       (dwa/board-export-timeline page files board-id)
@@ -1683,8 +1720,9 @@
         bw       (* (or (:width (:selrect board)) 1) scale)
         bh       (* (or (:height (:selrect board)) 1) scale)
         times    (cta/frame-times (:duration tl) fps)
-        ;; videos do not loop, so they end on the first frame
-        repeats? (and loop? (not (#{:mp4 :webm} format)))
+        ;; videos and image sequences do not loop, so they end on the
+        ;; first frame
+        repeats? (and loop? (contains? #{:gif :avif :sprite} format))
         back     (back-times tl times repeats?)
         encoding (phase-progress on-progress :encode)]
     (when sound?
@@ -1729,6 +1767,35 @@
                                                  :cancelled? cancelled?
                                                  :on-progress encoding
                                                  :yield yield}))
+                        :sequence
+                        (let [image (daf/image-format opts)]
+                          (exf/encode-sequence
+                           {:frames (cond->> frames
+                                      ;; a JPG has no transparency
+                                      (= image :jpg)
+                                      (mapv (fn [frame]
+                                              (let [[data w h] (image-parts frame)]
+                                                (flatten-rgba data w h (board-backdrop board))))))
+                            :base (safe-filename (or (:name board) (:name tl)) "")
+                            :image-format image
+                            :quality quality
+                            :cancelled? cancelled?
+                            :on-progress encoding
+                            :yield yield
+                            :make-canvas make-canvas}))
+                        :sprite
+                        (exf/encode-sprite {:frames frames
+                                            :base (safe-filename (or (:name board) (:name tl)) "")
+                                            :name (or (:name board) (:name tl))
+                                            :layout (daf/sprite-layout opts)
+                                            :scale scale
+                                            :frame-ms (exf/frame-ms (:duration tl) fps)
+                                            :fps fps
+                                            :loop? (boolean loop?)
+                                            :cancelled? cancelled?
+                                            :on-progress encoding
+                                            :yield yield
+                                            :make-canvas make-canvas})
                         :avif (encode-avif {:frames frames
                                             :fps fps
                                             :bitrate (avif-bitrate bw bh quality)
@@ -1758,6 +1825,127 @@
                     (fn [result]
                       (cond-> (assoc result :name (or (:name board) (:name tl)))
                         (< fit 1) (assoc :fitted [(even-dim bw) (even-dim bh)]))))))))))))
+
+(defn audio-buffer->wav
+  "The WAV of the `AudioBuffer` `buffer`, an ArrayBuffer: 16-bit PCM, its
+  channels interleaved, as every player reads it."
+  [^js buffer]
+  (let [channels  (.-numberOfChannels buffer)
+        frames    (.-length buffer)
+        rate      (.-sampleRate buffer)
+        block     (* 2 channels)
+        data-size (* frames block)
+        out       (js/ArrayBuffer. (+ 44 data-size))
+        view      (js/DataView. out)
+        text!     (fn [offset text]
+                    (dotimes [i 4] (.setUint8 view (+ offset i) (.charCodeAt text i))))
+        samples   (js/Int16Array. out 44 (* frames channels))
+        data      (mapv #(.getChannelData buffer %) (range channels))]
+    (text! 0 "RIFF")
+    (.setUint32 view 4 (+ 36 data-size) true)
+    (text! 8 "WAVE")
+    (text! 12 "fmt ")
+    (.setUint32 view 16 16 true)
+    ;; PCM
+    (.setUint16 view 20 1 true)
+    (.setUint16 view 22 channels true)
+    (.setUint32 view 24 rate true)
+    (.setUint32 view 28 (* rate block) true)
+    (.setUint16 view 32 block true)
+    (.setUint16 view 34 16 true)
+    (text! 36 "data")
+    (.setUint32 view 40 data-size true)
+    (dotimes [c channels]
+      (let [^js channel (nth data c)]
+        (dotimes [i frames]
+          (let [v (max -1 (min 1 (aget channel i)))]
+            (aset samples (+ c (* i channels))
+                  (js/Math.round (if (neg? v) (* v 0x8000) (* v 0x7fff))))))))
+    out))
+
+(defn encode-m4a
+  "A promise of the M4A (AAC in MP4) of the `AudioBuffer` `buffer` at
+  `bitrate` (see `daf/audio-bitrates`), with Mediabunny, as the sound of
+  an MP4 video (see `encode-video`): `{:status :ok :blob ...}`, or
+  `{:status :unavailable}` where the browser encodes no AAC. The keys of
+  `default-media` replace Mediabunny (in tests): `:quality` is its
+  `Quality`, not the quality of the export."
+  [{:keys [buffer bitrate] :as params}]
+  (let [media   (merge (default-media)
+                       (select-keys params [:output :mp4-format :target :quality
+                                            :audio-source :first-audio-codec]))
+        bitrate (or bitrate (:high daf/audio-bitrates))
+        quality-ctor (:quality media)]
+    (-> ((:first-audio-codec media) #js ["aac"]
+                                    #js {:numberOfChannels 2
+                                         :sampleRate audio/sample-rate
+                                         :quality (new quality-ctor #js {:bitrate bitrate})})
+        (.catch (fn [_] nil))
+        (.then
+         (fn [codec]
+           (if (nil? codec)
+             {:status :unavailable}
+             (let [format-ctor (:mp4-format media)
+                   target-ctor (:target media)
+                   output-ctor (:output media)
+                   audio-ctor  (:audio-source media)
+                   ^js target  (new target-ctor)
+                   ^js output  (new output-ctor #js {:format (new format-ctor #js {:fastStart "in-memory"})
+                                                     :target target})
+                   ^js source  (new audio-ctor
+                                    #js {:codec codec
+                                         :quality (new quality-ctor #js {:bitrate bitrate})}
+                                    #js {:startTimestamp (audio-start codec)})]
+               (.addAudioTrack output source)
+               (-> (.start output)
+                   (.then (fn [_] (.add source buffer)))
+                   (.then (fn [_] (.close source)))
+                   (.then (fn [_] (.finalize output)))
+                   (.then (fn [_]
+                            (let [buf (some-> (.-buffer target) (add-aac-roll-group))]
+                              (if (or (nil? buf) (zero? (.-byteLength buf)))
+                                {:status :unavailable}
+                                {:status :ok
+                                 :blob (js/Blob. #js [buf] #js {:type "audio/mp4"})
+                                 :mtype "audio/mp4"
+                                 :ext ".m4a"}))))))))))))
+
+(defn- audio-export
+  "A promise of the sound alone of the board of `opts` (see `run-export`):
+  its audio clips over one pass of its timeline, as a WAV or an M4A (see
+  `daf/audio-format`), or `{:status :nothing}` when none sounds. It draws
+  nothing, so it needs no WASM. `:mix` and `:load` replace the mix (see
+  `sound-mix`), the keys of `default-media` Mediabunny (in tests)."
+  [{:keys [page files board-id quality on-progress cancelled?] :as opts}]
+  (let [tl       (dwa/board-export-timeline page files board-id)
+        board    (get (:objects page) board-id)
+        file     (daf/audio-format opts)
+        progress (phase-progress on-progress :sound)]
+    (progress 0 2)
+    (-> (sound-mix tl (:duration tl) (select-keys opts [:mix :load]))
+        (.then
+         (fn [buffer]
+           (throw-if-cancelled cancelled?)
+           (if (nil? buffer)
+             {:status :nothing}
+             (do
+               (progress 1 2)
+               (-> (if (= file :m4a)
+                     ;; the quality of the export is no `Quality` of Mediabunny
+                     (encode-m4a (-> (dissoc opts :quality)
+                                     (assoc :buffer buffer
+                                            :bitrate (get daf/audio-bitrates quality
+                                                          (:high daf/audio-bitrates)))))
+                     (js/Promise.resolve
+                      {:status :ok
+                       :blob (js/Blob. #js [(audio-buffer->wav buffer)] #js {:type "audio/wav"})
+                       :mtype "audio/wav"
+                       :ext ".wav"}))
+                   (.then (fn [result]
+                            (progress 2 2)
+                            (cond-> result
+                              (= :ok (:status result))
+                              (assoc :name (or (:name board) (:name tl))))))))))))))
 
 (def ^:private dotlottie-mtype
   "The media type of a dotLottie archive, whose file ends in `.lottie`."
@@ -2041,9 +2229,12 @@
   "Export the animation of the board `board-id` of `page`, with the one of
   the component copies in it (`files` holds the files of their
   components, see `dwa/board-export-timeline`), as `format` (`:mp4`
-  `:webm` `:gif` `:avif` `:svg` `:lottie` `:dotlottie`), with
-  `:quality` `:fps` `:scale` `:loop?`, `:audio?` (the sound of its
-  clips in MP4 and WebM, true by default), and for SVG `:ids?`,
+  `:webm` `:gif` `:avif` `:sequence` `:sprite` `:svg` `:lottie`
+  `:dotlottie` `:audio`), with `:quality` `:fps` `:scale` `:loop?`,
+  `:audio?` (the sound of its clips in MP4 and WebM, true by default),
+  `:image-format` of an image sequence, `:sprite-layout` of a sprite
+  sheet, `:audio-format` of the sound alone (see `daf/image-format` and
+  the others), and for SVG `:ids?`,
   `:bbox?` (see `asvg/timeline->svg`) and `:outline?`, its texts as the
   outlines of their glyphs (see `outline-texts`). `ctx` holds `page`
   `files` `board-id`, the `:time` the shapes show (undone for the
@@ -2070,7 +2261,9 @@
                     (assoc :cancelled? #(deref cancel?)))]
     {:cancel  #(reset! cancel? true)
      :promise (guides-hidden
-               (:bridge opts) (:objects page) (cltl/guide-ids page files board-id)
+               (:bridge opts) (:objects page)
+               ;; the sound alone draws nothing, with no WASM maybe
+               (when-not (= :audio (:format params)) (cltl/guide-ids page files board-id))
                #(cond
                   (nil? (dwa/board-export-timeline page files board-id))
                   (js/Promise.resolve {:status :nothing})
@@ -2079,32 +2272,45 @@
                   (contains? markup-formats (:format params))
                   (js/Promise.resolve (markup-export opts))
 
+                  (= :audio (:format params))
+                  (audio-export opts)
+
                   :else
                   (raster-export opts)))}))
 
-(defn- file-names
+(defn file-names
   "The names in a ZIP of the files of `results` (see `run-export`): each
-  after its board, a number added to a name that comes again."
+  after its board, a number added to a name that comes again; a folder
+  (`<board>/`) for the files of a result that has several (`:entries`,
+  an image sequence or a sprite sheet)."
   [results]
   (first
-   (reduce (fn [[names seen] {:keys [name ext]}]
+   (reduce (fn [[names seen] {:keys [name ext entries]}]
              (let [base  (safe-filename name "")
                    n     (get seen base 0)
+                   ext   (if (seq entries) "/" ext)
                    fname (if (zero? n) (str base ext) (str base "-" (inc n) ext))]
                [(conj names fname) (assoc seen base (inc n))]))
            [[] {}]
            results)))
 
 (defn- zip-results
-  "A promise of the ZIP (a blob) of the files of `results`."
+  "A promise of the ZIP (a blob) of the files of `results`, those of a
+  result with several in its folder (see `file-names`)."
   [results]
-  (let [writer (uz/writer (uz/blob-writer :mtype "application/zip"))]
+  (let [writer (uz/writer (uz/blob-writer :mtype "application/zip"))
+        files  (mapcat (fn [fname {:keys [blob entries]}]
+                         (if (seq entries)
+                           (map (fn [[entry content]] [(str fname entry) content]) entries)
+                           [[fname blob]]))
+                       (file-names results)
+                       results)]
     ;; a native promise, as the others (`p/then` makes one of promesa)
     (js/Promise.resolve
-     (-> (reduce (fn [written [fname {:keys [blob]}]]
-                   (p/then written (fn [_] (uz/add writer fname blob))))
+     (-> (reduce (fn [written [fname content]]
+                   (p/then written (fn [_] (uz/add writer fname content))))
                  (p/resolved nil)
-                 (map vector (file-names results) results))
+                 files)
          (p/then (fn [_] (uz/close writer)))))))
 
 (defn run-exports

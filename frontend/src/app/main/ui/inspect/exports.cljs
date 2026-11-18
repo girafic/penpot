@@ -55,7 +55,10 @@
         export       (merge stored (deref changes*))
         progress     (mf/deref export-progress-ref)
         render-wasm? (features/use-feature "render-wasm/v1")
-        formats      (if render-wasm? daf/formats daf/vector-formats)
+        ;; the sound alone of boards with audio clips, all of them (as the
+        ;; workspace offers the formats of all the boards)
+        clips?       (every? #(seq (:audio-clips (get timelines (:id %)))) boards)
+        formats      (daf/offered-formats render-wasm? clips?)
 
         on-change
         (mf/use-fn #(swap! changes* merge %))

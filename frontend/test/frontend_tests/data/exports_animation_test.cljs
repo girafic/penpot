@@ -1078,7 +1078,9 @@
         with-text (-> objects
                       (assoc (:id text) (assoc text :parent-id bid :frame-id bid))
                       (update-in [bid :shapes] conj (:id text)))]
-    (t/is (= [:mp4 :webm :gif :avif :svg :lottie :dotlottie] (dea/export-formats with-text tl true)))
+    (t/is (= [:mp4 :webm :gif :avif :sequence :sprite :svg :lottie :dotlottie]
+             (dea/export-formats with-text tl true))
+          "no sound alone without clips")
     (t/testing "without WASM, Lottie when all its layers draw as vectors"
       (t/is (= [:lottie :dotlottie] (dea/export-formats objects tl false)))
       (t/is (= [] (dea/export-formats with-text tl false))))
@@ -1668,14 +1670,18 @@
         clips (ctau/add-audio-clip tl (clip-at 0 500))]
     (t/is (not-any? #(contains? (set %) :no-audio) (vals (dea/export-issues objects tl)))
           "no clips, nothing to say")
-    (t/is (= #{:gif :avif :svg :lottie :dotlottie}
+    (t/is (= #{:gif :avif :sequence :sprite :svg :lottie :dotlottie}
              (into #{} (keep (fn [[format kinds]] (when (some #{:no-audio} kinds) format)))
                    (dea/export-issues objects clips)))
-          "MP4 and WebM carry it")
+          "MP4 and WebM carry it, and the sound alone is it")
     (t/testing "a board that plays only audio"
-      (t/is (= [:mp4 :webm :gif :avif :svg :lottie :dotlottie] (dea/export-formats objects clips true)))
+      (t/is (= [:mp4 :webm :gif :avif :sequence :sprite :svg :lottie :dotlottie :audio]
+               (dea/export-formats objects clips true)))
       (t/is (not-any? daf/audio-formats (dea/export-formats objects clips false))
-            "without the WASM renderer, no format with sound"))))
+            "without the WASM renderer, no video with sound")
+      (t/is (= :audio (last (dea/export-formats objects clips false)))
+            "but the sound alone, which draws nothing"))
+    (t/is (not-any? #{:audio} (dea/export-formats objects tl true)) "no clips, no sound alone")))
 
 (defn- export-scene
   "The board of `test-objects` on a page of its own, its rect moving over
@@ -2101,6 +2107,7 @@
         (t/is (has? (issues clear tl) :gif :gif/alpha))
         (t/is (has? (issues clear tl) :mp4 :mp4/alpha))
         (t/is (not (has? (issues clear tl) :webm :mp4/alpha)) "WebM keeps it")
+        (t/is (has? (issues clear tl) :sequence :jpg/alpha) "a sequence of JPGs (the panel tells it of them only)")
         (t/is (has? (issues (update objects bid assoc :hide-fill-on-export true) tl) :mp4 :mp4/alpha))
         (t/is (not (has? (issues objects tl) :gif :gif/alpha)) "an opaque fill")
         (t/is (has? (issues (assoc-in objects [bid :fills 0 :fill-opacity] 0.5) tl) :gif :gif/alpha)
@@ -2129,3 +2136,193 @@
                                                                  :value 6 :hidden false})))
           (name format)))
   (t/is (= [] (issues-of :gif :f #(assoc % :blend-mode :multiply))) "a GIF plays it"))
+
+;; IMAGE SEQUENCES, SPRITE SHEETS AND THE SOUND ALONE
+
+(defn- drawing-canvas
+  "A canvas that notes in `log` the pictures drawn on it (their first
+  pixel, `[r g b a]`, and where) and writes what it is asked for."
+  [log]
+  (fn [w h]
+    (swap! log conj [:canvas w h])
+    #js {:width w
+         :height h
+         :getContext (fn [_]
+                       #js {:putImageData (fn [^js data x y]
+                                            (let [px (.-data data)]
+                                              (swap! log conj [:put (vec (array-seq (.subarray px 0 4))) x y])))})
+         :convertToBlob (fn [^js opts] (js/Promise.resolve (js/Blob. #js ["x"] #js {:type (.-type opts)})))}))
+
+(t/deftest an-image-sequence-runs-from-a-page-alone
+  (t/async
+    done
+    (let [scene    (export-scene 100)
+          log      (atom [])
+          progress (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene :make-canvas (drawing-canvas log)
+                                      :on-progress #(swap! progress conj %))
+                          {:format :sequence :image-format :jpg :quality :low :fps 30 :scale 1 :loop? true})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= [:ok ".zip" "application/zip"] ((juxt :status :ext :mtype) result)))
+                   (t/is (= 4 (count (:files result))) "100 ms at 30 fps, both ends")
+                   (t/is (every? #(str/ends-with? % ".jpg") (:files result)))
+                   (t/is (= [0x11 0x22 0x33 255] (second (first (filter #(= :put (first %)) @log))))
+                         "a JPG on the fill of the board, where the picture is clear")
+                   (t/is (= [:capture :encode] (distinct (map :phase @progress))))
+                   (t/is (= 100 (dea/progress-percent (last @progress))))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest a-png-sequence-keeps-the-transparency
+  (t/async
+    done
+    (let [scene (export-scene 100)
+          log   (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene :make-canvas (drawing-canvas log))
+                          {:format :sequence :image-format :png :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (every? #(str/ends-with? % ".png") (:files result)))
+                   (t/is (= [0 0 0 0] (second (first (filter #(= :put (first %)) @log)))))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest a-sprite-sheet-runs-from-a-page-alone
+  (t/async
+    done
+    (let [scene (export-scene 100)
+          log   (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene :make-canvas (drawing-canvas log))
+                          {:format :sprite :sprite-layout :row :fps 30 :scale 1 :loop? true})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= [:ok ".zip"] ((juxt :status :ext) result)))
+                   (t/is (= [8 2] (:sheet result)) "4 frames of 2×2 px in a row")
+                   (t/is (= [[:put 0 0] [:put 2 0] [:put 4 0] [:put 6 0]]
+                            (keep (fn [[kind _ x y]] (when (= :put kind) [kind x y])) @log)))
+                   (t/is (= ".png" (:preview-ext result)))
+                   (t/is (= 3 (count (:files result))) "the sheet, its JSON and its CSS")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest a-ping-pong-sprite-that-loops-leaves-out-the-start-again
+  (t/async
+    done
+    (let [scene (-> (export-scene 100)
+                    (update-in [:page :timelines] update-vals #(assoc % :playback :ping-pong)))
+          log   (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene :make-canvas (drawing-canvas log))
+                          {:format :sprite :sprite-layout :row :fps 30 :scale 1 :loop? true})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= [12 2] (:sheet result))
+                         "4 frames there, 2 back: the start is the next round's")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest a-wav-is-16-bit-pcm
+  (let [left   (js/Float32Array. #js [1 -1 0.5])
+        right  (js/Float32Array. #js [0 2 -0.25])
+        buffer #js {:numberOfChannels 2 :length 3 :sampleRate 48000
+                    :getChannelData (fn [c] (if (zero? c) left right))}
+        out    (dea/audio-buffer->wav buffer)
+        view   (js/DataView. out)
+        text   (fn [offset] (apply str (map #(char (.getUint8 view (+ offset %))) (range 4))))]
+    (t/is (= 56 (.-byteLength out)) "its header, then 3 frames of 2 channels of 2 bytes")
+    (t/is (= ["RIFF" "WAVE" "fmt " "data"] (map text [0 8 12 36])))
+    (t/is (= [1 2 48000 192000 4 16 12]
+             [(.getUint16 view 20 true) (.getUint16 view 22 true) (.getUint32 view 24 true)
+              (.getUint32 view 28 true) (.getUint16 view 32 true) (.getUint16 view 34 true)
+              (.getUint32 view 40 true)]))
+    (t/is (= [32767 0 -32768 32767 16384 -8192]
+             (vec (array-seq (js/Int16Array. out 44 6))))
+          "left and right in turn, clipped to full scale")))
+
+(defn- sound-scene
+  "The board of `export-scene` with a clip in its timeline of 100 ms."
+  []
+  (-> (export-scene 100)
+      (update-in [:page :timelines] update-vals #(ctau/add-audio-clip % (clip-at 0 500)))))
+
+(def ^:private fake-sound
+  #js {:numberOfChannels 2 :length 4 :sampleRate 48000
+       :getChannelData (fn [_] (js/Float32Array. 4))})
+
+(t/deftest the-sound-alone-is-a-wav-of-one-pass
+  (t/async
+    done
+    (let [scene    (sound-scene)
+          mixed    (atom nil)
+          progress (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene
+                                      :mix (fn [plan length _]
+                                             (reset! mixed [(count plan) length])
+                                             (js/Promise.resolve fake-sound))
+                                      :on-progress #(swap! progress conj %))
+                          {:format :audio :quality :high :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= [:ok ".wav" "audio/wav"] ((juxt :status :ext :mtype) result)))
+                   (t/is (string? (:name result)) "named after the board")
+                   (t/is (= (+ 44 16) (.-size (:blob result))))
+                   (t/is (= [1 100] @mixed) "the clip over the timeline, once")
+                   (t/is (empty? @(:calls scene)) "nothing drawn")
+                   (t/is (= [:sound] (distinct (map :phase @progress))))
+                   (t/is (= 100 (dea/progress-percent (last @progress))))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest the-sound-alone-of-no-clip-is-nothing
+  (t/async
+    done
+    (let [scene (export-scene 100)
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene :mix (fn [_ _ _] (js/Promise.resolve fake-sound)))
+                          {:format :audio :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result] (t/is (= :nothing (:status result)))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest the-sound-alone-as-m4a
+  (t/async
+    done
+    (let [log (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx (sound-scene)
+                                      (merge {:mix (fn [_ _ _] (js/Promise.resolve #js {:name "mix"}))}
+                                             (audio-media log #{"aac"})))
+                          {:format :audio :audio-format :m4a :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= [:ok ".m4a" "audio/mp4"] ((juxt :status :ext :mtype) result)))
+                   (t/is (= [[:probe ["aac"]] [:audio-track "aac"] :start [:audio "mix"] :audio-closed :finalize]
+                            @log)
+                         "one AAC track, no picture")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest the-sound-alone-as-m4a-where-no-aac-encodes
+  (t/async
+    done
+    (let [{:keys [promise]}
+          (dea/run-export (export-ctx (sound-scene)
+                                      (merge {:mix (fn [_ _ _] (js/Promise.resolve #js {:name "mix"}))}
+                                             (audio-media (atom []) #{"opus"})))
+                          {:format :audio :audio-format :m4a :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result] (t/is (= :unavailable (:status result)))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest the-files-of-several-sequences-go-in-a-folder-each
+  (t/is (= ["Hero/" "Hero-2/" "Logo.gif"]
+           (dea/file-names [{:name "Hero" :ext ".zip" :entries [["Hero_0001.png" nil]]}
+                            {:name "Hero" :ext ".zip" :entries [["Hero_0001.png" nil]]}
+                            {:name "Logo" :ext ".gif"}]))))

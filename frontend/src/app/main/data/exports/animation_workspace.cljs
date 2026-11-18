@@ -122,8 +122,7 @@
       (let [job (get-in state [:export-animation :job])]
         (if (= job-id (:job-id job))
           (rx/of (follow/job-ended :export-animation job-id {:type :cancel})
-                 (dea/export-animation (select-keys job (into [:format :quality :fps :scale :loop? :audio? :boards]
-                                                              (keys job/svg-options)))))
+                 (dea/export-animation (select-keys job (into job/param-keys [:scale :boards]))))
           (rx/empty))))))
 
 (defn export-from-panel!

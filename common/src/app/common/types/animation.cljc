@@ -681,7 +681,23 @@
    [:name :string]])
 
 (def export-formats
-  #{:mp4 :webm :gif :avif :svg :lottie :dotlottie})
+  "The formats of an animation export: videos, animated images, the
+  frames as an image sequence or a sprite sheet, markup, and the sound of
+  the audio clips alone."
+  #{:mp4 :webm :gif :avif :sequence :sprite :svg :lottie :dotlottie :audio})
+
+(def export-image-formats
+  "The pictures of an image sequence, in menu order."
+  [:png :jpg :webp])
+
+(def export-sprite-layouts
+  "How a sprite sheet lays out the frames, in menu order: a grid as square
+  as it gets, one row, one column (see `sprite-grid`)."
+  [:grid :row :column])
+
+(def export-audio-formats
+  "The files of an audio-only export, in menu order."
+  [:wav :m4a])
 
 (def schema:export
   "How the board of a timeline is exported as an animation, as last set
@@ -699,7 +715,13 @@
    [:ids {:optional true} :boolean]
    [:bbox {:optional true} :boolean]
    ;; SVG: texts as the outlines of their glyphs, not as text; absent is no
-   [:outline {:optional true} :boolean]])
+   [:outline {:optional true} :boolean]
+   ;; an image sequence: the kind of its pictures; absent is PNG
+   [:image-format {:optional true} [::sm/one-of (set export-image-formats)]]
+   ;; a sprite sheet: how it lays out the frames; absent is a grid
+   [:sprite-layout {:optional true} [::sm/one-of (set export-sprite-layouts)]]
+   ;; audio only: the file; absent is WAV
+   [:audio-format {:optional true} [::sm/one-of (set export-audio-formats)]]])
 
 (def max-export-size-factor
   "The largest factor of the board an animation export takes as size."
@@ -757,6 +779,34 @@
     (str/starts-with? size "w") (str (subs size 1) "w")
     (str/starts-with? size "h") (str (subs size 1) "h")
     :else (str size "x")))
+
+(defn sprite-grid
+  "How a sprite sheet of `n` frames of `width` × `height` pixels lays them
+  out as `layout` (see `export-sprite-layouts`): `{:columns :rows :width
+  :height}`, the frames from the top left, row by row. A grid takes the
+  columns that make the sheet as square as it gets, and no more than its
+  rows need (no column left empty)."
+  [n width height layout]
+  (let [n       (max 1 n)
+        width   (max 1 width)
+        height  (max 1 height)
+        columns (case layout
+                  :row    n
+                  :column 1
+                  (let [rows (mth/ceil (/ n (max 1 (min n (mth/round (mth/sqrt (/ (* n height) width)))))))]
+                    (mth/ceil (/ n rows))))
+        rows    (mth/ceil (/ n columns))]
+    {:columns columns
+     :rows rows
+     :width (* columns width)
+     :height (* rows height)}))
+
+(defn sprite-too-large?
+  "Whether a sprite sheet of `grid` (see `sprite-grid`) is larger than an
+  export takes: `max-export-size-pixels` a side."
+  [grid]
+  (or (> (:width grid) max-export-size-pixels)
+      (> (:height grid) max-export-size-pixels)))
 
 (def min-copy-speed
   "The slowest a component copy plays the animation of its main: a

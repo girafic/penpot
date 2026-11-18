@@ -15,6 +15,7 @@
    [app.common.exceptions :as ex]
    [app.common.schema :as sm]
    [app.common.transit :as t]
+   [app.common.types.animation :as cta]
    [app.common.uuid :as uuid]
    [app.main.data.exports.animation-formats :as daf]
    [cuerdas.core :as str]))
@@ -31,6 +32,22 @@
   (see `encode-params`): the names of its layers as ids, a bounding box,
   its texts as outlines."
   {:ids? :ids :bbox? :bbox :outline? :outline})
+
+(def format-options
+  "The options of the formats that name a kind, by the key of each in the
+  export settings of a board (see `cta/schema:export`), its values, and
+  the param of the URL of the tab of a job: the pictures of an image
+  sequence, how a sprite sheet lays out its frames, the file of the sound
+  alone."
+  {:image-format  [cta/export-image-formats :image]
+   :sprite-layout [cta/export-sprite-layouts :layout]
+   :audio-format  [cta/export-audio-formats :sound]})
+
+(def param-keys
+  "The keys of the params of an export (see `dea/export-animation`) a job
+  carries to its tab, the boards and the size aside."
+  (into [:format :quality :fps :loop? :audio?]
+        (concat (keys svg-options) (keys format-options))))
 
 (def schema:params
   "The settings of a job, as the tab reads them from its URL."
@@ -50,6 +67,10 @@
    [:ids? {:optional true} :boolean]
    [:bbox? {:optional true} :boolean]
    [:outline? {:optional true} :boolean]
+   ;; the options of a format that names a kind (see `format-options`)
+   [:image-format {:optional true} (into [:enum] cta/export-image-formats)]
+   [:sprite-layout {:optional true} (into [:enum] cta/export-sprite-layouts)]
+   [:audio-format {:optional true} (into [:enum] cta/export-audio-formats)]
    [:wasm? :boolean]
    ;; nothing to save before it (the view mode): its tab loads at once
    ;; instead of waiting for `:saved` (see `animation-tab/initialize`)
@@ -62,13 +83,21 @@
 (def ^:private valid-params?
   (sm/lazy-validator schema:params))
 
+(defn renders?
+  "Whether the export as `format` draws the board: all but the sound
+  alone, which mixes the audio clips only."
+  [format]
+  (not= format :audio))
+
 (defn needs-wasm?
   "Whether `format` cannot be exported without WASM: all but the Lottie
   formats, which draw vector layers as they are (see
-  `dea/export-formats`). With WASM, a Lottie takes the pictures of the
-  layers that are not vectors through it too."
+  `dea/export-formats`), and the sound alone, which draws nothing. With
+  WASM, a Lottie takes the pictures of the layers that are not vectors
+  through it too."
   [format]
-  (not (contains? (set daf/vector-formats) format)))
+  (and (renders? format)
+       (not (contains? (set daf/vector-formats) format))))
 
 (defn new-job-id
   []
@@ -96,6 +125,10 @@
            :audio? (not (false? audio?))
            :wasm? (boolean wasm?)}
     :always              (into (keep #(when (true? (get params %)) [% true])) (keys svg-options))
+    :always              (into (keep (fn [[option [values]]]
+                                       (when-let [value (some #{(get params option)} values)]
+                                         [option value])))
+                               format-options)
     (true? saved)        (assoc :saved true)
     (> (count boards) 1) (assoc :boards (vec boards))))
 
@@ -115,8 +148,11 @@
                  :loop (str (boolean loop?))
                  :audio (str (boolean audio?))
                  :wasm (str (boolean wasm?))}
-                (keep (fn [[option param]] (when (get params option) [param "true"])))
-                svg-options)
+                (concat
+                 (keep (fn [[option param]] (when (get params option) [param "true"])) svg-options)
+                 (keep (fn [[option [_ param]]]
+                         (when-let [value (get params option)] [param (name value)]))
+                       format-options)))
     (true? saved)
     (assoc :saved "true")
     ;; `<board-id>:<scale>,…`
@@ -151,6 +187,10 @@
                  :always          (into (keep (fn [[option param]]
                                                 (when (= "true" (get query param)) [option true])))
                                         svg-options)
+                 :always          (into (keep (fn [[option [_ param]]]
+                                                (when-let [value (get query param)]
+                                                  [option (keyword value)])))
+                                        format-options)
                  (= "true" saved) (assoc :saved true)
                  (some? boards)   (assoc :boards (decode-boards boards)))]
     (when (and (valid-params? params)

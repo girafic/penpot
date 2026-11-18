@@ -99,6 +99,33 @@
   (let [{:keys [width height]} (:selrect board)]
     [(mth/round (or width 0)) (mth/round (or height 0))]))
 
+(defn frame-count
+  "How many frames an export of `timeline` at `fps` has: its frames (see
+  `cta/frame-times`), and in ping-pong those back to the start, but the
+  first when it loops (`loop?`, see `cta/ping-pong-frames`)."
+  [timeline fps loop?]
+  (let [n (count (cta/frame-times (or (:duration timeline) 0) fps))]
+    (if (= :ping-pong (cta/playback-mode timeline))
+      (+ n (max 0 (- n (if loop? 2 1))))
+      n)))
+
+(defn sprite-sheet
+  "The grid of the sprite sheet of `board` (see `cta/sprite-grid`), its
+  `timeline` at `fps` and `scale`, laid out as `layout`, looping or not."
+  [board timeline fps scale layout loop?]
+  (let [[w h] (board-size board)]
+    (cta/sprite-grid (frame-count timeline fps loop?)
+                     (mth/round (* w scale)) (mth/round (* h scale))
+                     layout)))
+
+(defn issues-shown
+  "The issues `kinds` of `format` the panel lists with the export settings
+  `export`: a sequence of pictures without transparency only of JPG ones."
+  [kinds format export]
+  (cond->> kinds
+    (not (and (= format :sequence) (= :jpg (daf/image-format export))))
+    (filterv #(not= % :jpg/alpha))))
+
 (mf/defc animated-export*
   "The Animated export of the `boards` (one, or several into a ZIP), with
   their `timelines` (by board id), as the settings `export` say (see
@@ -139,21 +166,44 @@
         bbox?     (:bbox? svg-opts)
         outline?  (:outline? svg-opts)
         clips?    (boolean (some #(seq (:audio-clips (get timelines %))) board-ids))
-        support*  (mf/use-state {:mp4 true :webm true :avif true})
+        support*  (mf/use-state {:mp4 true :webm true :avif true :webp true :m4a true})
         support   (deref support*)
 
-        raster?   (#{:mp4 :webm :gif :avif} format)
-        loops?    (#{:gif :avif} format)
-        too-many? (some #(> (count (cta/frame-times (or (:duration (get timelines %)) 0) fps))
-                            cta/max-export-frames)
-                        board-ids)
+        ;; the kind of the pictures of a sequence, how a sprite sheet lays
+        ;; out its frames, the file of the sound alone
+        image     (daf/image-format export)
+        layout    (daf/sprite-layout export)
+        sound     (daf/audio-format export)
+
+        raster?   (contains? daf/raster-formats format)
+        loops?    (#{:gif :avif :sprite} format)
+        quality?  (or (#{:mp4 :webm :gif :avif} format)
+                      (and (= format :sequence) (not= image :png))
+                      (and (= format :audio) (= sound :m4a)))
+        too-many? (and raster?
+                       (some #(> (count (cta/frame-times (or (:duration (get timelines %)) 0) fps))
+                                 cta/max-export-frames)
+                             board-ids))
         busy?     (boolean (:in-progress progress))
-        codec?    (get support format true)
-        disabled? (or (nil? timeline) too-many? busy? (not codec?))
+        codec?    (case format
+                    :sequence (get support image true)
+                    :audio    (get support sound true)
+                    (get support format true))
 
         scale     (cta/export-size-scale size width height)
         out-w     (mth/round (* width scale))
         out-h     (mth/round (* height scale))
+
+        ;; the sheet of each board, too large when any is
+        sheets    (when (= format :sprite)
+                    (mapv (fn [board]
+                            (let [[w h] (board-size board)]
+                              (sprite-sheet board (get timelines (:id board)) fps
+                                            (cta/export-size-scale size w h) layout loop?)))
+                          boards))
+        too-large (d/seek cta/sprite-too-large? sheets)
+
+        disabled? (or (nil? timeline) too-many? (some? too-large) busy? (not codec?))
 
         ;; each board at the scale the size gives it
         export-boards
@@ -162,25 +212,46 @@
                   {:board-id (:id board) :scale (cta/export-size-scale size w h)}))
               boards)
 
-        estimate  (when (and timeline raster?)
+        estimate  (when (and timeline (or raster? (= format :audio)))
                     (daf/approx-size-label
                      (reduce + (map (fn [board {:keys [scale]}]
                                       (let [[w h] (board-size board)]
                                         (daf/estimated-size format (mth/round (* w scale)) (mth/round (* h scale))
                                                             quality
-                                                            (cta/cycle-duration (get timelines (:id board)))
-                                                            fps)))
+                                                            (let [tl (get timelines (:id board))]
+                                                              ;; the sound alone plays once
+                                                              (if (= format :audio)
+                                                                (:duration tl)
+                                                                (cta/cycle-duration tl)))
+                                                            fps
+                                                            export)))
                                     boards export-boards))))
 
         format-options
-        (filterv #(some #{(keyword (:value %))} formats)
-                 [{:value "mp4" :label (:mp4 daf/format-labels) :disabled (not (:mp4 support))}
-                  {:value "webm" :label (:webm daf/format-labels) :disabled (not (:webm support))}
-                  {:value "gif" :label (:gif daf/format-labels)}
-                  {:value "avif" :label (:avif daf/format-labels) :disabled (not (:avif support))}
-                  {:value "svg" :label (:svg daf/format-labels)}
-                  {:value "lottie" :label (:lottie daf/format-labels)}
-                  {:value "dotlottie" :label (:dotlottie daf/format-labels)}])
+        (mapv (fn [format]
+                {:value (name format)
+                 :label (daf/format-label format)
+                 :disabled (not (get support format true))})
+              formats)
+
+        image-options
+        (mapv (fn [image]
+                {:value (name image)
+                 :label (get daf/image-format-labels image)
+                 :disabled (not (get support image true))})
+              cta/export-image-formats)
+
+        layout-options
+        [{:value "grid" :label (tr "workspace.options.export.sprite-grid")}
+         {:value "row" :label (tr "workspace.options.export.sprite-row")}
+         {:value "column" :label (tr "workspace.options.export.sprite-column")}]
+
+        sound-options
+        (mapv (fn [sound]
+                {:value (name sound)
+                 :label (get daf/audio-format-labels sound)
+                 :disabled (not (get support sound true))})
+              cta/export-audio-formats)
 
         quality-options
         [{:value "low" :label (tr "workspace.options.export.quality-low")}
@@ -230,6 +301,15 @@
         on-audio
         (mf/use-fn (mf/deps on-change) #(on-change {:audio %}))
 
+        on-image
+        (mf/use-fn (mf/deps on-change) #(on-change {:image-format (keyword %)}))
+
+        on-layout
+        (mf/use-fn (mf/deps on-change) #(on-change {:sprite-layout (keyword %)}))
+
+        on-sound
+        (mf/use-fn (mf/deps on-change) #(on-change {:audio-format (keyword %)}))
+
         on-ids
         (mf/use-fn (mf/deps on-change) #(on-change {:ids (dom/checked? (dom/get-target %))}))
 
@@ -241,7 +321,8 @@
 
         on-export-click
         (mf/use-fn
-         (mf/deps on-export format quality fps scale loop? audio? svg-opts several? export-boards)
+         (mf/deps on-export format quality fps scale loop? audio? svg-opts several? export-boards
+                  image layout sound)
          (fn []
            (on-export (cond-> (merge {:format format
                                       :quality quality
@@ -250,22 +331,21 @@
                                       :loop? loop?
                                       :audio? audio?}
                                      svg-opts)
-                        several? (assoc :boards export-boards)))))
+                        (= format :sequence) (assoc :image-format image)
+                        (= format :sprite)   (assoc :sprite-layout layout)
+                        (= format :audio)    (assoc :audio-format sound)
+                        several?             (assoc :boards export-boards)))))
+
+        format-label (daf/format-label format export)
 
         view
-        (export-button-state progress
-                             (:label (d/seek #(= (name format) (:value %)) format-options))
-                             disabled?)]
+        (export-button-state progress format-label disabled?)]
 
     (mf/with-effect [codec-supported?]
-      (-> (js/Promise.all
-           #js [(codec-supported? :mp4)
-                (codec-supported? :webm)
-                (codec-supported? :avif)])
-          (.then (fn [result]
-                   (reset! support* {:mp4 (aget result 0)
-                                     :webm (aget result 1)
-                                     :avif (aget result 2)}))))
+      (let [asked [:mp4 :webm :avif :webp :m4a]]
+        (-> (js/Promise.all (into-array (map codec-supported? asked)))
+            (.then (fn [result]
+                     (reset! support* (zipmap asked (map boolean result)))))))
       (constantly nil))
 
     (when timeline
@@ -295,8 +375,44 @@
                           :checked bbox?
                           :on-change on-bbox}]])
 
-        [:> export-issues* {:kinds (get issues format)
-                            :format-label (get daf/format-labels format)}]
+        (when (= :sequence format)
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.file-type")]
+           [:div {:class (stl/css :row-control)}
+            [:& select {:default-value (name image)
+                        :options image-options
+                        :data-direction select-direction
+                        :on-change on-image}]]])
+
+        (when (= :sprite format)
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.sprite-layout")]
+           [:div {:class (stl/css :row-control)}
+            [:& select {:default-value (name layout)
+                        :options layout-options
+                        :data-direction select-direction
+                        :on-change on-layout}]]])
+
+        (when (= :audio format)
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.file-type")]
+           [:div {:class (stl/css :row-control)}
+            [:& select {:default-value (name sound)
+                        :options sound-options
+                        :data-direction select-direction
+                        :on-change on-sound}]]])
+
+        [:> export-issues* {:kinds (issues-shown (get issues format) format export)
+                            :format-label format-label}]
+
+        (when (and quality? (not raster?))
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.quality")]
+           [:div {:class (stl/css :row-control)}
+            [:& select {:default-value (name quality)
+                        :options quality-options
+                        :data-direction select-direction
+                        :on-change on-quality}]]])
 
         (when raster?
           [:*
@@ -309,13 +425,14 @@
                             :options (animated-size-options size)
                             :max-length 8
                             :on-change on-size}]]]
-           [:div {:class (stl/css :animated-row)}
-            [:span {:class (stl/css :row-label)} (tr "workspace.options.export.quality")]
-            [:div {:class (stl/css :row-control)}
-             [:& select {:default-value (name quality)
-                         :options quality-options
-                         :data-direction select-direction
-                         :on-change on-quality}]]]
+           (when quality?
+             [:div {:class (stl/css :animated-row)}
+              [:span {:class (stl/css :row-label)} (tr "workspace.options.export.quality")]
+              [:div {:class (stl/css :row-control)}
+               [:& select {:default-value (name quality)
+                           :options quality-options
+                           :data-direction select-direction
+                           :on-change on-quality}]]])
            [:div {:class (stl/css :animated-row)}
             [:span {:class (stl/css :row-label)} (tr "workspace.options.export.framerate")]
             [:div {:class (stl/css :row-control)}
@@ -337,12 +454,26 @@
                            :on-change on-audio}]])])]
 
        [:div {:class (stl/css :animated-meta)}
-        [:div {:class (stl/css :animated-row)}
-         [:span {:class (stl/css :row-label)} (tr "workspace.options.export.dimensions")]
-         [:span {:class (stl/css :row-value)}
-          (if several?
-            (tr "workspace.options.export.boards-zip" (count boards))
-            (str out-w "×" out-h))]]
+        ;; the sound alone has none
+        (when (not= format :audio)
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.dimensions")]
+           [:span {:class (stl/css :row-value)}
+            (cond
+              several?
+              (tr "workspace.options.export.boards-zip" (count boards))
+
+              ;; the sheet, its columns and rows
+              (seq sheets)
+              (let [{:keys [width height columns rows]} (first sheets)]
+                (tr "workspace.options.export.sprite-size" (str width "×" height) (str columns "×" rows)))
+
+              :else
+              (str out-w "×" out-h))]])
+        (when (and (contains? daf/frame-formats format) (not several?))
+          [:div {:class (stl/css :animated-row)}
+           [:span {:class (stl/css :row-label)} (tr "workspace.options.export.frames")]
+           [:span {:class (stl/css :row-value)} (str (frame-count timeline fps (and loop? (= format :sprite))))]])
         (when estimate
           [:div {:class (stl/css :animated-row)}
            [:span {:class (stl/css :row-label)} (tr "workspace.options.export.file-size")]
@@ -350,6 +481,10 @@
 
        (when too-many?
          [:p {:class (stl/css :hint)} (tr "workspace.options.export.too-many-frames")])
+
+       (when-let [{:keys [width height]} too-large]
+         [:p {:class (stl/css :hint)}
+          (tr "workspace.options.export.sprite-too-large" (str width "×" height) cta/max-export-size-pixels)])
 
        (when-not codec?
          [:p {:class (stl/css :hint)} (tr "workspace.options.export.codec-unavailable")])

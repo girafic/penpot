@@ -63,6 +63,26 @@
       (t/is (nil? (job/decode-params (assoc query :scale "0"))))
       (t/is (nil? (job/decode-params (dissoc query :board-id))))
       (t/is (nil? (job/decode-params (assoc query :job-id "nope"))))))
+  (t/testing "the options of the formats that name a kind"
+    (let [params (job-params :format :sequence :image-format :webp)]
+      (t/is (= params (job/decode-params (job/encode-params params))))
+      (t/is (= "webp" (:image (job/encode-params params)))))
+    (let [params (job-params :format :sprite :sprite-layout :column)]
+      (t/is (= params (job/decode-params (job/encode-params params)))))
+    (let [params (job-params :format :audio :audio-format :m4a)]
+      (t/is (= params (job/decode-params (job/encode-params params)))))
+    (t/is (nil? (job/decode-params (assoc (job/encode-params (job-params)) :sound "mp3")))
+          "a kind it does not know")
+    (t/is (= {:image-format :jpg}
+             (select-keys (job/job-params {:file-id (uuid/next) :page-id (uuid/next) :board-id (uuid/next)}
+                                          {:format :sequence :image-format :jpg :sprite-layout :spiral})
+                          [:image-format :sprite-layout]))
+          "a job takes the kinds it knows"))
+  (t/testing "the sound alone, without WASM: it draws nothing"
+    (t/is (some? (job/decode-params (job/encode-params (job-params :wasm? false :format :audio)))))
+    (t/is (nil? (job/decode-params (job/encode-params (job-params :wasm? false :format :sequence)))))
+    (t/is (false? (job/renders? :audio)))
+    (t/is (true? (job/renders? :sprite))))
   (t/testing "without WASM, only the Lottie formats of vector layers"
     (t/is (nil? (job/decode-params (job/encode-params (job-params :wasm? false)))))
     (t/is (nil? (job/decode-params (job/encode-params (job-params :wasm? false :format :svg)))))

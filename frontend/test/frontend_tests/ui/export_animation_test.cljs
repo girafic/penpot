@@ -101,7 +101,34 @@
   (t/is (= [:video :video] (map uea/preview-kind [".mp4" ".webm"])))
   (t/is (= [:image :image :image] (map uea/preview-kind [".gif" ".avif" ".svg"]))
         "an animated image; an SVG runs no script there")
-  (t/is (= [:lottie :lottie] (map uea/preview-kind [".json" ".lottie"])) "in lottie-web"))
+  (t/is (= [:lottie :lottie] (map uea/preview-kind [".json" ".lottie"])) "in lottie-web")
+  (t/is (= [:audio :audio] (map uea/preview-kind [".wav" ".m4a"])) "the sound alone")
+  (t/is (= :image (uea/preview-kind ".png")) "the sheet of a sprite"))
+
+(t/deftest the-done-page-shows-a-sprite-sheet-and-its-files
+  (let [board (uuid/next)
+        view  (uea/page-state {:status :done
+                               :params {:board-id board :format :sprite}
+                               :page {:objects {board {:name "Hero"}}}
+                               :result {:name "Hero" :ext ".zip" :preview-ext ".png" :url "blob:sheet"
+                                        :files ["Hero.png" "Hero.json" "Hero.css"]}})]
+    (t/is (= {:kind :image :url "blob:sheet" :name "Hero.zip" :files ["Hero.png" "Hero.json" "Hero.css"]}
+             (:preview view))
+          "the sheet, and the files of the ZIP")))
+
+(t/deftest the-files-of-a-long-sequence-are-shortened
+  (t/is (= "a.png, b.png" (uea/files-label ["a.png" "b.png"])))
+  (t/is (= "H_0001.png, H_0002.png, H_0003.png, …, H_0061.png"
+           (uea/files-label (mapv #(str "H_" (subs (str (+ 10000 %)) 1) ".png") (range 1 62))))
+        "the first and the last of many"))
+
+(t/deftest the-page-names-the-file-of-a-format-that-names-a-kind
+  (let [board (uuid/next)
+        view  #(uea/page-state {:status :exporting
+                                :params (merge {:board-id board} %)
+                                :page {:objects {board {:name "Hero"}}}})]
+    (t/is (= "M4A" (last (:text (view {:format :audio :audio-format :m4a})))))
+    (t/is (= "WAV" (last (:text (view {:format :audio})))))))
 
 ;; THE TAB, AGAINST A STAND-IN OF THE WORKSPACE
 
@@ -245,6 +272,25 @@
           (start! (assoc scene :opts {:start-wasm (fn [_ _] (swap! calls conj :wasm) (js/Promise.resolve nil))}))
           (-> (thj/wait-until #(= :done (status)))
               (.then (fn [_] (t/is (= [:wasm :export] @calls) "its layers that are no vectors are pictures")))
+              (.catch fail!)
+              (.finally #(end! scene done'))))
+        done))))
+
+(t/deftest the-sound-alone-of-a-wasm-workspace-starts-no-wasm
+  (t/async
+    done
+    (let [{:keys [bundle] :as scene} (job-scene :saved :params {:wasm? true :format :audio :audio-format :m4a})
+          calls (atom [])]
+      (mock/with-mocks
+        {dv/load-bundle (fn [_] (rx/of bundle))
+         dea/run-export (fn [ctx params]
+                          (swap! calls conj [:export (:audio-format params) (contains? ctx :on-frame)])
+                          {:promise (js/Promise.resolve (ok-result)) :cancel (fn [])})
+         dea/download-result (fn [_] nil)}
+        (fn [done']
+          (start! (assoc scene :opts {:start-wasm (fn [_ _] (swap! calls conj :wasm) (js/Promise.resolve nil))}))
+          (-> (thj/wait-until #(= :done (status)))
+              (.then (fn [_] (t/is (= [[:export :m4a false]] @calls) "it draws nothing, with its file")))
               (.catch fail!)
               (.finally #(end! scene done'))))
         done))))

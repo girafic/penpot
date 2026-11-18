@@ -39,15 +39,29 @@
 (defn preview-kind
   "How the Done page plays a file of the extension `ext`: as a video, as
   an image (GIF, AVIF and SVG animate there; an SVG runs no script in
-  an image), in lottie-web (a Lottie or dotLottie, see
-  `lottie-preview*`), the files of a ZIP, or not (`:none`)."
+  an image; the sheet of a sprite), in lottie-web (a Lottie or
+  dotLottie, see `lottie-preview*`), as sound, the files of a ZIP, or
+  not (`:none`)."
   [ext]
   (case ext
-    (".mp4" ".webm")        :video
-    (".gif" ".avif" ".svg") :image
-    (".json" ".lottie")     :lottie
-    ".zip"                  :zip
+    (".mp4" ".webm")               :video
+    (".gif" ".avif" ".svg" ".png") :image
+    (".json" ".lottie")            :lottie
+    (".wav" ".m4a")                :audio
+    ".zip"                         :zip
     :none))
+
+(def ^:private files-shown
+  "How many names of the files of a ZIP the Done page lists at most."
+  6)
+
+(defn files-label
+  "The names of the files of a ZIP, `files`, as the Done page lists them:
+  all of a few, the first and the last of many (an image sequence)."
+  [files]
+  (if (<= (count files) files-shown)
+    (str/join ", " files)
+    (str (str/join ", " (take 3 files)) ", …, " (last files))))
 
 (defn frame-view
   "How the export tab shows the pictures the export takes of the board,
@@ -73,7 +87,7 @@
         shape  (get-in page [:objects (:board-id (nth boards index))])
         board  (:name shape)
         frame  (frame-view (:selrect shape) frame-scale)
-        format (some->> (:format params) name keyword (get daf/format-labels))]
+        format (some-> (:format params) name keyword (daf/format-label params))]
     (case status
       ;; before the tab starts its job
       nil        {:text ["export-animation.waiting"] :actions []}
@@ -91,7 +105,7 @@
                          (str (:name result) (:ext result))
                          (size-label (:size result))]
                   :notes (:notes result)
-                  :preview (cond-> {:kind (preview-kind (:ext result))
+                  :preview (cond-> {:kind (preview-kind (or (:preview-ext result) (:ext result)))
                                     :url (:url result)
                                     :name (str (:name result) (:ext result))}
                              ;; the files in a ZIP of several boards
@@ -250,7 +264,10 @@
                  :style {:width (str percent "%")}}]]
          [:span {:class (stl/css :percent)} (str percent "%")]])
 
-      (when-let [{:keys [kind url name files]} (:preview view)]
+      ;; a ZIP lists its files below (a nil branch of a `case` here would
+      ;; be dropped by the hiccup compiler, its pairs shifted)
+      (when-let [{:keys [kind url name]} (when (not= :zip (get-in view [:preview :kind]))
+                                           (:preview view))]
         (case kind
           :video (when url
                    [:div {:class (stl/css :preview-frame)}
@@ -268,9 +285,17 @@
                            :alt (tr "export-animation.preview-alt" name)}]])
           :lottie (when url
                     [:> lottie-preview* {:url url :name name}])
-          :zip [:p {:class (stl/css :note)}
-                (tr "export-animation.zip-files" (count files) (str/join ", " files))]
+          :audio (when url
+                   [:audio {:class (stl/css :preview-audio)
+                            :src url
+                            :controls true
+                            :aria-label (tr "export-animation.preview-alt" name)}])
           [:p {:class (stl/css :note)} (tr "export-animation.no-preview")]))
+
+      ;; the files of a ZIP, the sheet of a sprite shown above them
+      (when-let [files (not-empty (get-in view [:preview :files]))]
+        [:p {:class (stl/css :note)}
+         (tr "export-animation.zip-files" (count files) (files-label files))])
 
       (for [note (:notes view)]
         [:p {:key (name (first note)) :class (stl/css :note)} (dea/note-text note)])

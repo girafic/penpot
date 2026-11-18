@@ -6011,21 +6011,26 @@ export interface CopyAnimationResult {
 export interface TimelineExportSettings {
   /**
    * The file: a video (`mp4`, `webm`), an animated image (`gif`, `avif`),
-   * an animated `svg`, or a Lottie animation as JSON (`lottie`) or as a
-   * dotLottie archive with its images as files (`dotlottie`). `mp4` by
+   * the frames as numbered pictures in a ZIP (`sequence`, see
+   * `imageFormat`) or as one sprite sheet with its JSON and CSS in a ZIP
+   * (`sprite`, see `spriteLayout`), an animated `svg`, a Lottie animation
+   * as JSON (`lottie`) or as a dotLottie archive with its images as files
+   * (`dotlottie`), or the sound of the audio clips alone (`audio`, see
+   * `audioFormat`; only for a timeline with audio clips). `mp4` by
    * default.
    */
   format?: TimelineExportFormat;
 
   /**
-   * How good a video or an animated image looks, and so how big its file
+   * How good a video, an animated image, the JPG or WebP pictures of an
+   * image sequence or an M4A sound look or sound, and so how big its file
    * is. `high` by default.
    */
   quality?: 'low' | 'medium' | 'high';
 
   /**
-   * Frames per second of a video or an animated image, 1 to 120. 30 by
-   * default.
+   * Frames per second of a video, an animated image, an image sequence
+   * or a sprite sheet, 1 to 120. 30 by default.
    */
   fps?: number;
 
@@ -6038,7 +6043,8 @@ export interface TimelineExportSettings {
   size?: TimelineExportSize;
 
   /**
-   * Whether a GIF or AVIF plays over and over. `true` by default.
+   * Whether a GIF, an AVIF or the CSS of a sprite sheet plays over and
+   * over. `true` by default.
    */
   loop?: boolean;
 
@@ -6071,13 +6077,41 @@ export interface TimelineExportSettings {
    * are outlines anyway. `false` by default.
    */
   outlineText?: boolean;
+
+  /**
+   * The pictures of an image sequence: `png` (with transparency), `jpg`
+   * (none: where the board shows through it is white) or `webp`, which
+   * not every browser writes (Safari does not). `png` by default.
+   */
+  imageFormat?: 'png' | 'jpg' | 'webp';
+
+  /**
+   * How a sprite sheet lays out the frames, from its top left: a `grid`
+   * as square as it gets, one `row` or one `column`. `grid` by default.
+   */
+  spriteLayout?: 'grid' | 'row' | 'column';
+
+  /**
+   * The file of the sound alone: `wav` (16-bit stereo) or `m4a` (AAC,
+   * which not every browser encodes). `wav` by default.
+   */
+  audioFormat?: 'wav' | 'm4a';
 }
 
 /**
  * The file formats of an animation export, see `TimelineExportSettings`.
  */
 export type TimelineExportFormat =
-  'mp4' | 'webm' | 'gif' | 'avif' | 'svg' | 'lottie' | 'dotlottie';
+  | 'mp4'
+  | 'webm'
+  | 'gif'
+  | 'avif'
+  | 'sequence'
+  | 'sprite'
+  | 'svg'
+  | 'lottie'
+  | 'dotlottie'
+  | 'audio';
 
 /**
  * The size of an animation export, see `TimelineExportSettings`: a factor

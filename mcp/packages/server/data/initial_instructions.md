@@ -489,14 +489,19 @@ The animation of a board: `board.timeline` (type: `Timeline`, or `null` when it 
     describe an animation, or to hand it to a developer.
   * `toReact(): string` - The animation as React code for motion.dev (`motion/react`), as Inspect gives it
   * `exportSettings` - How the board is exported as an animation, as the export panel sets and offers it:
-    `{format: "mp4" | "webm" | "gif" | "avif" | "svg" | "lottie" | "dotlottie", quality: "low" | "medium" | "high",
-    fps: 1..120, size: a factor up to 10 ("0.5", "2", "3.5") or "w<px>" / "h<px>" up to 8192 ("w1920", "h720"), loop: boolean,
-    audio: boolean, includeIds: boolean, includeBoundingBox: boolean, outlineText: boolean}`; setting it changes the
-    ones given (e.g.
+    `{format: "mp4" | "webm" | "gif" | "avif" | "sequence" | "sprite" | "svg" | "lottie" | "dotlottie" | "audio",
+    quality: "low" | "medium" | "high", fps: 1..120, size: a factor up to 10 ("0.5", "2", "3.5") or "w<px>" / "h<px>"
+    up to 8192 ("w1920", "h720"), loop: boolean, audio: boolean, includeIds: boolean, includeBoundingBox: boolean,
+    outlineText: boolean, imageFormat: "png" | "jpg" | "webp", spriteLayout: "grid" | "row" | "column",
+    audioFormat: "wav" | "m4a"}`; setting it changes the ones given (e.g.
     `timeline.exportSettings = {format: "gif", fps: 15}`); "dotlottie" is a `.lottie` archive holding the Lottie JSON
-    and its images; `audio: false` leaves the sound of the audio clips out of an MP4 or WebM video (the other formats
-    have none); `includeIds` gives each layer of an SVG its name as `id`, `includeBoundingBox` puts an empty rectangle
-    over the board first, `outlineText` has its texts as the outlines of their glyphs instead of text with fonts
+    and its images; "sequence" is a ZIP of the frames as numbered pictures (`imageFormat`), "sprite" a ZIP of one
+    sprite sheet PNG (`spriteLayout`, a grid as square as it gets by default) with its JSON (TexturePacker JSON Hash,
+    with PixiJS `animations`) and CSS (`@keyframes` with `steps`), "audio" the sound of the audio clips alone
+    (`audioFormat`, only for a timeline with clips); `audio: false` leaves the sound of the audio clips out of an MP4
+    or WebM video (the other formats have none); `includeIds` gives each layer of an SVG its name as `id`,
+    `includeBoundingBox` puts an empty rectangle over the board first, `outlineText` has its texts as the outlines of
+    their glyphs instead of text with fonts
   * `Keyframe` and `PresetAnimation` objects have writable settings (`time`, `value`, `easing`, `start`, ...) and `remove()`
 
 Components: animating the main of a component (its board's timeline) animates every copy of it, in any board, where
