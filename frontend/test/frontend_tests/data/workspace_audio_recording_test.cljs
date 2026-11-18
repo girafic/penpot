@@ -32,6 +32,11 @@
              (thp/reset-idmap!)
              (cthi/reset-idmap!))})
 
+(t/deftest a-page-not-secure-gets-no-microphone
+  (t/is (= (tr "workspace.audio.recording-insecure") (dwar/unsupported-notice false))
+        "opened over HTTP from another computer: the reason, not the browser")
+  (t/is (= (tr "workspace.audio.recording-unsupported") (dwar/unsupported-notice true))))
+
 (t/deftest a-recording-is-a-file-of-its-type
   (let [blob (js/Blob. #js ["sound"] #js {:type "audio/ogg"})]
     (doseq [[mime file-name file-type] [["audio/webm;codecs=opus" "Take.webm" "audio/webm"]

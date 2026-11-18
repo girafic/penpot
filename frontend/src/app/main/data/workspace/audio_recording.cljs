@@ -46,6 +46,16 @@
        (some? (.-mediaDevices js/navigator))
        (fn? (.. js/navigator -mediaDevices -getUserMedia))))
 
+(defn unsupported-notice
+  "Why the browser does not record sound: a page that it does not take
+  for secure (`secure?`, opened over HTTP from another computer, as a
+  tablet opens Penpot from one on its network) gets no microphone, in
+  any browser; else the browser has none to give."
+  [secure?]
+  (if secure?
+    (tr "workspace.audio.recording-unsupported")
+    (tr "workspace.audio.recording-insecure")))
+
 (defn recorder-type
   "The type to record in: the first of `recorder-types` that `supports?`
   (as `MediaRecorder.isTypeSupported`); nil lets the browser choose."
@@ -426,7 +436,8 @@
           (rx/empty)
 
           (not (supported?))
-          (rx/of (ntf/error (tr "workspace.audio.recording-unsupported")))
+          (rx/of (ntf/error (unsupported-notice
+                             (not (false? (unchecked-get js/globalThis "isSecureContext"))))))
 
           (not pending?)
           (rx/empty)

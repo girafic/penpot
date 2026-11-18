@@ -8029,6 +8029,9 @@ msgstr "The recording failed."
 msgid "workspace.audio.recording-unsupported"
 msgstr "This browser cannot record audio."
 
+msgid "workspace.audio.recording-insecure"
+msgstr "Recording audio needs a secure connection. Open Penpot over HTTPS to record."
+
 msgid "workspace.audio.drop-on-a-board"
 msgstr "Drop audio onto a board."
 
