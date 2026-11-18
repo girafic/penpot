@@ -854,7 +854,12 @@
               ;; from :hover to :edit without flickering through nil.
               (if moved?
                 (reset-state)
-                (clear-drag-refs)))))
+                (do (clear-drag-refs)
+                    ;; tapped by a finger or a pen, which hover nothing:
+                    ;; the guide is what is picked, the shapes selected let
+                    ;; go, so the Delete key of the touch bar removes it
+                    (when (contains? #{"touch" "pen"} (.-pointerType event))
+                      (st/emit! (dw/deselect-all))))))))
 
         drag-move
         (fn [move-event]
@@ -950,6 +955,10 @@
             ;; via the input's blur handler. Don't initiate a drag on the
             ;; same pointerdown.
             (when (= 0 (.-button event))
+              ;; what is under the press shows as under a mouse that came
+              ;; there: a finger hovers nothing first, and a guide it
+              ;; picked (see `finish-drag`) lets go as it presses elsewhere
+              (pointer-move-hover event)
               (let [client-pos (dom/get-client-position event)
                     guide (visible-guide-at-event event)
                     {:keys [id axis position frame-id]} guide]

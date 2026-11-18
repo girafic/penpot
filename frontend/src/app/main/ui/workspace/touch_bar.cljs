@@ -8,7 +8,8 @@
   "On a device used with a finger or a pen (see `touch/touch-ui?`), the
   keys it has no keyboard for, over the canvas: Shift, Alt and the
   command key held until let go (see `kbd/latch!`), undo and redo, delete
-  while something is selected, on a tablet in a narrow window the
+  while something is selected (shapes, the points of a path, a guide a
+  finger tapped), on a tablet in a narrow window the
   buttons of the panels that float over the canvas (see
   `app.main.data.workspace.compact`), all of the UI shown or hidden, and,
   once a pen was used, whether a finger alone moves the canvas (see
@@ -316,6 +317,10 @@
                         (boolean (some seq (-> (get-in edit-path [edition :selection])
                                                (select-keys [:nodes :segments :handlers])
                                                (vals)))))
+        ;; a guide a finger tapped (see `viewport.guides`): it goes, as by
+        ;; the Delete key while no shape is selected
+        guides?    (and (not read-only?)
+                        (boolean (seq (mf/deref refs/workspace-guides-hover))))
         pen-seen?  (mf/deref touch/pen-seen)
         pan?       (mf/deref touch/fingers-pan)
         held*      (mf/use-state #{})
@@ -386,7 +391,7 @@
                           :aria-label (tr "workspace.touch.redo")
                           :icon i/redo
                           :on-click #(st/emit! dwt/redo)}]
-        (when (or deletable? points?)
+        (when (or deletable? points? guides?)
           [:> icon-button* {:variant "ghost"
                             :data-testid "touch-delete"
                             :aria-label (tr "workspace.shape.menu.delete")

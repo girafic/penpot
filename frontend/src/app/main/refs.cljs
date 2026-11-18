@@ -346,6 +346,12 @@
 (def workspace-page-guides
   (l/derived :guides workspace-page))
 
+(def workspace-guides-hover
+  "The ids of the guides under the mouse, or picked by the tap of a
+  finger (see `viewport.guides`): the Delete key removes them while no
+  shape is selected (see `dw/delete-selected`)."
+  (l/derived #(get-in % [:workspace-guides :hover]) st/state))
+
 (defn workspace-page-object-by-id
   [page-id shape-id]
   (l/derived #(dsh/lookup-shape % page-id shape-id) st/state =))

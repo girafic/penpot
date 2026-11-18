@@ -11,6 +11,7 @@
   turned upright or back by a button of its own."
   (:require
    [app.common.uuid :as uuid]
+   [app.main.data.workspace :as dw]
    [app.main.data.workspace.compact :as dwc]
    [app.main.data.workspace.path :as drp]
    [app.main.refs :as refs]
@@ -104,6 +105,26 @@
           (t/is (= [(ptk/type (drp/delete-selected))] (map ptk/type @emitted)) "the points go, not the path")
           (thd/act #(reset! refs/workspace-edit-path {path-id {:selection {:nodes #{} :segments #{} :handlers #{}}}}))
           (t/is (nil? (delete)) "none selected: no key"))))))
+
+(t/deftest the-delete-key-removes-a-guide-a-finger-tapped
+  ;; a finger hovers nothing: a tap picks a guide (see `viewport.guides`),
+  ;; and the key of the touch bar removes it as the Delete key does
+  (thd/with-dom
+    (fn [{:keys [root document window]}]
+      (let [emitted (atom [])
+            hover   (l/atom #{})
+            delete  #(.querySelector document "[data-testid=touch-delete]")]
+        (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events)))
+                      touch/touch-ui (l/atom true)
+                      refs/selected-shapes (l/atom [])
+                      refs/workspace-guides-hover hover]
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+          (t/is (nil? (delete)) "nothing picked: no key")
+          (thd/act #(reset! hover #{(uuid/next)}))
+          (t/is (some? (delete)) "a guide picked: the key shows")
+          (thd/click! window (delete))
+          (t/is (= [(ptk/type (dw/delete-selected))] (map ptk/type @emitted))
+                "it goes as by the Delete key"))))))
 
 (defn- key-event
   "A keydown of `key` on `target`, noting whether it was stopped."
