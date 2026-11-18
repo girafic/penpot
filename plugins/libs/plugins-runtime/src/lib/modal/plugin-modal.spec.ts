@@ -99,6 +99,50 @@ describe('PluginModalElement', () => {
     modal.remove();
   });
 
+  it('should resize by the grip at its bottom right corner, by a finger too', () => {
+    const modal = document.createElement('plugin-modal');
+    modal.setAttribute('title', 'Test modal');
+    modal.setAttribute('iframe-src', 'about:blank');
+    document.body.appendChild(modal);
+
+    const shadow = modal.shadowRoot;
+    const wrapper = shadow?.querySelector<HTMLElement>('.wrapper');
+    const grip = shadow?.querySelector<HTMLElement>('.resize-grip');
+
+    expect(grip).toBeTruthy();
+    expect(grip?.parentElement).toBe(wrapper);
+
+    if (wrapper && grip) {
+      wrapper.style.width = '335px';
+      wrapper.style.height = '590px';
+
+      grip.dispatchEvent(
+        createPointerEvent('pointerdown', {
+          pointerId: 12,
+          clientX: 300,
+          clientY: 500,
+        }),
+      );
+      expect(wrapper.classList.contains('is-resizing')).toBe(true);
+      expect(wrapper.classList.contains('is-dragging')).toBe(false);
+
+      grip.dispatchEvent(
+        createPointerEvent('pointermove', {
+          pointerId: 12,
+          clientX: 260,
+          clientY: 450,
+        }),
+      );
+      expect(wrapper.style.width).toBe('295px');
+      expect(wrapper.style.height).toBe('540px');
+
+      grip.dispatchEvent(createPointerEvent('pointerup', { pointerId: 12 }));
+      expect(wrapper.classList.contains('is-resizing')).toBe(false);
+    }
+
+    modal.remove();
+  });
+
   it('should set iframe allow attribute for clipboard permissions', () => {
     const modal = document.createElement('plugin-modal');
     modal.setAttribute('title', 'Test modal');

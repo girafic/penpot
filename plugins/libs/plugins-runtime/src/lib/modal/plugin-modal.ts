@@ -3,6 +3,7 @@ const closeSvg = `
 
 import type { Theme } from '@penpot/plugin-types';
 import { dragHandler } from '../drag-handler.js';
+import { resizeHandler } from '../resize-handler.js';
 import modalCss from './plugin.modal.css?inline';
 import { resizeModal } from '../create-modal.js';
 
@@ -18,6 +19,7 @@ export class PluginModalElement extends HTMLElement {
   wrapper = document.createElement('div');
   #inner = document.createElement('div');
   #dragEvents: ReturnType<typeof dragHandler> | null = null;
+  #resizeEvents: ReturnType<typeof resizeHandler> | null = null;
   #iframe: HTMLIFrameElement | null = null;
 
   setTheme(theme: Theme) {
@@ -34,6 +36,7 @@ export class PluginModalElement extends HTMLElement {
 
   disconnectedCallback() {
     this.#dragEvents?.();
+    this.#resizeEvents?.();
   }
 
   calculateZIndex() {
@@ -174,11 +177,26 @@ export class PluginModalElement extends HTMLElement {
       }
     });
 
+    // its bottom right corner resizes it, by a mouse, a finger or a pen
+    const grip = document.createElement('div');
+    grip.classList.add('resize-grip');
+    grip.setAttribute('aria-hidden', 'true');
+    this.#resizeEvents = resizeHandler(grip, this.wrapper, {
+      start: () => {
+        this.calculateZIndex();
+        this.wrapper.classList.add('is-resizing');
+      },
+      end: () => {
+        this.wrapper.classList.remove('is-resizing');
+      },
+    });
+
     this.shadowRoot.appendChild(this.wrapper);
 
     this.wrapper.appendChild(this.#inner);
     this.#inner.appendChild(header);
     this.#inner.appendChild(this.#iframe);
+    this.wrapper.appendChild(grip);
 
     const style = document.createElement('style');
     style.textContent = modalCss;
