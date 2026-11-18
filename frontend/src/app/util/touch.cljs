@@ -728,3 +728,24 @@
     (.addEventListener g/global type on-lift-click #js {:capture true}))
   (.addEventListener g/global "dblclick" on-native-double #js {:capture true})
   (.addEventListener g/global "contextmenu" on-press-menu #js {:capture true}))
+
+(def scrub-px
+  "How far a finger or a pen moves across a number field before it drags
+  the number: a tap moves a little, and edits it (see `scrub-start`)."
+  8)
+
+(defn scrub-start
+  "What a pointer of `kind` (its `pointerType`) that went down on a number
+  and moved `dx` `dy` px since does: drags the number (`:drag`), once
+  across far enough, 3 px a mouse, `scrub-px` a finger or a pen and
+  mostly across; up or down a finger scrolls the panel (`:scroll`), the
+  number left as it is; nil yet."
+  [kind dx dy]
+  (let [touch? (and (some? kind) (not= kind "mouse"))
+        far    (if touch? scrub-px 3)
+        adx    (mth/abs dx)
+        ady    (mth/abs dy)]
+    (cond
+      (and touch? (>= ady far) (>= ady adx)) :scroll
+      (>= adx far) (if (or (not touch?) (> adx ady)) :drag :scroll)
+      :else nil)))

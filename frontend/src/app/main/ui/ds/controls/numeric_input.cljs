@@ -29,6 +29,7 @@
    [app.util.object :as obj]
    [app.util.simple-math :as smt]
    [app.util.timers :as ts]
+   [app.util.touch :as touch]
    [cuerdas.core :as str]
    [goog.events :as events]
    [rumext.v2 :as mf]
@@ -281,6 +282,7 @@
         ;; Drag scrubbing state
         drag-state*          (mf/use-ref :idle)
         drag-start-x*        (mf/use-ref 0)
+        drag-start-y*        (mf/use-ref 0)
         drag-start-val*      (mf/use-ref 0)
         undo-transaction-id* (mf/use-ref nil)
 
@@ -584,6 +586,7 @@
                    start-val (or parsed default 0)]
                (mf/set-ref-val! drag-state* :maybe-dragging)
                (mf/set-ref-val! drag-start-x* client-x)
+               (mf/set-ref-val! drag-start-y* (.-clientY event))
                (mf/set-ref-val! drag-start-val* start-val)
                (dom/capture-pointer event)))))
 
@@ -595,22 +598,35 @@
              (let [state (mf/ref-val drag-state*)]
                (when (or (= state :maybe-dragging) (= state :dragging))
                  (let [client-x (.-clientX event)
-                       start-x  (mf/ref-val drag-start-x*)
-                       delta-x  (- client-x start-x)]
-                   (when (and (= state :maybe-dragging)
-                              (>= (js/Math.abs delta-x) 3))
-                     (let [undo-id (js/Symbol)]
-                       (mf/set-ref-val! undo-transaction-id* undo-id)
-                       (st/emit! (dwu/start-undo-transaction undo-id))
-                       (mf/set-ref-val! drag-state* :dragging)
-                       (when (fn? on-change-start)
-                         (on-change-start))))
+                       kind     (.-pointerType event)
+                       delta-x  (- client-x (mf/ref-val drag-start-x*))
+                       delta-y  (- (.-clientY event) (mf/ref-val drag-start-y*))]
+                   (when (= state :maybe-dragging)
+                     (case (touch/scrub-start kind delta-x delta-y)
+                       :drag
+                       (let [undo-id (js/Symbol)]
+                         ;; a finger drags from where it starts to, not
+                         ;; by the way it came
+                         (when (not= kind "mouse")
+                           (mf/set-ref-val! drag-start-x* client-x))
+                         (mf/set-ref-val! undo-transaction-id* undo-id)
+                         (st/emit! (dwu/start-undo-transaction undo-id))
+                         (mf/set-ref-val! drag-state* :dragging)
+                         (when (fn? on-change-start)
+                           (on-change-start)))
+
+                       ;; the panel scrolls under the finger
+                       :scroll
+                       (do (mf/set-ref-val! drag-state* :idle)
+                           (try (dom/release-pointer event) (catch :default _ nil)))
+
+                       nil))
                    (when (= (mf/ref-val drag-state*) :dragging)
                      (let [effective-step (cond
                                             (.-shiftKey event) (* step 10)
                                             (.-ctrlKey event)  (* step 0.1)
                                             :else              step)
-                           steps   (js/Math.round (/ delta-x 1))
+                           steps   (js/Math.round (- client-x (mf/ref-val drag-start-x*)))
                            new-val (mth/clamp (+ (mf/ref-val drag-start-val*)
                                                  (* steps effective-step))
                                               min max)]

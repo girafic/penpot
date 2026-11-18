@@ -15,6 +15,7 @@
    [app.util.globals :as globals]
    [app.util.keyboard :as kbd]
    [app.util.simple-math :as smt]
+   [app.util.touch :as touch]
    [cljs.core :as c]
    [cuerdas.core :as str]
    [goog.events :as events]
@@ -56,6 +57,7 @@
 
         drag-state*     (mf/use-ref :idle)
         drag-start-x*   (mf/use-ref 0)
+        drag-start-y*   (mf/use-ref 0)
         drag-start-val* (mf/use-ref 0)
 
         parse-value
@@ -236,6 +238,7 @@
                      start-val (or value default 0)]
                  (mf/set-ref-val! drag-state* :maybe-dragging)
                  (mf/set-ref-val! drag-start-x* client-x)
+                 (mf/set-ref-val! drag-start-y* (.-clientY event))
                  (mf/set-ref-val! drag-start-val* start-val)
                  (dom/capture-pointer event))))))
 
@@ -246,18 +249,30 @@
            (let [state (mf/ref-val drag-state*)]
              (when (or (= state :maybe-dragging) (= state :dragging))
                (let [client-x (.-clientX event)
-                     start-x  (mf/ref-val drag-start-x*)
-                     delta-x  (- client-x start-x)]
-                 (when (and (= state :maybe-dragging)
-                            (>= (js/Math.abs delta-x) 3))
-                   (mf/set-ref-val! drag-state* :dragging)
-                   (dom/add-class! (dom/get-body) "cursor-drag-scrub"))
+                     kind     (.-pointerType event)
+                     delta-x  (- client-x (mf/ref-val drag-start-x*))
+                     delta-y  (- (.-clientY event) (mf/ref-val drag-start-y*))]
+                 (when (= state :maybe-dragging)
+                   (case (touch/scrub-start kind delta-x delta-y)
+                     :drag
+                     (do ;; a finger drags from where it starts to
+                       (when (not= kind "mouse")
+                         (mf/set-ref-val! drag-start-x* client-x))
+                       (mf/set-ref-val! drag-state* :dragging)
+                       (dom/add-class! (dom/get-body) "cursor-drag-scrub"))
+
+                     ;; the panel scrolls under the finger
+                     :scroll
+                     (do (mf/set-ref-val! drag-state* :idle)
+                         (try (dom/release-pointer event) (catch :default _ nil)))
+
+                     nil))
                  (when (= (mf/ref-val drag-state*) :dragging)
                    (let [effective-step (cond
                                           (.-shiftKey event) (* step-value 10)
                                           (.-ctrlKey event)  (* step-value 0.1)
                                           :else              step-value)
-                         steps   (js/Math.round (/ delta-x 1))
+                         steps   (js/Math.round (- client-x (mf/ref-val drag-start-x*)))
                          new-val (+ (mf/ref-val drag-start-val*)
                                     (* steps effective-step))
                          new-val (cond-> new-val

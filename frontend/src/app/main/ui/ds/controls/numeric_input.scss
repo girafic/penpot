@@ -22,8 +22,10 @@
   inline-size: 100%;
   position: relative;
 
+  // a finger across drags the number, up and down it scrolls the panel
   &.scrubbable {
     cursor: ew-resize;
+    touch-action: pan-y;
   }
 
   &:hover {

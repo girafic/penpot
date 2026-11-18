@@ -317,6 +317,19 @@
               (unchecked-set js/globalThis "MouseEvent" saved)
               (js-delete js/globalThis "MouseEvent"))))))))
 
+(t/deftest a-finger-drags-a-number-across-and-scrolls-up-and-down
+  ;; a number field dragged: a mouse after 3 px across, as it was; a
+  ;; finger after 8 px and mostly across (a tap wobbles, it edits the
+  ;; number then), up or down it scrolls the panel and leaves the number
+  (t/is (= :drag (touch/scrub-start "mouse" 3 10)) "a mouse, 3 px across, however far up")
+  (t/is (nil? (touch/scrub-start "mouse" 2 0)))
+  (t/is (nil? (touch/scrub-start "touch" 5 2)) "a tap of a finger that wobbled 5 px edits the number")
+  (t/is (= :drag (touch/scrub-start "touch" 9 3)) "a finger 9 px across")
+  (t/is (= :drag (touch/scrub-start "pen" -12 4)) "a pen, the other way")
+  (t/is (= :scroll (touch/scrub-start "touch" 4 9)) "a finger up or down scrolls the panel")
+  (t/is (= :scroll (touch/scrub-start "touch" 9 10)) "more up than across: it scrolls")
+  (t/is (nil? (touch/scrub-start nil 2 0)) "a pointer of no kind is a mouse"))
+
 (t/deftest a-tooltip-shows-for-a-focus-of-the-keyboard-only
   ;; a tap of a finger focuses the button it taps: its tooltip stayed
   ;; there over the touch bar (a mouse shows it as it hovers)
