@@ -24,6 +24,7 @@
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
    [app.main.ui.workspace.viewport.selection :as selection]
+   [app.main.ui.workspace.viewport.touch :as vtouch]
    [app.util.dom.dnd :as dnd]
    [app.util.keyboard :as kbd]
    [app.util.mouse :as mse]
@@ -245,6 +246,38 @@
       (finally
         (reset! touch/pen-seen pen)
         (reset! touch/fingers-pan pan)))))
+
+(t/deftest a-press-given-late-says-whether-the-finger-lifted
+  ;; the tap of a finger on the selection over a guide: the canvas gives
+  ;; the press to the selection once the finger lifted, its release to its
+  ;; tool, not to the page: what waits for a release (the drag of a
+  ;; guide) takes it for a tap
+  (thd/with-dom
+    (fn [{:keys [document window]}]
+      (let [target (.createElement document "div")
+            seen   (atom [])
+            saved  (unchecked-get js/globalThis "PointerEvent")
+            native (js/MouseEvent. "pointerdown" #js {:bubbles true})]
+        ;; jsdom has no pointer events: a mouse event as one
+        (unchecked-set js/globalThis "PointerEvent" (.-MouseEvent window))
+        (try
+          (.appendChild (.-body document) target)
+          (.dispatchEvent target native)
+          (.addEventListener target "pointerdown" #(swap! seen conj (vtouch/lifted-replay? %)))
+          (#'vtouch/replay! #js {:nativeEvent native} true)
+          (#'vtouch/replay! #js {:nativeEvent native} false)
+          (t/is (= [true false] @seen) "lifted, a tap; held, the release comes still")
+          (t/is (not (vtouch/lifted-replay? native)) "the press as it came is none")
+          (t/is (false? (#'vtouch/replay! #js {:nativeEvent native} true)) "none took it: the tool hears the rest")
+          (.addEventListener target "pointerdown" #(vtouch/take-replay! %))
+          (t/is (true? (#'vtouch/replay! #js {:nativeEvent native} true))
+                "a guide took it: the tool of the canvas hears neither its release nor its click")
+          (vtouch/take-replay! native)
+          (t/is (nil? (.-penpotTaken native)) "the press as it came is not given")
+          (finally
+            (if (some? saved)
+              (unchecked-set js/globalThis "PointerEvent" saved)
+              (js-delete js/globalThis "PointerEvent"))))))))
 
 (t/deftest keyboard-room
   (t/is (= 124 (touch/keyboard-lift 700 600 24)) "under the keyboard: up by as much, and a margin")

@@ -23,6 +23,7 @@
    [app.main.ui.css-cursors :as cur]
    [app.main.ui.formats :as fmt]
    [app.main.ui.workspace.viewport.rulers :as rulers]
+   [app.main.ui.workspace.viewport.touch :as vtouch]
    [app.main.ui.workspace.viewport.viewport-ref :as uwvv]
    [app.render-wasm.api :as wasm.api]
    [app.util.dom :as dom]
@@ -658,6 +659,19 @@
                    :is-hover true
                    :hover-frame frame}])]))
 
+(defn- capture-pointer!
+  "The pointer of `event` captured by `viewport`, or released (`on?`
+  false), if it still can be: the press of a finger on a part of the
+  canvas with its own handler (the selection) comes as the finger lifts
+  (see `viewport.touch/replay!`), when it can no longer be captured; the
+  guide still takes the press, the tap that lets the shapes go."
+  [^js viewport ^js event on?]
+  (try
+    (if on?
+      (.setPointerCapture viewport (.-pointerId event))
+      (.releasePointerCapture viewport (.-pointerId event)))
+    (catch :default _ nil)))
+
 (defn- guide-by-serialized-index
   "Maps a WASM guide index back to the guide map entry. `guides` must be the
   same map passed to `set-guides` (typically `wasm-visible-guides`); index
@@ -848,7 +862,7 @@
                                             :frame-id new-frame-id)))))
               (when-let [viewport @uwvv/viewport-ref]
                 (when (.-pointerId event)
-                  (.releasePointerCapture viewport (.-pointerId event))))
+                  (capture-pointer! viewport event false)))
               ;; A click without movement (no drag): leave the hover state
               ;; alone so a follow-up double-click can transition straight
               ;; from :hover to :edit without flickering through nil.
@@ -962,9 +976,19 @@
               (let [client-pos (dom/get-client-position event)
                     guide (visible-guide-at-event event)
                     {:keys [id axis position frame-id]} guide]
-                (when guide
+                ;; the press of a finger the canvas gave late (on the
+                ;; selection over the guide): the guide takes the finger,
+                ;; the tool of the canvas hears no more of it
+                (when (some? guide)
+                  (vtouch/take-replay! event))
+                (when (and (some? guide) (vtouch/lifted-replay? event))
+                  ;; a tap, its release gone already: the guide is picked
+                  ;; (see `finish-drag`), nothing drags
+                  (dom/stop-propagation event)
+                  (st/emit! (dw/deselect-all)))
+                (when (and (some? guide) (not (vtouch/lifted-replay? event)))
                   (when-let [viewport @uwvv/viewport-ref]
-                    (.setPointerCapture viewport (.-pointerId event)))
+                    (capture-pointer! viewport event true))
                   (dom/stop-propagation event)
                   (emit-hover-axis axis)
                   (emit-hover-guide-id id)

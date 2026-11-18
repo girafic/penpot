@@ -126,16 +126,38 @@
   [^js event]
   (true? (.-penpotReplay (.-nativeEvent event))))
 
+(defn lifted-replay?
+  "Whether the native `event` is the press of a finger given to its
+  target late (see `replay!`) once the finger lifted already: a tap, whose
+  release went to the tool of the canvas, not to the page; what waits for
+  a `pointerup` of it waits for none."
+  [^js event]
+  (and (true? (.-penpotReplay event))
+       (true? (.-penpotLifted event))))
+
+(defn take-replay!
+  "What the press of a finger given late (see `replay!`) is on takes it,
+  and the rest of that finger with it (a guide picked or dragged, see
+  `viewport.guides`): the tool of the canvas hears neither its release nor
+  its click, which would select the shape under it."
+  [^js event]
+  (when (true? (.-penpotReplay event))
+    (set! (.-penpotTaken event) true)))
+
 (defn- replay!
   "The press of a finger on a part of the canvas with its own handler (a
-  handle to resize or rotate, a title): given to it as it came, once the
-  finger waited (see `use-touch-handlers`)."
-  [^js event]
+  handle to resize or rotate, a title, the selection): given to it as it
+  came, once the finger waited (see `use-touch-handlers`), or once it
+  lifted (`lifted?`, a tap, see `lifted-replay?`). Whether what it is on
+  took it (see `take-replay!`)."
+  [^js event lifted?]
   (let [native (.-nativeEvent event)
         target (.-target native)
         copy   (js/PointerEvent. "pointerdown" native)]
     (set! (.-penpotReplay copy) true)
-    (.dispatchEvent target copy)))
+    (set! (.-penpotLifted copy) (boolean lifted?))
+    (.dispatchEvent target copy)
+    (true? (.-penpotTaken copy))))
 
 (defn- end-tool!
   "The tool a finger started ended where it is: a second finger makes a
@@ -228,12 +250,16 @@
             ((handler "menu") (.-press g))))
 
         ;; the press of the finger to what it is on: the canvas, or a
-        ;; part of it with its own handler
+        ;; part of it with its own handler, which hears whether the finger
+        ;; lifted already (`lifted?`); whether that took the finger (see
+        ;; `take-replay!`): its release and its click are none for the tool
         deliver-down!
-        (fn [^js held]
-          (if (.-other g)
-            (replay! held)
-            ((handler "down") held)))
+        (fn [^js held lifted?]
+          (if (and (.-other g) (replay! held lifted?))
+            (do (set! (.-taken g) true) true)
+            (do (when-not (.-other g)
+                  ((handler "down") held))
+                false)))
 
         ;; once the shape under the finger is found, and the viewport
         ;; drew it as hovered when it changed, its handlers knowing it
@@ -267,13 +293,14 @@
                  (set! (.-starting g) nil)
                  (when (= :starting (.-mode g))
                    (set! (.-mode g) :tool))
-                 (deliver-down! held)
-                 (when-let [^js latest (.-latest g)]
-                   (when-not (identical? latest held)
-                     ((handler "move") latest)))
-                 (when-let [^js up (.-lifted g)]
-                   (set! (.-lifted g) nil)
-                   ((handler "up") up)))))))
+                 (let [taken? (deliver-down! held (some? (.-lifted g)))]
+                   (when-let [^js latest (.-latest g)]
+                     (when-not (or taken? (identical? latest held))
+                       ((handler "move") latest)))
+                   (when-let [^js up (.-lifted g)]
+                     (set! (.-lifted g) nil)
+                     (when-not taken?
+                       ((handler "up") up)))))))))
 
         start-gesture!
         (fn []
@@ -297,7 +324,8 @@
             (set! (.-points g) (assoc (.-points g) [(.-order g) id] pt))
             (set! (.-order g) (inc (.-order g)))
             (if (zero? n)
-              (do (set! (.-start g) pt)
+              (do (set! (.-taken g) false)
+                  (set! (.-start g) pt)
                   (set! (.-t0 g) (js/performance.now))
                   (set! (.-moved g) false)
                   (set! (.-count g) 1)
@@ -395,18 +423,25 @@
                               (set! (.-tapping g) true)
                               (when-hovered
                                (fn []
-                                 (deliver-down! held)
-                                 ((handler "up") event)
-                                 (set! (.-tapping g) false)
-                                 (if-let [click (.-click g)]
-                                   (do (set! (.-click g) nil)
-                                       ((handler "click") click)
-                                       (deliver-double!))
-                                   (wait-double!)))))
+                                 (if (deliver-down! held true)
+                                   ;; what it is on took the tap: its click,
+                                   ;; come or to come, is none for the tool
+                                   (do (set! (.-tapping g) false)
+                                       (when (some? (.-click g))
+                                         (set! (.-click g) nil)
+                                         (set! (.-taken g) false)))
+                                   (do ((handler "up") event)
+                                       (set! (.-tapping g) false)
+                                       (if-let [click (.-click g)]
+                                         (do (set! (.-click g) nil)
+                                             ((handler "click") click)
+                                             (deliver-double!))
+                                         (wait-double!)))))))
                    ;; lifted before its tool got it: it ends once it starts
                    ;; (see `start-tool!`)
                    :starting (set! (.-lifted g) event)
-                   :tool    ((handler "up") event)
+                   :tool    (when-not (.-taken g)
+                              ((handler "up") event))
                    nil)
                  (if (empty? (.-points g))
                    (do
@@ -430,8 +465,15 @@
         on-tap-click
         (mf/use-fn
          (fn [event]
-           (if (.-tapping g)
+           (cond
+             (.-tapping g)
              (set! (.-click g) event)
+
+             ;; the finger whose press a guide took (see `take-replay!`)
+             (.-taken g)
+             (set! (.-taken g) false)
+
+             :else
              (do ((handler "click") event)
                  (deliver-double!)))))
 
