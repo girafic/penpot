@@ -58,3 +58,9 @@
     (t/is (= -120 (unchecked-get style "top"))
           "in a device (no screen), at the top of its screen, the one that leaves as scrolled")
     (t/is (undefined? (unchecked-get style "alignSelf")))))
+
+(t/deftest the-fixed-layers-of-a-board-that-leaves-scrolled-stay-on-the-screen
+  (t/is (= "234px" (unchecked-get (viewer/container-style long-board wrapper screen 234) "--fixed-shift"))
+        "as far down as the board is up: the board moves as it animates, they stay")
+  (t/is (undefined? (unchecked-get (viewer/container-style short-board wrapper screen nil) "--fixed-shift"))
+        "the board that comes in has none"))

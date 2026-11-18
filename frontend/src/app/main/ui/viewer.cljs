@@ -198,9 +198,13 @@
 (defn container-style
   "The style of the container of a board `size` in the wrapper of a
   change of boards (see `alone-offset`); in a device (no `screen`) at
-  the top of its screen (see `.in-device`), `shift` px higher."
+  the top of its screen (see `.in-device`), `shift` px higher, its
+  layers fixed when scrolling as far down (`--fixed-shift`): they stay
+  where they showed on the screen."
   [size wrapper screen shift]
   (let [style #js {:width (:width size) :height (:height size) :position "relative"}]
+    (when (and (number? shift) (not (zero? shift)))
+      (unchecked-set style "--fixed-shift" (dm/str shift "px")))
     (cond
       (and (some? screen) (some? wrapper))
       (let [offset (alone-offset size wrapper screen shift)]

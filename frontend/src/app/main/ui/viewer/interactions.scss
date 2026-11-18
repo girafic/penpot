@@ -101,9 +101,13 @@
 
 // breakpoint 1013px
 
+// the board that leaves as the board changes is as far up as it was
+// scrolled (`--fixed-shift`, see `viewer/container-style`): its fixed
+// layers stay on the screen, where they showed
 .fixed {
   position: fixed;
   pointer-events: none;
+  translate: 0 var(--fixed-shift, 0);
 
   :global(.frame-children) g {
     pointer-events: auto;
