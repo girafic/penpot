@@ -36,6 +36,15 @@
   pointer-events: none;
 }
 
+// over the maximized timeline (see `workspace.cljs`): over the whole
+// window, in front of the timeline and of the window of the canvas (see
+// `canvas_window.scss`), behind the preview of the prototype
+.touch-anchor.over-all {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--timeline-maximized-z) + 2);
+}
+
 // beside the panels that float over the canvas, in the middle of what is
 // left of it (see `compact-bar*`): as wide as the panel, at most the
 // window less 48 px (see `sidebar.scss`)

@@ -261,11 +261,14 @@
          (when (and (or colorpalette? textpalette?) (not hide-ui?))
            @palete-size)}]
 
-       ;; the keys a finger has no keyboard for, above the palette
-       [:> touch-bar* {:panels (when compact panels)
-                       :compact compact
-                       :palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
-                                       @palete-size)}]]]
+       ;; the keys a finger has no keyboard for, above the palette; over
+       ;; the maximized timeline outside the window of the canvas, which
+       ;; would cut it (see below)
+       (when-not ^boolean pip?
+         [:> touch-bar* {:panels (when compact panels)
+                         :compact compact
+                         :palette-size (when (and (or colorpalette? textpalette?) (not hide-ui?))
+                                         @palete-size)}])]]
 
      (when ^boolean timeline?
        [:> timeline*])
@@ -276,6 +279,12 @@
        [:> cw/canvas-window* {:frame frame
                               :on-change on-frame-change
                               :on-commit on-frame-commit}])
+
+     ;; the touch bar over the maximized timeline and the window of the
+     ;; canvas, in front of them all, as wide as the window
+     (when ^boolean pip?
+       [:> touch-bar* {:compact compact
+                       :over-all true}])
 
      (when-not hide-ui?
        [:> sidebar* {:layout layout

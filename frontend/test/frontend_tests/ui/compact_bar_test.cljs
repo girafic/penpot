@@ -106,6 +106,20 @@
           (thd/act #(reset! refs/workspace-edit-path {path-id {:selection {:nodes #{} :segments #{} :handlers #{}}}}))
           (t/is (nil? (delete)) "none selected: no key"))))))
 
+(t/deftest the-bar-floats-over-the-maximized-timeline
+  ;; the canvas in a window of its own over the maximized timeline would
+  ;; cut the bar: it floats over the whole window then (see `workspace*`)
+  (thd/with-dom
+    (fn [{:keys [root document]}]
+      (with-redefs [touch/touch-ui (l/atom true)]
+        (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false :overAll true}))
+        (let [anchor (.-parentElement (.querySelector document "[role=toolbar]"))]
+          (t/is (re-find #"over-all" (.-className anchor)) "over it all")))
+      (with-redefs [touch/touch-ui (l/atom true)]
+        (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+        (let [anchor (.-parentElement (.querySelector document "[role=toolbar]"))]
+          (t/is (not (re-find #"over-all" (.-className anchor))) "over the canvas"))))))
+
 (t/deftest the-delete-key-removes-a-guide-a-finger-tapped
   ;; a finger hovers nothing: a tap picks a guide (see `viewport.guides`),
   ;; and the key of the touch bar removes it as the Delete key does

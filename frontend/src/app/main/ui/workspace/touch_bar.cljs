@@ -309,9 +309,11 @@
   `panels` that float over the canvas (`:left`, `:right`), not under
   it; where a finger dropped it otherwise. On a tablet in a narrow window
   (`compact`) it shows from the start, with the buttons of the panels.
+  Over the maximized timeline (`over-all`) it floats over the whole
+  window, in front of the timeline and of the window of the canvas.
   Upright, it stands at the middle of the start of the canvas until a
   finger drags it; dragged, it turns round its middle."
-  [{:keys [palette-size panels compact]}]
+  [{:keys [palette-size panels compact over-all]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
         node-ref   (mf/use-ref nil)
         [place drag] (use-drag-place node-ref)
@@ -372,7 +374,7 @@
             (hold! latch key false)))))
 
     (when (or touch-ui? compact)
-      [:div {:class (stl/css :touch-anchor)
+      [:div {:class (stl/css-case :touch-anchor true :over-all over-all)
              :data-open-left (contains? panels :left)
              :data-open-right (contains? panels :right)
              :data-vertical vertical?
