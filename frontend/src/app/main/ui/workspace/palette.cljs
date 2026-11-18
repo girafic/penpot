@@ -37,22 +37,26 @@
 (def ^:private ref:viewport
   (l/derived :vport refs/workspace-local))
 
-(defn- calculate-palette-style
+(defn calculate-palette-style
   "Where the palette sits under the canvas: between the sidebars, or,
   while they float over the canvas (`compact`, a tablet in a narrow
-  window), as wide as the canvas."
+  window), inside the box of the canvas as they are, clear of its ruler
+  (see `--compact-left-start` in `workspace.scss`)."
   [rulers? compact]
-  (let [left-sidebar           (dom/get-element "left-sidebar-aside")
-        left-sidebar-size      (-> (dom/get-data left-sidebar "width")
-                                   (d/parse-integer))
-        rulers-width           (if rulers? 22 0)
-        min-left-sidebar-width left-sidebar-default-width
-        left-padding           4
-        sidebar-width          (if compact 0 (or left-sidebar-size min-left-sidebar-width))
-        calculate-padding-left (+ rulers-width sidebar-width left-padding 1)]
+  (if compact
+    #js {"paddingLeft" "var(--compact-left-start)"
+         "paddingRight" "var(--compact-right-start)"}
+    (let [left-sidebar           (dom/get-element "left-sidebar-aside")
+          left-sidebar-size      (-> (dom/get-data left-sidebar "width")
+                                     (d/parse-integer))
+          rulers-width           (if rulers? 22 0)
+          min-left-sidebar-width left-sidebar-default-width
+          left-padding           4
+          sidebar-width          (or left-sidebar-size min-left-sidebar-width)
+          calculate-padding-left (+ rulers-width sidebar-width left-padding 1)]
 
-    #js {"paddingLeft" (dm/str calculate-padding-left "px")
-         "paddingRight" (if compact "4px" "322px")}))
+      #js {"paddingLeft" (dm/str calculate-padding-left "px")
+           "paddingRight" "322px"})))
 
 (mf/defc palette*
   [{:keys [layout on-change-size compact]}]
@@ -176,6 +180,7 @@
     [:section {:class (stl/css :palette-wrapper)
                :id "palette-wrapper"
                :style  (calculate-palette-style rulers? compact)
+               :data-compact (boolean compact)
                :aria-label (tr "workspace.toolbar.palette-bar")
                :data-testid "palette"}
      (when-not ^boolean read-only?

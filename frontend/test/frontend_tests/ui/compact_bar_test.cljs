@@ -16,6 +16,7 @@
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.workspace.compact-bar :as cb]
+   [app.main.ui.workspace.palette :as palette]
    [app.main.ui.workspace.touch-bar :as touch-bar]
    [app.util.storage :as storage]
    [app.util.touch :as touch]
@@ -49,6 +50,13 @@
         (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
         (t/is (some? (.querySelector document "[role=toolbar]")) "the bar, once a finger touched")
         (t/is (nil? (.querySelector document "[data-panel]")) "with no buttons of panels")))))
+
+(t/deftest the-palette-keeps-inside-the-box-of-the-canvas
+  ;; the box keeps a margin from the window, the ruler on its left: the
+  ;; palette keeps clear of them as the panels do
+  (let [style (palette/calculate-palette-style true true)]
+    (t/is (= "var(--compact-left-start)" (unchecked-get style "paddingLeft")))
+    (t/is (= "var(--compact-right-start)" (unchecked-get style "paddingRight")))))
 
 (t/deftest the-bar-turns-upright-and-back
   ;; upright by the edge of the screen a hand holds its keys as the

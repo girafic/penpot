@@ -22,6 +22,12 @@
   gap: var(--sp-s);
 }
 
+// on a tablet in a narrow window: as far from the bottom of the box of the
+// canvas as the panels that float over it (see `workspace.scss`)
+.palette-wrapper[data-compact="true"] {
+  padding-block-end: calc(var(--compact-canvas-margin) + var(--compact-panel-margin));
+}
+
 // `right` and `width` stay physical: they are the transitioned properties.
 .palettes {
   // Above .viewport-overlays (z-index 1), which covers the whole viewport.
