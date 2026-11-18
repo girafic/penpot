@@ -419,9 +419,13 @@
   (entry-shown? (title-entry frame) view zoom selected?))
 
 (mf/defc frame-titles*
+  "The titles of the boards on the page, in view; under the rulers
+  (`clip-rulers`, those the render engine draws on the canvas), as the
+  boards are: a title of a board that begins under a ruler showed over
+  it."
   {::mf/wrap [mf/memo]}
   [{:keys [objects base-objects zoom vbox selected focus is-show-artboard-names
-           on-frame-enter on-frame-leave on-frame-select]}]
+           on-frame-enter on-frame-leave on-frame-select clip-rulers]}]
   (let [selected       (or selected #{})
         ;; once a render, not once a board
         view           (mf/with-memo [vbox] (title-view vbox))
@@ -478,7 +482,9 @@
                               true)]]
           #(run! events/unlistenByKey keys))))
 
-    [:g.frame-titles.blurrable
+    [:g.frame-titles.blurrable {:clip-path (when clip-rulers "url(#clip-frame-titles)")}
+     (when clip-rulers
+       [:> rulers/rulers-clip-path* {:id "clip-frame-titles" :vbox vbox :zoom zoom}])
      (for [{:keys [frame] :as entry} entries
            :let [id (:id frame)]
            :when (and (or (empty? focus) (contains? focus id))

@@ -954,7 +954,8 @@
            :on-frame-enter on-frame-enter
            :on-frame-leave on-frame-leave
            :on-frame-select on-frame-select
-           :focus focus}])
+           :focus focus
+           :clip-rulers show-rulers?}])
 
        (when show-prototypes?
          [:> widgets/frame-flows*

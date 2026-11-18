@@ -130,3 +130,21 @@
       (show! true)
       (show! false)
       (t/is (= [] (calls))))))
+
+(mf/defc titles-in-svg*
+  {::mf/private true}
+  [{:keys [clip]}]
+  [:svg
+   [:> widgets/frame-titles* {:objects {} :base-objects {} :zoom 1 :vbox vbox :clip-rulers clip}]])
+
+(t/deftest the-titles-keep-under-the-rulers
+  ;; the render engine draws the rulers on the canvas: a title of a board
+  ;; that begins under the ruler on the left showed over it (user, 11-18)
+  (thd/with-dom
+    (fn [{:keys [root document]}]
+      (thd/render! root (mf/element titles-in-svg* #js {:clip true}))
+      (let [g (.querySelector document "g.frame-titles")]
+        (t/is (= "url(#clip-frame-titles)" (.getAttribute g "clip-path")) "clipped to the canvas inside the rulers")
+        (t/is (some? (.querySelector document "#clip-frame-titles rect"))))
+      (thd/render! root (mf/element titles-in-svg* #js {:clip false}))
+      (t/is (nil? (.getAttribute (.querySelector document "g.frame-titles") "clip-path")) "no rulers: none"))))
