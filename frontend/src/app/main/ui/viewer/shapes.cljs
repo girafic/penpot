@@ -129,11 +129,11 @@
     :navigate
     (when-let [frame-id (:destination interaction)]
       (let [viewer-section (dom/get-element "viewer-section")
-            scroll (if (:preserve-scroll interaction)
-                     (dom/get-scroll-pos viewer-section)
-                     0)]
+            from   (or (dom/get-scroll-pos viewer-section) 0)
+            scroll (if (:preserve-scroll interaction) from 0)]
+        ;; the board that leaves, as far as it was scrolled
         (st/emit! (dv/set-nav-scroll scroll)
-                  (dv/go-to-frame frame-id (:animation interaction)))))
+                  (dv/go-to-frame frame-id (:animation interaction) (- from scroll)))))
 
     :open-overlay
     (let [manual?                    (= :manual (:overlay-pos-type interaction))

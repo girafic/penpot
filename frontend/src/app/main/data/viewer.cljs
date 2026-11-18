@@ -1178,10 +1178,16 @@
         (rx/of (rt/nav :viewer (dvc/board-params params index)))))))
 
 (defn go-to-frame
+  "The board `frame-id`, with `animation` from the one shown; that one was
+  scrolled `nav-shift` px further than this one will be (see
+  `viewer/alone-offset`): it leaves as it showed."
   ([frame-id]
    (go-to-frame frame-id nil))
 
   ([frame-id animation]
+   (go-to-frame frame-id animation nil))
+
+  ([frame-id animation nav-shift]
    (dm/assert!
     "expected valid parameters"
     (and (uuid? frame-id)
@@ -1205,7 +1211,8 @@
            (assoc-in [:viewer-animations (:id frame)]
                      {:kind :go-to-frame
                       :orig-frame-id (:id frame)
-                      :animation animation}))))
+                      :animation animation
+                      :nav-shift nav-shift}))))
 
      ptk/WatchEvent
      (watch [_ state _]

@@ -247,6 +247,7 @@
    [frontend-tests.util.dom.dnd-test]
    [frontend-tests.viewer-backdrop-test]
    [frontend-tests.viewer-background-test]
+   [frontend-tests.viewer-change-place-test]
    [frontend-tests.viewer-fixed-pins-test]
    [frontend-tests.viewer-hotspots-test]
    [frontend-tests.viewer-overlay-test]
@@ -517,6 +518,7 @@
    'frontend-tests.util-zip-test
    'frontend-tests.viewer-backdrop-test
    'frontend-tests.viewer-background-test
+   'frontend-tests.viewer-change-place-test
    'frontend-tests.viewer-fixed-pins-test
    'frontend-tests.viewer-hotspots-test
    'frontend-tests.viewer-sticky-boxes-test

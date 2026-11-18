@@ -183,6 +183,38 @@
                              (- (:y size) (:y1 selrect))))]
     (gpt/point delta-x delta-y)))
 
+(defn alone-offset
+  "Where a board `size` (px) sits in the wrapper of a change of boards,
+  `wrapper` (see `calculate-wrapper`), from its top left corner: where
+  it shows alone in the section of the view mode, `screen` px (its client
+  size), the section placing it in the middle of what it fits in and at
+  the start of what it is longer than; `shift` px higher, the board that
+  leaves (see `nav-shift`). Centered in the wrapper both would jump: the
+  shorter one by half the difference of their heights."
+  [size wrapper screen shift]
+  (let [axis (fn [k] (max 0 (/ (- (min (get wrapper k) (get screen k)) (get size k)) 2)))]
+    (gpt/point (axis :width) (- (axis :height) (or shift 0)))))
+
+(defn container-style
+  "The style of the container of a board `size` in the wrapper of a
+  change of boards (see `alone-offset`); in a device (no `screen`) at
+  the top of its screen (see `.in-device`), `shift` px higher."
+  [size wrapper screen shift]
+  (let [style #js {:width (:width size) :height (:height size) :position "relative"}]
+    (cond
+      (and (some? screen) (some? wrapper))
+      (let [offset (alone-offset size wrapper screen shift)]
+        (doto style
+          (unchecked-set "alignSelf" "start")
+          (unchecked-set "justifySelf" "start")
+          (unchecked-set "left" (:x offset))
+          (unchecked-set "top" (:y offset))))
+
+      (and (number? shift) (not (zero? shift)))
+      (doto style (unchecked-set "top" (- shift)))
+
+      :else style)))
+
 (defn- calculate-wrapper
   [size1 size2 zoom]
   (cond
@@ -485,7 +517,7 @@
   {::mf/wrap-props false}
   [{:keys [wrapper-size orig-frame orig-viewport-ref orig-size page file users current-viewport-ref
            size frame interactions-mode overlays zoom section index animated sound fixed-drop scroll
-           on-screen overlay-drop]}]
+           on-screen overlay-drop screen orig-shift]}]
 
   [:*
    [:& viewer-pagination-and-sidebar
@@ -504,11 +536,11 @@
     [:div {:class (stl/css :viewer-clipper)}
 
      (when orig-frame
+       ;; each where it shows alone, the one that leaves as far as it
+       ;; was scrolled (see `alone-offset`)
        [:div {:class (stl/css :viewport-container)
               :ref orig-viewport-ref
-              :style {:width (:width orig-size)
-                      :height (:height orig-size)
-                      :position "relative"}}
+              :style (container-style orig-size wrapper-size screen orig-shift)}
 
         [:> interactions/viewport*
          {:frame orig-frame
@@ -523,9 +555,7 @@
 
      [:div {:class (stl/css :viewport-container)
             :ref current-viewport-ref
-            :style {:width (:width size)
-                    :height (:height size)
-                    :position "relative"}}
+            :style (container-style size wrapper-size screen nil)}
 
       [:> animated-viewport*
        {:frame frame
@@ -1418,6 +1448,10 @@
               :fixed-drop (when drops? (fixed-drop frame screen))
               :on-screen on-screen?
               :overlay-drop overlay-drop
+              ;; the boards of a change where each shows alone (see
+              ;; `alone-offset`); in a device at the top of its screen
+              :screen (when (nil? device-layout) (:viewport-size local))
+              :orig-shift (:nav-shift (d/seek :orig-frame-id (vals current-animations)))
               ;; containers scroll in the prototype, with WASM (see
               ;; `use-scroll-ref`)
               :scroll (and wasm? (= section :interactions))}]]))]
