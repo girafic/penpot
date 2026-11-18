@@ -326,13 +326,13 @@
                        state (ptk/update event state)]
                    [state (some-> (watch-events (first (watch-events event state)) state) first deref)]))
         [picked {:keys [id params options]}] (set-to "macbook" "light")]
-    (t/is (= {:choice "macbook" :finish "light"} (dv/device picked)))
+    (t/is (= {:choice "macbook" :finish "light" :fit "width"} (dv/device picked)))
     (t/is (= :viewer id))
     (t/is (= ["macbook" "light" "fit"] ((juxt :device :device-color :zoom) params)) "other params kept")
     (t/is (true? (::rt/replace options)))
     (t/is (not (contains? (:params (second (set-to "ipad" "dark"))) :device-color))
           "dark is the default")
-    (t/is (= {:choice "none" :finish "dark"} (dv/device (first (set-to "toaster" "pink"))))
+    (t/is (= {:choice "none" :finish "dark" :fit "width"} (dv/device (first (set-to "toaster" "pink"))))
           "a choice it does not know is none")
     (let [framed (assoc-in state [:route :params :query :device] "ipad")
           event  (dv/set-device "none" "dark")
@@ -355,9 +355,9 @@
     (t/testing "it starts with the device of its URL, else the one kept"
       (let [init (fn [query] (dv/device (ptk/update (dv/initialize {:file-id page-id})
                                                     {:route {:params {:query query}}})))]
-        (t/is (= {:choice "watch" :finish "light"} (init {})))
-        (t/is (= {:choice "ipad" :finish "dark"} (init {:device "ipad"})))
-        (t/is (= {:choice "none" :finish "dark"} (init {:preview "true"}))
+        (t/is (= {:choice "watch" :finish "light" :fit "width"} (init {})))
+        (t/is (= {:choice "ipad" :finish "dark" :fit "width"} (init {:device "ipad"})))
+        (t/is (= {:choice "none" :finish "dark" :fit "width"} (init {:preview "true"}))
               "the preview says its own")))
     (swap! storage/user (fn [kept]
                           (reduce (fn [kept [k v]] (if (some? v) (assoc kept k v) (dissoc kept k)))
