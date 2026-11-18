@@ -246,3 +246,35 @@
     (t/is (< (:x (first (bands closed))) (get-in closed [:body :x])) "the half behind past the hinge")
     (t/is (= 3 (count (bands open))) "open, two halves and the hinge between")
     (t/is (empty? (:cutouts open)) "nothing over the open screen")))
+
+(t/deftest a-board-fitted-in-a-device-shows-whole
+  ;; fitted (the device menu): as drawn, the screen as wide as the board
+  ;; (\"width\"); as high as it (\"height\"); round the whole board, in
+  ;; its middle, never scrolling (\"whole\"); in the device's proportions
+  (let [phone (dvd/resolve-device "iphone-island" 402 1814)]
+    (t/is (= 874 (:screen-h phone)) "as wide as the board, it scrolls")
+    (t/is (= phone (dvd/fit-screen phone 402 1814 "width")) "to its width: as drawn")
+    (t/is (= {:kind :iphone-island :landscape? false :screen-w 835 :screen-h 1814 :fit "whole"}
+             (dvd/fit-screen phone 402 1814 "whole"))
+          "a long board whole: the screen as high, wider, the board in its middle")
+    (t/is (= [835 1814] ((juxt :screen-w :screen-h) (dvd/fit-screen phone 402 1814 "height")))
+          "to its height: as high"))
+  (let [slide (dvd/resolve-device "iphone-island" 1920 1080)
+        whole (dvd/fit-screen slide 1920 1080 "whole")
+        high  (dvd/fit-screen slide 1920 1080 "height")]
+    (t/is (and (:landscape? whole) (< (:screen-h slide) 1080)) "a slide in a phone on its side: cut below")
+    (t/is (and (= 1080 (:screen-h whole)) (> (:screen-w whole) 1920))
+          "whole, the phone wider than the slide")
+    (t/is (= (select-keys whole [:screen-w :screen-h]) (select-keys high [:screen-w :screen-h]))
+          "higher than the phone is for its width: as high, the same"))
+  (let [wide (dvd/resolve-device "iphone-island" 600 874)
+        high (dvd/fit-screen wide 600 874 "height")]
+    (t/is (= [402 874] ((juxt :screen-w :screen-h) high))
+          "a board wider than a phone is for its height, to its height: narrower, it scrolls across")
+    (t/is (= (assoc wide :fit "whole") (dvd/fit-screen wide 600 874 "whole"))
+          "whole: its screen holds it already, the board in its middle"))
+  (t/is (= {:kind :ipad :landscape? false :screen-w 834 :screen-h 1112 :fit "whole"}
+           (dvd/fit-screen (dvd/resolve-device "ipad" 834 1112) 834 1112 "whole"))
+        "a board of one of its sizes fills it as before")
+  (t/is (= ["width" "height" "whole" "width"] (mapv dvd/parse-fit ["width" "height" "whole" "true"])))
+  (t/is (nil? (some-> (dvd/resolve-device "none" 402 874) (dvd/fit-screen 402 874 "whole"))) "no device, nothing to fit"))

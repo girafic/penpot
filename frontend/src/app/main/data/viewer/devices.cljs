@@ -195,6 +195,47 @@
         (when-let [kind (some #{(keyword choice)} kinds)]
           (device-of kind bw bh))))))
 
+(def fits
+  "How a board fits in its device: its screen as wide as the board, the
+  board scrolling in a lower one (\"width\", as it is drawn); as high,
+  the board scrolling across in a narrower one (\"height\"); round the
+  whole board (\"whole\"). See `fit-screen`."
+  ["width" "height" "whole"])
+
+(defn parse-fit
+  "`fit` when it is one of `fits`, else \"width\"."
+  [fit]
+  (if (some #{fit} fits) fit "width"))
+
+(defn fit-screen
+  "`device` (see `resolve-device`, as wide as the board) with the screen
+  of `fit` (one of `fits`) for a board `bw` × `bh`, in the device's own
+  proportions: \"height\", as high as the board; \"whole\", its own
+  when the board fits in it (one of its sizes fills it), else as high as
+  the board and wider for one higher than the device is for its width,
+  else as wide and higher, the board in its middle, never scrolling.
+  Fitted, `:fit` says how; round the board the screen shows its
+  background."
+  [{:keys [kind landscape? screen-w screen-h] :as device} bw bh fit]
+  (let [ratio (get-in specs [kind :ratio])
+        ratio (when (some? ratio) (if landscape? (/ 1 ratio) ratio))]
+    (cond
+      (not (and (some? ratio) (number? bw) (number? bh) (pos? bw) (pos? bh)
+                (contains? #{"height" "whole"} fit)))
+      device
+
+      (= "height" fit)
+      (assoc device :screen-w (mth/ceil (/ bh ratio)) :screen-h bh :fit fit)
+
+      (and (>= screen-w bw) (>= screen-h bh))
+      (assoc device :fit fit)
+
+      (> (/ bh bw) ratio)
+      (assoc device :screen-w (mth/ceil (/ bh ratio)) :screen-h bh :fit fit)
+
+      :else
+      (assoc device :screen-w bw :screen-h (mth/ceil (* bw ratio)) :fit fit))))
+
 (defn first-screen-h
   "How high the first screen of a board `bw` × `bh` is, where its layers
   fixed when scrolling sit: the screen of the device \"auto\" gives it,

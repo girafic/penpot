@@ -148,6 +148,18 @@
            :device (device-held (name (:kind device)) width height hold)})
         {:frame-id (:id frame) :device (dvd/turn device) :turned? true}))))
 
+(defn fitted
+  "`shown` (see `shown`) with its device fitted round the board it shows,
+  one of `frames`, as `fit` says (see `dvd/fit-screen`). A board turned to
+  the screen of a device is as wide as it already, and stays."
+  [{:keys [frame-id device turned?] :as shown} frames fit]
+  (if (or (nil? device) (true? turned?) (= "width" (dvd/parse-fit fit)))
+    shown
+    (let [{:keys [width height]} (:selrect (d/seek #(= frame-id (:id %)) frames))]
+      (cond-> shown
+        (and (number? width) (number? height))
+        (update :device dvd/fit-screen width height fit)))))
+
 (defn next-hold
   "The hold after a turn of `device`, the one the board `frame` shows in
   (see `shown`): the other way than it stands, or nil when that is the

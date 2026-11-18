@@ -45,11 +45,21 @@
     "light"         (tr "viewer.device.light")
     (tr "viewer.device.none")))
 
+(defn- fit-label
+  "The name of how a board fits in its device (one of `dvd/fits`)."
+  [fit]
+  (case fit
+    "height" (tr "viewer.device.fit-height")
+    "whole"  (tr "viewer.device.fit-whole")
+    (tr "viewer.device.fit-width")))
+
 (mf/defc device-items*
   "The rows of a menu of the devices, `choice` and `finish` ticked: no
-  device, automatic, each device, then its colors once there is one.
-  `on-choice` and `on-finish` get what a row picks."
-  [{:keys [choice finish on-choice on-finish]}]
+  device, automatic, each device, then its colors once there is one,
+  and, with `on-fit`, how a board fits in it (`fit`, one of `dvd/fits`,
+  see `dvd/fit-screen`). `on-choice`, `on-finish` and `on-fit` get what a
+  row picks."
+  [{:keys [choice finish fit on-choice on-finish on-fit]}]
   (let [pick-choice (mf/use-fn
                      (mf/deps on-choice)
                      (fn [event]
@@ -57,7 +67,12 @@
         pick-finish (mf/use-fn
                      (mf/deps on-finish)
                      (fn [event]
-                       (on-finish (dom/get-data (dom/get-current-target event) "value"))))]
+                       (on-finish (dom/get-data (dom/get-current-target event) "value"))))
+        pick-fit    (mf/use-fn
+                     (mf/deps on-fit)
+                     (fn [event]
+                       (on-fit (dom/get-data (dom/get-current-target event) "value"))))
+        fit         (dvd/parse-fit fit)]
     ;; no device and automatic, then the devices
     [:*
      (for [item (take 2 dvd/choices)]
@@ -84,7 +99,17 @@
                                 :value item
                                 :radio true
                                 :checked (= finish item)
-                                :on-click pick-finish}])])]))
+                                :on-click pick-finish}])
+        (when (fn? on-fit)
+          [:*
+           [:li {:class (stl/css :separator) :role "separator"}]
+           (for [item dvd/fits]
+             [:> check-menu-item* {:key item
+                                   :label (fit-label item)
+                                   :value item
+                                   :radio true
+                                   :checked (= fit item)
+                                   :on-click pick-fit}])])])]))
 
 (mf/defc device-menu*
   "The menu of the devices in the header of the view mode, for the
@@ -92,7 +117,7 @@
   (a phone or a tablet), the button that turns it on its side or stands
   it up again (see `dv/turn-device`)."
   [{:keys [device turns]}]
-  (let [{:keys [choice finish]} device
+  (let [{:keys [choice finish fit]} device
         choice (dvd/parse-choice choice)
         finish (dvd/parse-finish finish)
         open*  (mf/use-state false)
@@ -113,6 +138,10 @@
                    (fn [finish]
                      (reset! open* false)
                      (st/emit! (dv/set-device choice finish))))
+        on-fit    (mf/use-fn
+                   (fn [fit]
+                     (reset! open* false)
+                     (st/emit! (dv/set-device-fit fit))))
         on-turn   (mf/use-fn #(st/emit! dv/turn-device))]
     [:div {:class (stl/css :device-menu)}
      [:button {:type "button"
@@ -134,8 +163,10 @@
                          :class (stl/css :menu)}
       [:> device-items* {:choice choice
                          :finish finish
+                         :fit fit
                          :on-choice on-choice
-                         :on-finish on-finish}]]
+                         :on-finish on-finish
+                         :on-fit on-fit}]]
      (when (true? turns)
        [:> icon-button* {:variant "ghost"
                          :icon i/turn-device

@@ -6364,6 +6364,18 @@ msgid "viewer.device.dark"
 msgstr "Dark"
 
 #: src/app/main/ui/viewer/device_menu.cljs
+msgid "viewer.device.fit-height"
+msgstr "Fit to height"
+
+#: src/app/main/ui/viewer/device_menu.cljs
+msgid "viewer.device.fit-whole"
+msgstr "Fit the whole board"
+
+#: src/app/main/ui/viewer/device_menu.cljs
+msgid "viewer.device.fit-width"
+msgstr "Fit to width"
+
+#: src/app/main/ui/viewer/device_menu.cljs
 msgid "viewer.device.imac"
 msgstr "iMac"
 

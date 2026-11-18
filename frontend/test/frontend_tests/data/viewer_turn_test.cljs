@@ -214,3 +214,23 @@
         wide    (board "Menu (landscape)" 874 402)
         frames  [(get objects (cthi/id :menu)) wide]]
     (t/is (= objects (dvt/turn-objects objects frames "iphone-island" :landscape)))))
+
+(t/deftest a-board-shown-fitted-in-its-device
+  ;; fitted, the device round the board shown (see `dvd/fit-screen`); a
+  ;; board turned to the screen of a device is as wide as it already
+  (let [long   (board "Full menu" 402 1814)
+        frames [long]
+        shown  (dvt/shown frames long "iphone-island" nil)
+        fitted (dvt/fitted shown frames "whole")]
+    (t/is (= 874 (get-in shown [:device :screen-h])) "as it is, it scrolls")
+    (t/is (= [835 1814] [(get-in fitted [:device :screen-w]) (get-in fitted [:device :screen-h])])
+          "whole, the screen round it")
+    (t/is (= (:frame-id shown) (:frame-id fitted)))
+    (t/is (= shown (dvt/fitted shown frames "width")) "to its width, as it is")
+    (t/is (= shown (dvt/fitted shown frames nil)) "as it is by default"))
+  (let [menu   (board "Menu" 402 874)
+        frames [menu]
+        turned (dvt/shown frames menu "iphone-island" :landscape)]
+    (t/is (:turned? turned))
+    (t/is (= turned (dvt/fitted turned frames "whole")) "turned to the screen, it stays"))
+  (t/is (= {:frame-id :x :device nil} (dvt/fitted {:frame-id :x :device nil} [] "whole")) "no device"))

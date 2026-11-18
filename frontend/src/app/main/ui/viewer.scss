@@ -132,6 +132,23 @@
   background-color: var(--color-static-black);
 }
 
+// fitted in its device (see `dvd/fit-screen`): the whole board in the
+// middle of the screen, or as high as it, scrolling across when wider;
+// round it its background
+.viewer-section.in-device.device-fit {
+  align-items: center;
+  background-color: var(--fit-color, var(--color-static-black));
+}
+
+.viewer-section.in-device.device-fit-height {
+  overflow-x: auto;
+  background-color: var(--fit-color, var(--color-static-black));
+}
+
+.viewer-section.in-device.device-fit .viewer-clipper {
+  place-items: center;
+}
+
 // a board that leaves for a longer one stays at the top of the screen
 .viewer-section.in-device .viewer-clipper {
   place-items: start center;

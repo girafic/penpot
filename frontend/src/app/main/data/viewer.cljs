@@ -612,9 +612,11 @@
 ;; --- Devices
 ;;
 ;; The view mode can show its boards in a device (see
-;; `app.main.data.viewer.devices`): the one picked, `{:choice :finish}`,
-;; kept in the URL (`device`, `device-color`) and, in a view mode of its
-;; own, for the next time; the preview of the prototype tells its own.
+;; `app.main.data.viewer.devices`): the one picked, `{:choice :finish
+;; :fit}`, kept in the URL (`device`, `device-color`, `device-fit`) and, in
+;; a view mode of its own, for the next time; the preview of the prototype
+;; tells its own. Fitted to its height or whole, a board shows in the
+;; device's own proportions (see `dvd/fit-screen`).
 ;; While one shows, the board is as wide as its screen: the zoom of the
 ;; menus and shortcuts rests, their zoom type kept for when it goes.
 
@@ -631,11 +633,13 @@
 
       (or (some? choice) preview?)
       {:choice (dvd/parse-choice choice)
-       :finish (dvd/parse-finish (rt/get-query-param params :device-color))}
+       :finish (dvd/parse-finish (rt/get-query-param params :device-color))
+       :fit (dvd/parse-fit (rt/get-query-param params :device-fit))}
 
       :else
       {:choice (dvd/parse-choice (get storage/user ::device))
-       :finish (dvd/parse-finish (get storage/user ::device-color))})))
+       :finish (dvd/parse-finish (get storage/user ::device-color))
+       :fit (dvd/parse-fit (get storage/user ::device-fit))})))
 
 (defn phone?
   "Whether the view mode in `state` shows on a phone: its boards as wide
@@ -686,7 +690,8 @@
     (when (and (some? choice) (not= "none" choice) (= :interactions section) (some? frame)
                ;; a board that fills the screen of a tablet has none
                (not (fills-screen? state)))
-      (:device (dvt/shown (:all-frames (shown-page state)) frame choice hold)))))
+      (let [frames (:all-frames (shown-page state))]
+        (:device (dvt/fitted (dvt/shown frames frame choice hold) frames (:fit (device state))))))))
 
 (defn- device-zoom
   "The zoom of the board shown as wide as the screen of its device (the
@@ -727,15 +732,18 @@
   (ptk/reify ::update-device-querystring
     ptk/WatchEvent
     (watch [_ state _]
-      (let [{:keys [choice finish]} (device state)
+      (let [{:keys [choice finish fit]} (device state)
             params   (rt/get-params state)
             framed?  (and (some? choice) (not= "none" choice))
-            expected (cond-> (dissoc params :device :device-color)
+            expected (cond-> (dissoc params :device :device-color :device-fit)
                        framed?
                        (assoc :device choice)
 
                        (and framed? (= "light" finish))
-                       (assoc :device-color finish))]
+                       (assoc :device-color finish)
+
+                       (and framed? (not= "width" (dvd/parse-fit fit)))
+                       (assoc :device-fit fit))]
         ;; as the zoom: only when the URL does not say it already
         (when (not= params expected)
           (rx/of (rt/nav :viewer expected {::rt/replace true})))))))
@@ -750,7 +758,8 @@
     (ptk/reify ::set-device
       ptk/UpdateEvent
       (update [_ state]
-        (assoc-in state [:viewer-local :device] {:choice choice :finish finish}))
+        (update-in state [:viewer-local :device]
+                   (fn [{:keys [fit]}] {:choice choice :finish finish :fit (dvd/parse-fit fit)})))
 
       ptk/WatchEvent
       (watch [_ _ _]
@@ -760,6 +769,26 @@
       (effect [_ state _]
         (when-not (preview? state)
           (swap! storage/user assoc ::device choice ::device-color finish))))))
+
+(defn set-device-fit
+  "The boards fitted in their device as `fit` says (one of `dvd/fits`,
+  see `dvd/fit-screen`): kept in the URL and, in a view mode of its own,
+  for the next time."
+  [fit]
+  (let [fit (dvd/parse-fit fit)]
+    (ptk/reify ::set-device-fit
+      ptk/UpdateEvent
+      (update [_ state]
+        (assoc-in state [:viewer-local :device :fit] fit))
+
+      ptk/WatchEvent
+      (watch [_ _ _]
+        (rx/of update-device-querystring))
+
+      ptk/EffectEvent
+      (effect [_ state _]
+        (when-not (preview? state)
+          (swap! storage/user assoc ::device-fit fit))))))
 
 (def turn-device
   "The device of the view mode turned a quarter, on its side or standing

@@ -645,7 +645,7 @@
         ;; board, the device drawn round it in a stage of its own; held
         ;; the other way than a board stands, a phone or a tablet shows
         ;; it turned, or its counterpart (see `dvt/shown`)
-        {device-choice :choice device-finish :finish device-hold :hold} (:device local)
+        {device-choice :choice device-finish :finish device-hold :hold device-fit :fit} (:device local)
         ;; on a phone the board fills its screen, no device round it, no
         ;; bars (see `phone-sheet/phone-sheet*`); held the other way than
         ;; a board stands, the phone shows it turned or its counterpart, as
@@ -702,9 +702,12 @@
 
         frames    (:frames page)
         frame     (show-board drawn)
-        shown     (mf/with-memo [base-page drawn section turn-choice turn-hold]
+        shown     (mf/with-memo [base-page drawn section turn-choice turn-hold device-fit fills?]
                     (when (and (= section :interactions) (some? drawn))
-                      (dvt/shown (:all-frames base-page) drawn turn-choice turn-hold)))
+                      ;; fitted to its height or whole, in the device's
+                      ;; own proportions (see `dvd/fit-screen`)
+                      (cond-> (dvt/shown (:all-frames base-page) drawn turn-choice turn-hold)
+                        (not fills?) (dvt/fitted (:all-frames base-page) device-fit))))
         device    (when-not fills? (:device shown))
 
         ;; What the board on screen plays on, its timeline or the
@@ -1384,9 +1387,15 @@
                                 :data-viewer-section true
                                 :class (stl/css-case :viewer-section true
                                                      :fullscreen fullscreen?
-                                                     :in-device (some? device-layout))
+                                                     :in-device (some? device-layout)
+                                                     :device-fit (and (some? device-layout) (= "whole" (:fit device)))
+                                                     :device-fit-height (and (some? device-layout) (= "height" (:fit device))))
+                                ;; fitted, round the board its background
                                 :style (when (some? device-layout)
-                                         (dfr/screen-style device-layout))
+                                         (cond-> (dfr/screen-style device-layout)
+                                           (some? (:fit device))
+                                           (doto (unchecked-set "--fit-color"
+                                                                (or (some-> frame :fills first :fill-color) "#000")))))
                                 :on-click click-on-screen}
 
        (cond
