@@ -566,20 +566,22 @@
          (tr "workspace.libraries.colors.save-color")]])]))
 
 (defn calculate-position
-  "Calculates the style properties for the given coordinates and position"
-  [{vh :height} position x y gradient?]
+  "Calculates the style properties for the given coordinates and position.
+  Never higher than the window (`dvh`, what a tablet's browser shows), its
+  content scrolling: with a gradient it is higher than a tablet held
+  across (`calc(100vh -1rem` was no length, the picker ran over the top)."
+  [{vh :height} position x y gradient? rulers?]
   (let [;; picker size in pixels
         h (if gradient? 820 510)
         w 284
         ;; Checks for overflow outside the viewport height
         max-y   (- vh h)
-        rulers? (mf/deref refs/rulers?)
         left-offset (if rulers? 40 18)
         right-offset (+ w 40)
         top-offset (dm/str (- y 70) "px")
         bottom-offset "1rem"
-        max-height-top (str "calc(100vh - " top-offset)
-        max-height-bottom (str "calc(100vh -" bottom-offset)]
+        max-height-top (str "calc(100dvh - " top-offset " - " bottom-offset ")")
+        max-height-bottom (str "calc(100dvh - " bottom-offset " - " bottom-offset ")")]
     (cond
       (or (nil? x) (nil? y))
       #js {:left "auto" :right "16rem" :top "4rem" :maxHeight "calc(100vh - 4rem)"}
@@ -748,7 +750,8 @@
         dirty?      (mf/use-var false)
         last-change (mf/use-var nil)
         position    (d/nilv position :left)
-        style       (calculate-position vport position x y (some? (:gradient data)))
+        rulers?     (mf/deref refs/rulers?)
+        style       (calculate-position vport position x y (some? (:gradient data)) rulers?)
         active-tokens (if (object? active-tokens)
                         (mfu/bean active-tokens)
                         active-tokens)
