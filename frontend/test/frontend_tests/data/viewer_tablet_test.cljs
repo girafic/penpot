@@ -12,6 +12,7 @@
   (:require
    [app.common.uuid :as uuid]
    [app.main.data.viewer :as dv]
+   [app.main.ui.viewer.thumbnails :as thumbnails]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [potok.v2.core :as ptk]))
@@ -65,3 +66,12 @@
         "fitted, as the user asked")
   (t/is (empty? (emitted dv/refit-zoom (tablet-state 0 :device {:choice nil})))
         "a tablet at a zoom of its own keeps it, as a desktop"))
+
+(t/deftest the-thumbnails-scroll-across
+  ;; a finger moves the row of the thumbnails as the row scrolls itself
+  ;; now (user 11-18: "lässt sich nicht scrollen mit touch"); a wheel
+  ;; turned up and down scrolls it across
+  (t/is (= 120 (thumbnails/wheel-scroll 0 120)) "a wheel turned down: on")
+  (t/is (= -100 (thumbnails/wheel-scroll 0 -100)) "up: back")
+  (t/is (nil? (thumbnails/wheel-scroll 40 0)) "a trackpad across scrolls it itself")
+  (t/is (nil? (thumbnails/wheel-scroll 0 0))))

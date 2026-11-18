@@ -18,47 +18,49 @@
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.util.dom :as dom]
    [app.util.i18n :as i18n :refer [tr]]
-   [app.util.object :as obj]
    [app.util.timers :as ts]
    [rumext.v2 :as mf]))
 
-(mf/defc thumbnails-content*
-  [{:keys [children is-expanded total]}]
-  (let [container (mf/use-ref)
-        width     (mf/use-var (.. js/document -documentElement -clientWidth))
-        element-width (mf/use-var 152)
+(def ^:private thumbnail-width
+  "How wide a thumbnail of the list is, px: an arrow scrolls it by one."
+  152)
 
-        offset (mf/use-state 0)
+(defn wheel-scroll
+  "How far (px, across) a wheel turned by `dx` `dy` (its deltas) scrolls the
+  list of the thumbnails: the turn of a wheel up and down scrolls it across;
+  a trackpad that scrolls across scrolls it itself."
+  [dx dy]
+  (when (and (zero? dx) (not (zero? dy)))
+    dy))
+
+(mf/defc thumbnails-content*
+  "The thumbnails of the boards, as a grid (`is-expanded`), or in one row
+  that scrolls across: by a finger, a trackpad, a wheel and the arrows at
+  its ends (it moved by the wheel and the arrows only before, a finger
+  could not move it)."
+  [{:keys [children is-expanded]}]
+  (let [container (mf/use-ref)
+
+        scroll-by!
+        (mf/use-fn
+         (fn [dx]
+           (when-let [^js node (mf/ref-val container)]
+             (.scrollBy node #js {:left dx :behavior "smooth"}))))
 
         on-left-arrow-click
-        (fn [_]
-          (swap! offset (fn [v]
-                          (if (pos? v)
-                            (dec v)
-                            v))))
+        (mf/use-fn (mf/deps scroll-by!) #(scroll-by! (- thumbnail-width)))
 
         on-right-arrow-click
-        (fn [_]
-          (let [visible (/ @width @element-width)
-                max-val (- total visible)]
-            (swap! offset (fn [v]
-                            (if (< v max-val)
-                              (inc v)
-                              v)))))
+        (mf/use-fn (mf/deps scroll-by!) #(scroll-by! thumbnail-width))
 
-        on-scroll
-        (fn [event]
-          (let [event (dom/event->native-event event)]
-            (if (pos? (.-deltaY ^js event))
-              (on-right-arrow-click event)
-              (on-left-arrow-click event))))
+        on-wheel
+        (mf/use-fn
+         (fn [event]
+           (let [^js event (dom/event->native-event event)]
+             (when-let [dx (wheel-scroll (.-deltaX event) (.-deltaY event))]
+               (when-let [^js node (mf/ref-val container)]
+                 (set! (.-scrollLeft node) (+ (.-scrollLeft node) dx)))))))]
 
-        on-mount
-        (fn []
-          (let [dom (mf/ref-val container)]
-            (reset! width (obj/get dom "clientWidth"))))]
-
-    (mf/use-effect on-mount)
     (if is-expanded
       [:div {:class (stl/css :thumbnails-content)}
        [:div {:class (stl/css :thumbnails-list-expanded)} children]]
@@ -79,9 +81,8 @@
 
        [:div {:class (stl/css :thumbnails-list)
               :ref container
-              :on-wheel on-scroll}
-        [:div {:class (stl/css :thumbnails-list-inside)
-               :style {:right (str (* @offset 152) "px")}}
+              :on-wheel on-wheel}
+        [:div {:class (stl/css :thumbnails-list-inside)}
          children]]])))
 
 (mf/defc thumbnails-summary*
@@ -165,8 +166,7 @@
                               :on-close on-close
                               :is-expanded expanded?
                               :total (count frames)}]
-     [:> thumbnails-content* {:is-expanded expanded?
-                              :total (count frames)}
+     [:> thumbnails-content* {:is-expanded expanded?}
       (for [[i frame] (when (mf/ref-val shown-ref) (d/enumerate frames))]
         [:> thumbnail-item* {:index i
                              :key (dm/str (:id frame) "-" i)

@@ -86,12 +86,20 @@
   }
 }
 
+// one row that scrolls across, by a finger too (see
+// `thumbnails-content*`), without a bar: the arrows at its ends
 .thumbnails-list {
   grid-column: 1 / span 3;
   grid-row: 1 / span 1;
   display: flex;
   flex-wrap: nowrap;
-  overflow: hidden;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .thumbnails-list-inside {
