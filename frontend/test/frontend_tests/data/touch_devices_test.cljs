@@ -282,6 +282,41 @@
               (unchecked-set js/globalThis "PointerEvent" saved)
               (js-delete js/globalThis "PointerEvent"))))))))
 
+(t/deftest a-finger-held-on-a-part-opens-its-menu
+  ;; held on the title of a board or a handle of the selection (a part
+  ;; with its own handler): the canvas sends a right click there, where
+  ;; the finger is; a title opens the menu of its board and keeps it from
+  ;; the canvas, a handle has none and lets it come up to the canvas,
+  ;; which knows it held (it opens the menu of the selection then)
+  (thd/with-dom
+    (fn [{:keys [document window]}]
+      (let [canvas (.createElement document "div")
+            title  (.createElement document "div")
+            handle (.createElement document "div")
+            seen   (atom [])
+            saved  (unchecked-get js/globalThis "MouseEvent")
+            press  (fn [target]
+                     (let [e (js/MouseEvent. "pointerdown" #js {:bubbles true :clientX 120 :clientY 340})]
+                       (.dispatchEvent target e)
+                       #js {:nativeEvent e}))]
+        (unchecked-set js/globalThis "MouseEvent" (.-MouseEvent window))
+        (try
+          (.appendChild canvas title)
+          (.appendChild canvas handle)
+          (.appendChild (.-body document) canvas)
+          (.addEventListener title "contextmenu" (fn [e] (swap! seen conj [:title (.-clientX e) (.-clientY e)]) (.stopPropagation e)))
+          (.addEventListener canvas "contextmenu" (fn [e] (swap! seen conj [:canvas (#'vtouch/held-menu? e)])))
+          (#'vtouch/menu-on-part! (press title))
+          (t/is (= [[:title 120 340]] @seen) "the title opens its menu where the finger is, the canvas hears none")
+          (reset! seen [])
+          (#'vtouch/menu-on-part! (press handle))
+          (t/is (= [[:canvas true]] @seen) "a handle has none: up at the canvas, which knows a finger held")
+          (t/is (not (#'vtouch/held-menu? (js/MouseEvent. "contextmenu"))) "a right click is none")
+          (finally
+            (if (some? saved)
+              (unchecked-set js/globalThis "MouseEvent" saved)
+              (js-delete js/globalThis "MouseEvent"))))))))
+
 (t/deftest a-tooltip-shows-for-a-focus-of-the-keyboard-only
   ;; a tap of a finger focuses the button it taps: its tooltip stayed
   ;; there over the touch bar (a mouse shows it as it hovers)

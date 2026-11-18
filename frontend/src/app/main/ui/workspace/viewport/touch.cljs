@@ -159,6 +159,39 @@
     (.dispatchEvent target copy)
     (true? (.-penpotTaken copy))))
 
+(defn- held-menu?
+  "Whether `event` is the `contextmenu` a finger held on a part of the
+  canvas with its own handler sent there (see `menu-on-part!`)."
+  [^js event]
+  (true? (.-penpotHeld (or (.-nativeEvent event) event))))
+
+(defn- menu-on-part!
+  "The context menu of a finger held on a part of the canvas with its own
+  handler (see `replay!`): sent there as a right click there comes, the
+  title of a board or the selection opening theirs; one with none (a
+  handle) lets it come up to the canvas (see `on-menu`)."
+  [^js press]
+  (let [native (.-nativeEvent press)
+        menu   (js/MouseEvent. "contextmenu"
+                               #js {:bubbles true :cancelable true :composed true
+                                    :clientX (.-clientX native) :clientY (.-clientY native)
+                                    :screenX (.-screenX native) :screenY (.-screenY native)
+                                    :button 2})]
+    (set! (.-penpotHeld menu) true)
+    (.dispatchEvent (.-target native) menu)))
+
+(defn- selection-menu!
+  "The context menu of the selection where `event` is, or of the canvas
+  without one: a finger held on a handle of the selection (see
+  `menu-on-part!`), which has no menu of its own."
+  [^js event]
+  (let [state    @st/state
+        position (gpt/point (.-clientX event) (.-clientY event))]
+    (when-not (dm/get-in state [:workspace-global :read-only?])
+      (st/emit! (if (seq (dm/get-in state [:workspace-local :selected]))
+                  (dw/show-shape-context-menu {:position position})
+                  (dw/show-context-menu {:position position}))))))
+
 (defn- end-tool!
   "The tool a finger started ended where it is: a second finger makes a
   gesture of it."
@@ -247,7 +280,12 @@
             (set! (.-held g) nil)
             (set! (.-mode g) :menu)
             (touch/menu-opened!)
-            ((handler "menu") (.-press g))))
+            (cond
+              ;; a guide picked or dragged has none
+              (.-taken g) nil
+              ;; on a title or a handle, its own (see `menu-on-part!`)
+              (.-other g) (menu-on-part! (.-press g))
+              :else       ((handler "menu") (.-press g)))))
 
         ;; the press of the finger to what it is on: the canvas, or a
         ;; part of it with its own handler, which hears whether the finger
@@ -498,8 +536,16 @@
         on-menu
         (mf/use-fn
          (fn [event]
-           (if (seq (.-points g))
+           (cond
+             ;; held on a part with no menu of its own: the selection's
+             (held-menu? event)
+             (do (.preventDefault ^js event)
+                 (selection-menu! (or (.-nativeEvent ^js event) event)))
+
+             (seq (.-points g))
              (.preventDefault ^js event)
+
+             :else
              ((handler "menu") event))))]
 
     ;; a finger lifted where the canvas did not hear it (its element went
