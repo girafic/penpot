@@ -18,7 +18,7 @@
    [app.main.ui.components.check-menu-item :refer [check-menu-item*]]
    [app.main.ui.components.dropdown-menu :refer [dropdown-menu*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
-   [app.main.ui.ds.foundations.assets.icon :as i]
+   [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
    [app.main.ui.icons :as deprecated-icon]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
@@ -119,7 +119,13 @@
                :class (stl/css :trigger)
                :aria-haspopup "menu"
                :aria-expanded open?
+               ;; its name when only its icon shows (a narrow window)
+               :aria-label (str (tr "viewer.header.device") " " (device-label choice))
+               :title (str (tr "viewer.header.device") " " (device-label choice))
                :on-click toggle}
+      [:> icon* {:icon-id i/device
+                 :size "s"
+                 :class (stl/css :narrow-icon)}]
       [:span {:class (stl/css :title)} (tr "viewer.header.device")]
       [:span {:class (stl/css :value)} (device-label choice)]
       [:span {:class (stl/css :arrow)} deprecated-icon/arrow]]

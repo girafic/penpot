@@ -36,8 +36,27 @@
   color: var(--input-foreground-color-active);
 }
 
+// the sign of the menu, in place of its words in a narrow window (an iPad
+// held across, the preview of the workspace): the header fits
+.narrow-icon {
+  display: none;
+  flex: none;
+  color: var(--input-foreground-color-active);
+}
+
 .value {
   color: var(--input-foreground-color);
+}
+
+@media (width < 1280px) {
+  .narrow-icon {
+    display: block;
+  }
+
+  .title,
+  .value {
+    display: none;
+  }
 }
 
 .arrow {

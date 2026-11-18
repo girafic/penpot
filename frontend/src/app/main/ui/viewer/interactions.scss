@@ -33,6 +33,14 @@
   cursor: pointer;
 }
 
+// the sign of the menu, in place of its name in a narrow window (an iPad
+// held across, the preview of the workspace): the header fits
+.narrow-icon {
+  display: none;
+  flex: none;
+  color: var(--color-foreground-primary);
+}
+
 // one line, cut short when too long (a phone's header is narrow)
 .dropdown-title {
   @include use-typography("body-small");
@@ -40,6 +48,17 @@
 
   flex-grow: 1;
   color: var(--color-foreground-primary);
+}
+
+// after it: its ellipsis shows it as a block
+@media (width < 1280px) {
+  .narrow-icon {
+    display: block;
+  }
+
+  .dropdown-title {
+    display: none;
+  }
 }
 
 .label {

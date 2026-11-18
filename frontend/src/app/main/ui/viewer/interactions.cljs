@@ -321,7 +321,13 @@
                :class (stl/css :view-options)
                :aria-expanded (deref show-dropdown?)
                :aria-haspopup "menu"
+               ;; its name when only its icon shows (a narrow window)
+               :aria-label (tr "viewer.header.interactions")
+               :title (tr "viewer.header.interactions")
                :on-click toggle-dropdown}
+      [:> icon* {:icon-id i/interaction
+                 :size "s"
+                 :class (stl/css :narrow-icon)}]
       [:span {:class (stl/css :dropdown-title)} (tr "viewer.header.interactions")]
       [:> icon* {:icon-id i/arrow-down
                  :size "s"
