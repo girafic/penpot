@@ -33,7 +33,9 @@
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
-   [potok.v2.core :as ptk]))
+   [okulary.core :as l]
+   [potok.v2.core :as ptk]
+   [rumext.v2 :as mf]))
 
 (def ^:private page-id (uuid/next))
 (def ^:private board-a (uuid/next))
@@ -359,6 +361,39 @@
       (finally
         (if (some? height)
           (unchecked-set js/globalThis "innerHeight" height)
+          (js-delete js/globalThis "innerHeight"))))))
+
+(t/deftest the-keyboard-follows-the-page-scrolled-back
+  ;; iPadOS scrolls the page up under its keyboard as it opens (`resize`,
+  ;; the page less high meanwhile) and back as the page asks: only
+  ;; `scroll` comes then, with the part of the page the keyboard leaves
+  ;; (real iPad, 11-18: a layer renamed stayed under it)
+  (let [saved-vv   (unchecked-get js/globalThis "visualViewport")
+        saved-h    (unchecked-get js/globalThis "innerHeight")
+        ;; of Node, as the viewport: those of jsdom do not mix with them
+        node-event js/Event
+        vv         (js/EventTarget.)
+        inset      #(.getPropertyValue (.. ^js % -documentElement -style) "--keyboard-inset")]
+    (unchecked-set js/globalThis "innerHeight" 764)
+    (unchecked-set js/globalThis "visualViewport" vv)
+    (try
+      (thd/with-dom
+        (fn [{:keys [root document]}]
+          (with-redefs [touch/touch-ui (l/atom true)]
+            (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+            (set! (.-offsetTop vv) 0)
+            (set! (.-height vv) 356)
+            (thd/act #(.dispatchEvent vv (new node-event "scroll")))
+            (t/is (= "408px" (inset document)) "the page back under the keyboard: it is seen")
+            (set! (.-height vv) 764)
+            (thd/act #(.dispatchEvent vv (new node-event "resize")))
+            (t/is (= "" (inset document)) "the keyboard gone"))))
+      (finally
+        (if (some? saved-vv)
+          (unchecked-set js/globalThis "visualViewport" saved-vv)
+          (js-delete js/globalThis "visualViewport"))
+        (if (some? saved-h)
+          (unchecked-set js/globalThis "innerHeight" saved-h)
           (js-delete js/globalThis "innerHeight"))))))
 
 (t/deftest the-keyboard-opens-as-the-touch-ends

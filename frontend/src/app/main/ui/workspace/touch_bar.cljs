@@ -337,12 +337,18 @@
              (hold! latch key on?)
              (swap! held* (if on? conj disj) latch))))]
 
-    ;; the keyboard of the screen does not hide the text edited
+    ;; the keyboard of the screen does not hide the text edited. iPadOS
+    ;; scrolls the page up under it as it opens (its `resize`, the page
+    ;; less high meanwhile), and back as the page asks: only `scroll`
+    ;; comes then, with the part of the page the keyboard leaves
     (mf/with-effect []
       (when-let [viewport (unchecked-get g/global "visualViewport")]
-        (let [on-resize #(keep-edited-visible! viewport)]
-          (.addEventListener viewport "resize" on-resize)
-          #(.removeEventListener viewport "resize" on-resize))))
+        (let [on-change #(keep-edited-visible! viewport)]
+          (.addEventListener viewport "resize" on-change)
+          (.addEventListener viewport "scroll" on-change)
+          (fn []
+            (.removeEventListener viewport "resize" on-change)
+            (.removeEventListener viewport "scroll" on-change)))))
 
     ;; nothing stays held once the bar goes
     (mf/with-effect []
