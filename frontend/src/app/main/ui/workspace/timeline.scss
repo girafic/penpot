@@ -599,13 +599,24 @@ $header-height: $ruler-height + $row-height;
 }
 
 // The markers above the layers, under the ruler, across the view, as tall
-// as the rows start, however tall they are.
+// as the rows start, however tall they are. The line under them lies
+// under the playhead (see `.marker-playhead`): as a border it crossed it.
 .row.marker-row {
   inset-block-start: $ruler-height;
   inset-inline: 0;
   inline-size: auto;
   block-size: $row-height;
-  border-bottom: 1px solid var(--panel-border-color);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 1px;
+    background-color: var(--panel-border-color);
+    pointer-events: none;
+    z-index: deprecated.$z-index-1;
+  }
 
   .row-label {
     padding-inline-start: deprecated.$s-8;

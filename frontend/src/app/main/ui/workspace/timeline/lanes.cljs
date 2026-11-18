@@ -1077,8 +1077,9 @@
             (.fillText ctx (tick-label time) (+ x 5) 8)))))
 
     (fill-rect! ctx (:border palette) 0 (dec ruler-height) width 1)
+    ;; down over the line under the ruler, which crossed it
     (let [x (crisp (time->x geo playhead) dpr)]
-      (fill-rect! ctx (:playhead palette) x 0 1 (dec ruler-height))
+      (fill-rect! ctx (:playhead palette) x 0 1 ruler-height)
       (draw-pin! ctx (:playhead palette) x))
     (.restore ctx)))
 

@@ -277,3 +277,28 @@
           "where it was in the view"))
   (t/is (= 200 (lanes/row-anchored-scroll 100 10 28 56)) "from the header, the top row stays")
   (t/is (= 50 (lanes/row-anchored-scroll 100 10 56 28)) "shorter too"))
+
+(defn- recording-ctx
+  "A 2D context that keeps the rectangles filled, with their colour."
+  [filled]
+  (let [ctx #js {}]
+    (doseq [k ["save" "restore" "beginPath" "rect" "clip" "moveTo" "lineTo" "arcTo" "arc" "quadraticCurveTo" "closePath" "fill" "stroke" "fillText"]]
+      (unchecked-set ctx k (fn [& _])))
+    (set! (.-fillRect ctx) (fn [x y w h] (swap! filled conj [(.-fillStyle ctx) x y w h])))
+    ctx))
+
+(t/deftest the-playhead-crosses-the-line-under-the-ruler
+  ;; the line under the ruler crossed the playhead (user, 11-18): the
+  ;; playhead goes down over it, drawn after it
+  (let [filled  (atom [])
+        palette {:bg "bg" :shade "shade" :fg "fg" :border "border" :playhead "playhead"}
+        ruler-h @#'lanes/ruler-height]
+    (#'lanes/draw-ruler! (recording-ctx filled) geo
+                         {:span 1000 :duration 800 :tick 200 :tick-label str :playhead 300}
+                         palette "sans-serif" 1)
+    (let [line     (first (keep-indexed (fn [i r] (when (= r ["border" 0 (dec ruler-h) 1000 1]) i)) @filled))
+          playhead (first (keep-indexed (fn [i [color _ y _ h]] (when (and (= "playhead" color) (= 0 y)) [i h])) @filled))]
+      (t/is (some? line) "the line under the ruler")
+      (t/is (some? playhead))
+      (t/is (= ruler-h (second playhead)) "the playhead as high as the ruler, the line included")
+      (t/is (> (first playhead) line) "over the line"))))
