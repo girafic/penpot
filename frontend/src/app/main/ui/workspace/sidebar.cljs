@@ -99,22 +99,27 @@
         sitemap-height
         (if sitemap-collapsed? 32 height)]
 
-    [:article {:class (stl/css :layers-tab)}
-     [:> sitemap* {:layout layout
-                   :height sitemap-height
-                   :collapsed sitemap-collapsed?
-                   :on-toggle-collapsed on-toggle-sitemap-collapsed}]
+    ;; the keyboard of a tablet covers the bottom of the screen: the
+    ;; pages and the layers scroll up together above it (see
+    ;; `touch-bar/keep-edited-visible!`)
+    [:article {:class (stl/css :layers-tab)
+               :data-keyboard-scroll true}
+     [:div {:class (stl/css :layers-tab-body)}
+      [:> sitemap* {:layout layout
+                    :height sitemap-height
+                    :collapsed sitemap-collapsed?
+                    :on-toggle-collapsed on-toggle-sitemap-collapsed}]
 
-     (when-not ^boolean sitemap-collapsed?
-       [:div {:class (stl/css :layers-tab-resize-area)
-              :on-pointer-down on-pointer-down
-              :on-lost-pointer-capture on-lost-pointer-capture
-              :on-pointer-move on-pointer-move}
+      (when-not ^boolean sitemap-collapsed?
+        [:div {:class (stl/css :layers-tab-resize-area)
+               :on-pointer-down on-pointer-down
+               :on-lost-pointer-capture on-lost-pointer-capture
+               :on-pointer-move on-pointer-move}
 
-        [:div {:class (stl/css :layers-tab-resize-handle)}]])
+         [:div {:class (stl/css :layers-tab-resize-handle)}]])
 
-     [:> layers-toolbox* {:size-parent width
-                          :scroll-store scroll-store}]]))
+      [:> layers-toolbox* {:size-parent width
+                           :scroll-store scroll-store}]]]))
 
 
 (defn- compact-style

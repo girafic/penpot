@@ -83,25 +83,67 @@
         node
         (recur (.-parentElement node))))))
 
-(defn- lift-field!
-  "`field` up by `lift` px as what holds it scrolls: a field near its end
-  gets the room for that below it, while the keyboard is up (see
-  `drop-keyboard-room!`)."
-  [^js field lift]
-  (when-let [^js box (scroller field)]
-    (let [room (- (.-scrollHeight box) (.-clientHeight box) (.-scrollTop box))]
-      (when (< room lift)
-        (let [extra (+ (or (some-> (.. box -dataset -keyboardRoom) js/parseFloat) 0)
-                       (- lift room))]
+(defn- scrollers
+  "The elements round `field` that scroll it above the keyboard of the
+  screen, the nearest first: the nearest that scrolls up and down, and
+  round it those that move the whole of a panel (`data-keyboard-scroll`:
+  the pages and the layers, which the keyboard covers below a short
+  list of pages)."
+  [^js field]
+  (when-let [^js near (scroller field)]
+    (loop [^js node (.-parentElement near)
+           boxes    [near]]
+      (if-let [^js outer (some-> node (.closest "[data-keyboard-scroll]"))]
+        (recur (.-parentElement outer) (conj boxes outer))
+        boxes))))
+
+(defn- give-room!
+  "Room below what `box` holds for it to scroll `room` px from its top,
+  while the keyboard is up (see `drop-keyboard-room!`): by a padding at
+  its end, or for what moves a whole panel (`data-keyboard-scroll`) by
+  `--keyboard-room`, as high an empty space after what it holds (as high
+  as it, that would shrink by a padding). Measured again once: what holds
+  less than it shows gains only as much as the room passes that."
+  [^js box room]
+  (dotimes [_ 2]
+    (let [short (- room (- (.-scrollHeight box) (.-clientHeight box)))]
+      (when (pos? short)
+        (let [extra (+ (or (some-> (.. box -dataset -keyboardRoom) js/parseFloat) 0) short)]
           (set! (.. box -dataset -keyboardRoom) (str extra))
-          (set! (.. box -style -paddingBlockEnd) (str extra "px"))))
-      (.scrollBy box 0 lift))))
+          (if (.hasAttribute box "data-keyboard-scroll")
+            (.setProperty (.-style box) "--keyboard-room" (dm/str extra "px"))
+            (set! (.. box -style -paddingBlockEnd) (dm/str extra "px"))))))))
+
+(defn- lift-field!
+  "`field` up by `lift` px as what holds it scrolls: the whole of its
+  panel first (see `scrollers`), then the list it is in, each with the
+  room for that below what it holds, never further than where it shows
+  the field (see `touch/keyboard-lift-steps`)."
+  [^js field lift]
+  (let [boxes (scrollers field)
+        tops  (mapv #(.-top (.getBoundingClientRect ^js %)) boxes)
+        steps (touch/keyboard-lift-steps (.-top (.getBoundingClientRect field)) tops lift 8)]
+    (doseq [[^js box step] (map vector boxes steps)]
+      (when (pos? step)
+        (give-room! box (+ (.-scrollTop box) step))
+        (.scrollBy box 0 step)))))
+
+(defn- room-under-keyboard!
+  "The keyboard covers the page below `visible` (px): what moves the
+  whole of a panel (`data-keyboard-scroll`) gets the room to scroll up
+  as far as it covers it, so a finger reaches its end above it."
+  [visible]
+  (doseq [^js box (array-seq (.querySelectorAll g/document "[data-keyboard-scroll]"))]
+    (let [covered (- (.-bottom (.getBoundingClientRect box)) visible)]
+      (when (pos? covered)
+        (give-room! box covered)))))
 
 (defn- drop-keyboard-room!
   "The keyboard gone: the room given below the fields goes too."
   []
   (doseq [^js box (array-seq (.querySelectorAll g/document "[data-keyboard-room]"))]
     (.removeAttribute box "data-keyboard-room")
+    (.removeProperty (.-style box) "--keyboard-room")
     (set! (.. box -style -paddingBlockEnd) "")))
 
 (defn- field?
@@ -113,7 +155,8 @@
   "The keyboard of the screen opened or closed (`viewport` is the part of
   the page it leaves visible): the page stays where it is, and what is
   edited moves above the keyboard: a field of a panel as what holds it
-  scrolls, the text edited on the canvas as the canvas moves."
+  scrolls, the text edited on the canvas as the canvas moves. The pages
+  and the layers scroll up as far as it covers them meanwhile."
   [^js viewport]
   (when (pos? (.-scrollY g/global))
     (.scrollTo g/global 0 0))
@@ -125,8 +168,9 @@
     (if (pos? inset)
       (.setProperty root "--keyboard-inset" (dm/str inset "px"))
       (.removeProperty root "--keyboard-inset"))
-    (when (>= visible (dec (.-innerHeight g/global)))
-      (drop-keyboard-room!))
+    (if (>= visible (dec (.-innerHeight g/global)))
+      (drop-keyboard-room!)
+      (room-under-keyboard! visible))
     (cond
       (field? active)
       (let [lift (touch/keyboard-lift (.-bottom (.getBoundingClientRect active)) visible 24)]

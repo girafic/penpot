@@ -250,28 +250,83 @@
   (t/is (= 124 (touch/keyboard-lift 700 600 24)) "under the keyboard: up by as much, and a margin")
   (t/is (= 0 (touch/keyboard-lift 500 600 24)) "above it: it stays"))
 
+(t/deftest keyboard-lift-steps
+  (t/is (= [0 312] (touch/keyboard-lift-steps 694 [378 150] 312 8))
+        "the pages and the layers move up together first: the list stays")
+  (t/is (= [308] (touch/keyboard-lift-steps 694 [378] 400 8))
+        "a list alone no further than where it shows the field still")
+  (t/is (= [0 142] (touch/keyboard-lift-steps 300 [250 150] 200 8))
+        "nor the panel: the field under the keyboard rather than out of sight")
+  (t/is (= [0 0] (touch/keyboard-lift-steps 694 [378 150] 0 8)) "above it: none")
+  (t/is (= [] (touch/keyboard-lift-steps 694 [] 100 8)) "nothing scrolls it"))
+
+(defn- fake-box!
+  "`node` as it would be laid out (jsdom lays nothing out): where it is
+  on the screen, how high it shows and how much it holds, which grows
+  by the room the keyboard gives it; its scrolls go to `scrolled` under
+  `k`."
+  [^js node {:keys [top bottom client content]} scrolled k]
+  (let [room    #(or (some-> (.. node -dataset -keyboardRoom) js/parseFloat) 0)
+        define! (fn [prop get] (js/Object.defineProperty node prop #js {:get get :configurable true}))]
+    (set! (.. node -style -overflowY) "auto")
+    (set! (.-getBoundingClientRect node) (fn [] #js {:top top :bottom bottom}))
+    (define! "clientHeight" (fn [] client))
+    (define! "scrollHeight" (fn [] (max client (+ content (room)))))
+    (define! "scrollTop" (fn [] 0))
+    (set! (.-scrollBy node) (fn [_ y] (swap! scrolled conj [k y])))
+    node))
+
 (t/deftest a-field-above-the-keyboard
-  ;; jsdom lays nothing out: the panel says how much it holds and shows
   (thd/with-dom
     (fn [{:keys [document]}]
-      (let [panel    (.createElement document "div")
-            field    (.createElement document "input")
-            scrolled (atom [])
-            size!    (fn [k v] (js/Object.defineProperty panel k #js {:value v :configurable true}))]
-        (set! (.. panel -style -overflowY) "auto")
-        (.appendChild panel field)
-        (.appendChild (.-body document) panel)
-        (size! "scrollHeight" 1000)
-        (size! "clientHeight" 800)
-        (size! "scrollTop" 100)
-        (set! (.-scrollBy panel) (fn [_ y] (swap! scrolled conj y)))
+      (let [scrolled (atom [])
+            list     (fake-box! (.createElement document "div")
+                                {:top 100 :bottom 760 :client 660 :content 400} scrolled :list)
+            field    (.createElement document "input")]
+        (set! (.-getBoundingClientRect field) (fn [] #js {:top 694 :bottom 722}))
+        (.appendChild list field)
+        (.appendChild (.-body document) list)
         (#'touch-bar/lift-field! field 300)
-        (t/is (= [300] @scrolled) "what holds it scrolls it up as far as the keyboard covers it")
-        (t/is (= "200px" (.. panel -style -paddingBlockEnd))
-              "with the room below it that the panel lacked (100 px left to scroll)")
+        (t/is (= [[:list 300]] @scrolled) "what holds it scrolls it up as far as the keyboard covers it")
+        (t/is (= "560px" (.. list -style -paddingBlockEnd))
+              "with the room below it that it lacked: it holds less than it shows")
         (#'touch-bar/drop-keyboard-room!)
-        (t/is (= "" (.. panel -style -paddingBlockEnd)) "the keyboard gone, the room goes")
-        (t/is (nil? (.getAttribute panel "data-keyboard-room")))))))
+        (t/is (= "" (.. list -style -paddingBlockEnd)) "the keyboard gone, the room goes")
+        (t/is (nil? (.getAttribute list "data-keyboard-room")))))))
+
+(t/deftest the-pages-and-the-layers-move-up-above-the-keyboard
+  ;; an iPad across: the keyboard covers 400 px of the 768, the list of
+  ;; the layers begins at 378 below the pages: as it alone scrolls, the
+  ;; layer renamed shows in the 60 px of it above the keyboard at most
+  (let [height (unchecked-get js/globalThis "innerHeight")]
+    (unchecked-set js/globalThis "innerHeight" 768)
+    (try
+      (thd/with-dom
+        (fn [{:keys [document]}]
+          (let [scrolled (atom [])
+                panel    (fake-box! (.createElement document "article")
+                                    {:top 150 :bottom 760 :client 610 :content 610} scrolled :panel)
+                list     (fake-box! (.createElement document "div")
+                                    {:top 378 :bottom 760 :client 382 :content 300} scrolled :list)
+                field    (.createElement document "input")
+                room     #(.getPropertyValue (.-style panel) "--keyboard-room")]
+            (.setAttribute panel "data-keyboard-scroll" "true")
+            (set! (.-getBoundingClientRect field) (fn [] #js {:top 694 :bottom 722}))
+            (.appendChild list field)
+            (.appendChild panel list)
+            (.appendChild (.-body document) panel)
+            (.focus field)
+            (#'touch-bar/keep-edited-visible! #js {:offsetTop 0 :height 368})
+            (t/is (= "392px" (room)) "room for a finger to scroll them up as far as the keyboard covers them")
+            (t/is (= [[:panel 378]] @scrolled) "they move up together: the field above the keyboard, the list stays")
+            (t/is (= "" (.. list -style -paddingBlockEnd)))
+            (#'touch-bar/keep-edited-visible! #js {:offsetTop 0 :height 768})
+            (t/is (= "" (room)) "the keyboard gone, the room goes")
+            (t/is (nil? (.getAttribute panel "data-keyboard-room"))))))
+      (finally
+        (if (some? height)
+          (unchecked-set js/globalThis "innerHeight" height)
+          (js-delete js/globalThis "innerHeight"))))))
 
 (t/deftest the-keyboard-opens-as-the-touch-ends
   ;; iOS opens it only for a field focused while it handles the touch:

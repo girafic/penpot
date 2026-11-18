@@ -233,6 +233,30 @@
   [bottom visible-bottom margin]
   (max 0 (- (+ bottom margin) visible-bottom)))
 
+(defn keyboard-lift-steps
+  "How far each element that scrolls round a field scrolls for the field
+  to move up `lift` px (see `keyboard-lift`): `tops` are where what each
+  shows begins (px of the screen, the nearest to the field first), `top`
+  where the field begins. The outermost first, as far as the field still
+  shows in it and in those round it, `margin` px below their tops (a
+  scroll moves what it holds, the elements that scroll inside it too),
+  then the next inside it the rest, and so on; what none can, the field
+  stays down. As many steps as `tops`, the nearest first."
+  [top tops lift margin]
+  (let [n (count tops)]
+    (loop [i     (dec n)
+           field top
+           clip  ##-Inf
+           moved 0
+           left  lift
+           steps (vec (repeat n 0))]
+      (if (or (neg? i) (<= left 0))
+        steps
+        (let [clip (max clip (- (nth tops i) moved))
+              step (min left (max 0 (- field clip margin)))]
+          (recur (dec i) (- field step) clip (+ moved step) (- left step)
+                 (assoc steps i step)))))))
+
 (defn grab-scale
   "How much larger the handles of the canvas are to grab: a finger needs
   more room than a mouse."

@@ -78,12 +78,28 @@
 
 // Component: layers-content*
 
+// the pages and the layers scroll together only while the keyboard of a
+// tablet covers them: below them as much room as it gives
+// (`--keyboard-room`, see `touch-bar/give-room!`), so their end shows
+// above it
 .layers-tab {
+  overflow: hidden auto;
+  min-block-size: 0;
+  scrollbar-width: none;
+
+  &::after {
+    content: "";
+    display: block;
+    block-size: var(--keyboard-room, 0);
+  }
+}
+
+.layers-tab-body {
   padding-block-start: var(--sp-xs);
   display: flex;
   flex-direction: column;
+  block-size: 100%;
   overflow: hidden;
-  min-block-size: 0;
 }
 
 .layers-tab-resize-area {
