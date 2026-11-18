@@ -549,14 +549,15 @@
         (into {}
               (keep
                (fn [shape]
-                 (when (and (contains? lit (:frame-id shape))
+                 (when (and (contains? lit (:id (gtl/camera-board objects shape)))
                             (not (:hidden shape))
                             (not (gtl/three-d-space? shape)))
                    (let [id     (:id shape)
                          ids    (gtl/space-ids objects shape)
                          tracks (keep #(get-in played [:tracks %]) ids)
                          ;; the light or the depth cues of its board play
-                         board  (:frame-id shape)
+                         ;; (the camera of a board that opens into a space)
+                         board  (:id (gtl/camera-board objects shape))
                          lights (some #(contains? cue-properties (:property %))
                                       (dm/get-in played [:tracks board :keyframes]))]
                      (if (or lights

@@ -30,8 +30,12 @@
   its tilt and depth in theirs, seen once (CSS `transform-style:
   preserve-3d`); the layers of a 3D space are drawn back to front
   (`depth`). A board that is a 3D space draws what it holds back to front
-  too, seen with its own perspective. The WASM renderer does the same
-  sums (`render-wasm/src/math/tilt.rs`).
+  too, seen with its own perspective; in another 3D space, with nothing of
+  its own to draw, it opens into it as a group does (`open-board?`): the
+  main of a component, always a board, keeps its depth in a scene. A
+  layer that reaches the viewer shows cut where it passes it
+  (`visible-points`). The WASM renderer does the same sums
+  (`render-wasm/src/math/tilt.rs`).
 
   A board can light the layers in it that leave the plane and give them
   depth cues (`scene-effects`): its light shades each by how its face
@@ -63,6 +67,11 @@
   "The least depth factor a point shows at: a point nearer the viewer
   (or behind) does not show."
   0.01)
+
+(def ^:private clip-w
+  "The depth factor `visible-points` cuts a layer at: a little nearer the
+  plane than `min-w`, so that every point it keeps projects."
+  (* 2 min-w))
 
 (defn tilted?
   "Whether `shape` tilts out of the plane."
@@ -103,6 +112,31 @@
   it holds."
   [shape]
   (and (= :group (:type shape)) (three-d-space? shape)))
+
+(defn open-board?
+  "Whether the board `shape` of `objects` opens into the 3D space it is in,
+  as a 3D space group does (see `space-node?`): a 3D space itself (see
+  `three-d-space?`, so it clips nothing), with no fill or stroke of its
+  own to draw, in a group or a board that is a 3D space. Such as the main
+  of a component built as a 3D space, which is always a board: in the
+  space of another, it keeps its depth instead of showing flat, seen by the
+  camera of that space, not its own (CSS: a `preserve-3d` element in a
+  `preserve-3d` one)."
+  [objects shape]
+  (and (= :frame (:type shape))
+       (three-d-space? shape)
+       (empty? (:fills shape))
+       (empty? (:strokes shape))
+       (let [parent (get objects (:parent-id shape))]
+         (and (some? parent) (not= uuid/zero (:id parent)) (three-d-space? parent)))))
+
+(defn space-node?
+  "Whether `shape` of `objects` passes its tilt and depth to what it holds
+  in the 3D space it is in, drawing nothing of its own: a 3D space group
+  (see `space-group?`) or a board that opens into the space (see
+  `open-board?`)."
+  [objects shape]
+  (or (space-group? shape) (open-board? objects shape)))
 
 ;; 4×4 matrices, by rows, turning column vectors [x y z 1]
 
@@ -216,12 +250,16 @@
     (gpt/transform (gpt/point (+ (:x sr) (* (:width sr) fx)) (+ (:y sr) (* (:height sr) fy)))
                    (gtr/transform-matrix board))))
 
-(defn- board-of
-  "The board `shape` of `objects` is in, nil at the root of the page."
+(defn camera-board
+  "The board `shape` of `objects` is seen from, nil at the root of the
+  page: the board it is in, but one that opens into a 3D space (see
+  `open-board?`), which the camera of that space sees through."
   [objects shape]
-  (let [board (get objects (:frame-id shape))]
+  (loop [board (get objects (:frame-id shape))]
     (when (and (some? board) (not= uuid/zero (:id board)) (= :frame (:type board)))
-      board)))
+      (if (open-board? objects board)
+        (recur (get objects (:frame-id board)))
+        board))))
 
 (defn perspective-of
   "How the tilted layers of the board of `shape` are seen: the distance
@@ -231,7 +269,7 @@
   point (see `vanishing-point`; the middle of `shape` at the root of the
   page)."
   [objects shape]
-  (if-let [board (board-of objects shape)]
+  (if-let [board (camera-board objects shape)]
     {:distance      (if (true? (:orthographic board))
                       orthographic-distance
                       (or (:perspective board) default-perspective))
@@ -317,7 +355,7 @@
   (loop [m   (model44 shape)
          top shape]
     (let [parent (get objects (:parent-id top))]
-      (if (and (some? parent) (not= uuid/zero (:id parent)) (space-group? parent))
+      (if (and (some? parent) (not= uuid/zero (:id parent)) (space-node? objects parent))
         (recur (if-let [pm (model44 parent)] (if m (mul44 pm m) pm) m) parent)
         [m top]))))
 
@@ -328,7 +366,7 @@
   (loop [ids [(:id shape)]
          top shape]
     (let [parent (get objects (:parent-id top))]
-      (if (and (some? parent) (not= uuid/zero (:id parent)) (space-group? parent))
+      (if (and (some? parent) (not= uuid/zero (:id parent)) (space-node? objects parent))
         (recur (conj ids (:id parent)) parent)
         ids))))
 
@@ -339,7 +377,7 @@
   outermost (see `perspective-of`); nil when it stays in the plane, and
   for a 3D space group, which passes its own to what it holds."
   [objects shape]
-  (when-not (space-group? shape)
+  (when-not (space-node? objects shape)
     (let [[m top] (space-chain objects shape)]
       (when (some? m)
         (seen m (perspective-of objects top))))))
@@ -489,7 +527,7 @@
   (when-not (three-d-space? shape)
     (let [[m top] (space-chain objects shape)]
       (when (some? m)
-        (when-let [{:keys [light fade blur focus]} (scene (board-of objects top))]
+        (when-let [{:keys [light fade blur focus]} (scene (camera-board objects top))]
           (let [{:keys [distance vp]} (perspective-of objects top)
                 c (gco/shape->center shape)
                 c (apply44 m [(:x c) (:y c) 0])
@@ -530,74 +568,238 @@
     (and (> len 1e-9)
          (every? #(< (mth/abs (/ (dot3 n (sub3 % c0)) len)) plane-tolerance) b))))
 
-(defn in-front?
-  "Whether the layer with the corners `b` shows in front of the one with
-  the corners `a`, seen from `eye`: true when `b` is all on the side of
-  the plane of `a` the viewer is on, or `a` all behind the plane of `b`;
-  false the other way round; nil when they cross or lie in one plane."
-  [a b eye]
+(defn fronts
+  "Which of the layers with the corners `a` and `b` shows in front of the
+  other by their planes, of the parts that show (`a-shown`, `b-shown`, see
+  `visible-corners`), seen from `eye`: `[b-in-front? a-in-front?]`. Both
+  for two that meet at an edge, a corner that turns to the viewer or away
+  (the front and the lid of a box): they cover nothing of each other
+  (`tilt::fronts`)."
+  [a a-shown b b-shown eye]
   (let [on-eye-side? (fn [sides] (and (some? sides)
                                       (every? #(> % (- plane-tolerance)) sides)
                                       (some #(> % plane-tolerance) sides)))
         behind?      (fn [sides] (and (some? sides)
                                       (every? #(< % plane-tolerance) sides)
                                       (some #(< % (- plane-tolerance)) sides)))
-        b-to-a       (eye-sides a b eye)
-        a-to-b       (eye-sides b a eye)]
+        b-to-a       (eye-sides a b-shown eye)
+        a-to-b       (eye-sides b a-shown eye)]
+    [(boolean (or (on-eye-side? b-to-a) (behind? a-to-b)))
+     (boolean (or (behind? b-to-a) (on-eye-side? a-to-b)))]))
+
+(defn in-front-shown?
+  "Whether the layer with the corners `b` shows in front of the one with
+  the corners `a`, of the parts that show (see `fronts`): nil when their
+  planes cross, lie in one or meet at an edge (`tilt::in_front_shown`)."
+  [a a-shown b b-shown eye]
+  (let [[b-front a-front] (fronts a a-shown b b-shown eye)]
     (cond
-      (or (on-eye-side? b-to-a) (behind? a-to-b)) true
-      (or (behind? b-to-a) (on-eye-side? a-to-b)) false
+      (and b-front (not a-front)) true
+      (and a-front (not b-front)) false
       :else nil)))
 
-(def ^:private max-plane-sorted
-  "The most layers a 3D space sorts by their planes; more go by the depth
-  of their middle only."
-  128)
+(defn in-front?
+  "Whether the layer with the corners `b` shows in front of the one with
+  the corners `a`, seen from `eye`: true when `b` is all on the side of
+  the plane of `a` the viewer is on, or `a` all behind the plane of `b`;
+  false the other way round; nil when they cross or lie in one plane."
+  [a b eye]
+  (in-front-shown? a a b b eye))
+
+(defn visible-corners
+  "The part of the layer with the corners `corners` of a 3D space that
+  shows, seen from `eye` (`[x y distance]` of the viewer): its corners cut
+  where they come too near the viewer (as `visible-points` cuts its plane),
+  empty when it lies behind the viewer (`tilt::visible_corners`)."
+  [corners [_ _ d]]
+  (let [pts (vec corners)
+        ws  (mapv (fn [[_ _ z]] (- 1 (/ z d) clip-w)) pts)]
+    (if (every? pos? ws)
+      pts
+      (let [n (count pts)]
+        (reduce (fn [out i]
+                  (let [j  (mod (inc i) n)
+                        wa (nth ws i)
+                        wb (nth ws j)
+                        a  (nth pts i)
+                        b  (nth pts j)]
+                    (cond-> out
+                      (pos? wa) (conj a)
+                      (not= (pos? wa) (pos? wb))
+                      (conj (let [t (/ wa (- wa wb))]
+                              (mapv (fn [ca cb] (+ ca (* t (- cb ca)))) a b))))))
+                []
+                (range n))))))
+
+(defn screen-box
+  "The box, on the board, the points `points` of a 3D space show in (the
+  part of a layer that shows, see `visible-corners`), seen from `eye`
+  (`[x y distance]` of the viewer): `[left top right bottom]`; empty
+  (inverted, meeting none) without points (`tilt::screen_box`)."
+  [points [vx vy d]]
+  (reduce (fn [[l t r b] [x y z]]
+            (let [w  (max clip-w (- 1 (/ z d)))
+                  sx (+ vx (/ (- x vx) w))
+                  sy (+ vy (/ (- y vy) w))]
+              [(min l sx) (min t sy) (max r sx) (max b sy)]))
+          [##Inf ##Inf ##-Inf ##-Inf]
+          points))
+
+(defn- boxes-meet?
+  [[al at ar ab] [bl bt br bb]]
+  (and (<= al br) (<= bl ar) (<= at bb) (<= bt ab)))
+
+(declare ^:private circles)
+
+(defn sorted-by-constraints
+  "The `n` layers of a 3D space, by their indices from the back, in the
+  order they draw, back first: of each two whose boxes (`boxes`, see
+  `screen-box`) meet, the one `before?` says first (nil: they need none);
+  the others need no order. Those orders sort them (Kahn's), the lowest index first of those
+  free to draw, so that layers that need none keep theirs. Where the
+  orders go round in a circle (a strongly connected part, see `circles`),
+  its layers draw together, furthest back first (`depth`, then the lowest
+  index): every order between layers in no circle together holds. Only
+  pairs whose boxes meet are compared: a sweep over the boxes from the
+  left. As render-wasm sorts them (`tilt::sorted_by_constraints`)."
+  [boxes before? depth]
+  (let [n        (count boxes)
+        by-left  (vec (sort-by #(nth (nth boxes %) 0) (range n)))
+        after
+        (reduce (fn [after k]
+                  (let [i     (nth by-left k)
+                        right (nth (nth boxes i) 2)]
+                    (loop [after after k2 (inc k)]
+                      (if (>= k2 n)
+                        after
+                        (let [j (nth by-left k2)]
+                          (cond
+                            (> (nth (nth boxes j) 0) right) after
+                            (not (boxes-meet? (nth boxes i) (nth boxes j))) (recur after (inc k2))
+                            :else
+                            (case (before? i j)
+                              true  (recur (update after i conj j) (inc k2))
+                              false (recur (update after j conj i) (inc k2))
+                              (recur after (inc k2)))))))))
+                (vec (repeat n []))
+                (range n))
+        ;; the circles of orders: layers that each wait for the others,
+        ;; furthest back first in each
+        [comp-of parts] (circles after)
+        parts    (mapv (fn [part] (vec (sort-by (juxt depth identity) part))) parts)
+        lowest   (mapv #(reduce min %) parts)
+        c-after  (reduce (fn [acc [a b]]
+                           (let [ca (nth comp-of a) cb (nth comp-of b)]
+                             (cond-> acc (not= ca cb) (update ca conj cb))))
+                         (vec (repeat (count parts) []))
+                         (for [a (range n) b (nth after a)] [a b]))
+        c-in     (reduce (fn [acc cs] (reduce #(update %1 %2 inc) acc cs))
+                         (vec (repeat (count parts) 0))
+                         c-after)]
+    (loop [ready (into (sorted-set)
+                       (comp (filter #(zero? (nth c-in %))) (map #(vector (nth lowest %) %)))
+                       (range (count parts)))
+           c-in  c-in
+           order []]
+      (if-let [[_ c :as entry] (first ready)]
+        (let [[ready c-in]
+              (reduce (fn [[ready c-in] d]
+                        (let [c-in (update c-in d dec)]
+                          [(cond-> ready (zero? (nth c-in d)) (conj [(nth lowest d) d])) c-in]))
+                      [(disj ready entry) c-in]
+                      (nth c-after c))]
+          (recur ready c-in (into order (nth parts c))))
+        order))))
+
+(defn- circles
+  "The strongly connected parts of the graph `after` (the nodes each node
+  comes before): `[part-of-each-node nodes-of-each-part]`, by Kosaraju's
+  two walks, without recursion (`tilt::circles`)."
+  [after]
+  (let [n        (count after)
+        finished (loop [start 0 seen #{} finished []]
+                   (if (>= start n)
+                     finished
+                     (if (contains? seen start)
+                       (recur (inc start) seen finished)
+                       (let [[seen finished]
+                             (loop [stack [[start 0]] seen (conj seen start) finished finished]
+                               (if-let [[node next] (peek stack)]
+                                 (let [stack (pop stack)]
+                                   (if (< next (count (nth after node)))
+                                     (let [child (nth (nth after node) next)
+                                           stack (conj stack [node (inc next)])]
+                                       (if (contains? seen child)
+                                         (recur stack seen finished)
+                                         (recur (conj stack [child 0]) (conj seen child) finished)))
+                                     (recur stack seen (conj finished node))))
+                                 [seen finished]))]
+                         (recur (inc start) seen finished)))))
+        before   (reduce (fn [acc [a b]] (update acc b conj a))
+                         (vec (repeat n []))
+                         (for [a (range n) b (nth after a)] [a b]))]
+    (loop [starts (rseq finished) comp-of (vec (repeat n nil)) comps []]
+      (if-let [start (first starts)]
+        (if (some? (nth comp-of start))
+          (recur (rest starts) comp-of comps)
+          (let [c (count comps)
+                [comp-of comp]
+                (loop [stack [start] comp-of (assoc comp-of start c) comp []]
+                  (if-let [node (peek stack)]
+                    (let [prevs (remove #(some? (nth comp-of %)) (nth before node))]
+                      (recur (into (pop stack) prevs)
+                             (reduce #(assoc %1 %2 c) comp-of prevs)
+                             (conj comp node)))
+                    [comp-of comp]))]
+            (recur (rest starts) comp-of (conj comps comp))))
+        [comp-of comps]))))
 
 (defn depth-sorted
   "`ids`, layers of `objects` in the parent `parent` from the back to the
-  front, as they show: in a 3D space (see `three-d-space?`) each, from the
-  back, goes in front of those it shows in front of (see `in-front?`), as
-  layers parallel to each other need; where two lie in one plane as they
-  are, where they cross by how far their middle comes towards the viewer
-  (see `depth`); else as they are."
+  front, as they show: in a 3D space (see `three-d-space?`) of each two
+  that cover each other on the screen (the boxes of what shows of them
+  meet, see `visible-corners`, `screen-box`) the one behind
+  first: the other shows in front of it (see `in-front?`), as layers
+  parallel to each other need; where two lie in one plane as they are,
+  where they cross by how far their middle comes towards the viewer (see
+  `depth`); the rest as they are (see `sorted-by-constraints`); else as
+  they are."
   [objects parent ids]
   (if (three-d-space? parent)
-    (let [layers (mapv (fn [id]
-                         (let [shape (get objects id)]
-                           {:id id :depth (depth objects shape) :face (face objects shape)}))
-                       ids)]
-      (if (> (count layers) max-plane-sorted)
-        (->> (map-indexed vector layers)
-             (sort-by (fn [[i l]] [(:depth l) i]))
-             (mapv (comp :id second)))
-        (let [ahead? (fn [x y]
-                       (let [[fx eye] (:face x)
-                             [fy _]   (:face y)
-                             ahead    (in-front? fy fx eye)]
-                         (cond
-                           (some? ahead)     ahead
-                           (coplanar? fy fx) false
-                           :else             (> (:depth x) (:depth y)))))]
-          (->> layers
-               (reduce (fn [order layer]
-                         (let [at (loop [at (count order)]
-                                    (if (and (pos? at) (ahead? (nth order (dec at)) layer))
-                                      (recur (dec at))
-                                      at))]
-                           (into (conj (subvec order 0 at) layer) (subvec order at))))
-                       [])
-               (mapv :id)))))
+    (let [layers  (mapv (fn [id]
+                          (let [shape (get objects id)
+                                [corners eye :as face] (face objects shape)
+                                shown (visible-corners corners eye)]
+                            {:id id :depth (depth objects shape) :face face :shown shown
+                             :box (screen-box shown eye)}))
+                        ids)
+          before? (fn [i j]
+                    (let [x (nth layers i)
+                          y (nth layers j)
+                          [fx eye] (:face x)
+                          [fy _]   (:face y)
+                          [y-front x-front] (fronts fx (:shown x) fy (:shown y) eye)]
+                      (cond
+                        (and y-front (not x-front)) true
+                        (and x-front (not y-front)) false
+                        ;; meeting at an edge, they cover nothing of each other
+                        (and x-front y-front) nil
+                        (coplanar? fx fy) (< i j)
+                        (< (:depth x) (:depth y)) true
+                        (> (:depth x) (:depth y)) false
+                        :else (< i j))))]
+      (mapv #(:id (nth layers %))
+            (sorted-by-constraints (mapv :box layers) before? #(:depth (nth layers %)))))
     ids))
 
 (defn- opens-into-space?
   "Whether a walk of a 3D space goes through `shape` to what it holds: a
-  3D space group (see `space-group?`) draws nothing of its own, so what it
-  holds sorts with the other layers of the space it is in, as CSS sorts
-  the elements of one 3D rendering context. Not one that is hidden, nor
-  one whose fills its layers take."
-  [shape]
-  (and (space-group? shape) (not (:hidden shape)) (empty? (:fills shape))))
+  3D space group or a board that opens into the space (see `space-node?`)
+  draws nothing of its own, so what it holds sorts with the other layers
+  of the space it is in, as CSS sorts the elements of one 3D rendering
+  context. Not one that is hidden, nor one whose fills its layers take."
+  [objects shape]
+  (and (space-node? objects shape) (not (:hidden shape)) (empty? (:fills shape))))
 
 (defn space-layers
   "`ids`, layers of a 3D space of `objects`, with each 3D space group
@@ -608,7 +810,7 @@
   [objects ids]
   (reduce (fn [[layers groups] id]
             (let [shape (get objects id)]
-              (if (and (some? shape) (opens-into-space? shape))
+              (if (and (some? shape) (opens-into-space? objects shape))
                 (let [[inner deeper] (space-layers objects (:shapes shape))]
                   [(into layers inner) (into (conj groups id) deeper)])
                 [(conj layers id) groups])))
@@ -617,10 +819,10 @@
 
 (defn- shown-projection
   "The homography the box of `shape` shows through (see `projection`); of
-  a 3D space group, which draws nothing itself, as if it drew, through
-  its own tilt and depth too."
+  a 3D space group or an open board (see `space-node?`), which draws
+  nothing itself, as if it drew, through its own tilt and depth too."
   [objects shape]
-  (if (space-group? shape)
+  (if (space-node? objects shape)
     (let [[m top] (space-chain objects shape)
           parent  (get objects (:parent-id top))]
       (mul (when (and (some? parent) (not= uuid/zero (:id parent)))
@@ -628,14 +830,80 @@
            (some-> m (seen (perspective-of objects top)))))
     (projection objects shape)))
 
+(defn- view-w
+  "How far in front of the cut of `visible-points` `point` is through the
+  homography `h`: positive where it shows."
+  [h point]
+  (- (+ (* (nth h 6) (dm/get-prop point :x)) (* (nth h 7) (dm/get-prop point :y)) (nth h 8))
+     clip-w))
+
+(defn- cut-point
+  [a b wa wb]
+  (let [t (/ wa (- wa wb))]
+    (gpt/point (+ (dm/get-prop a :x) (* t (- (dm/get-prop b :x) (dm/get-prop a :x))))
+               (+ (dm/get-prop a :y) (* t (- (dm/get-prop b :y) (dm/get-prop a :y)))))))
+
+(defn visible-points
+  "The part of the polygon `points` (closed) of the plane the homography
+  `h` maps that shows: where it stays in front of the viewer, cut along
+  the line where it comes too near (w is linear in the plane, so that
+  line is straight), as a camera cuts what passes it; empty when none of
+  it shows. As render-wasm cuts it (`tilt::visible_polygon`)."
+  [h points]
+  (let [pts (vec points)
+        ws  (mapv #(view-w h %) pts)]
+    (if (every? pos? ws)
+      pts
+      (let [n (count pts)]
+        (reduce (fn [out i]
+                  (let [j  (mod (inc i) n)
+                        wa (nth ws i)
+                        wb (nth ws j)]
+                    (cond-> out
+                      (pos? wa)                    (conj (nth pts i))
+                      (not= (pos? wa) (pos? wb))   (conj (cut-point (nth pts i) (nth pts j) wa wb)))))
+                []
+                (range n))))))
+
+(defn- visible-lines
+  "The parts of the open polyline `points` of the plane `h` maps that show
+  (see `visible-points`): each run in front of the viewer, cut where it
+  comes too near."
+  [h points]
+  (let [pts (vec points)
+        ws  (mapv #(view-w h %) pts)]
+    (if (every? pos? ws)
+      [pts]
+      (let [[lines line]
+            (reduce (fn [[lines line] i]
+                      (let [wa (nth ws i)
+                            a  (nth pts i)
+                            line (cond-> line (pos? wa) (conj a))]
+                        (if (< (inc i) (count pts))
+                          (let [b  (nth pts (inc i))
+                                wb (nth ws (inc i))]
+                            (cond
+                              (and (pos? wa) (not (pos? wb)))
+                              [(conj lines (conj line (cut-point a b wa wb))) []]
+
+                              (and (not (pos? wa)) (pos? wb))
+                              [lines [(cut-point a b wa wb)]]
+
+                              :else [lines line]))
+                          [lines line])))
+                    [[] []]
+                    (range (count pts)))]
+        (filterv #(> (count %) 1) (cond-> lines (seq line) (conj line)))))))
+
 (defn project-outline
-  "`points` of the flat `shape` as they show, tilted (see `projection`):
-  nil when nothing tilts it or one reaches the viewer."
+  "`points` of the flat `shape` (a polygon) as they show, tilted (see
+  `projection`), cut where they reach the viewer (see `visible-points`):
+  nil when nothing tilts it or none of it shows."
   [objects shape points]
   (when-let [h (shown-projection objects shape)]
-    (let [projected (mapv #(project-point h %) points)]
-      (when (every? some? projected)
-        projected))))
+    (let [shown (visible-points h points)]
+      (when (seq shown)
+        (mapv #(project-point h %) shown)))))
 
 (defn projected-points
   "The corners of `shape` as they show, tilted (see `project-outline`)."
@@ -719,11 +987,20 @@
   (reduce + 0 (map polyline-length (outline-polylines shape))))
 
 (defn projected-outline
-  "The outline of `shape` (see `outline-polylines`) as it shows, tilted:
-  nil when nothing tilts it or a point reaches the viewer."
+  "The outline of `shape` (see `outline-polylines`) as it shows, tilted,
+  cut where it reaches the viewer (see `visible-points`): a closed line
+  stays closed, an open one may come apart; nil when nothing tilts it or
+  none of it shows."
   [objects shape]
   (when-let [h (shown-projection objects shape)]
-    (let [lines (mapv (fn [line] (update line :points (fn [pts] (mapv #(project-point h %) pts))))
-                      (outline-polylines shape))]
-      (when (every? (fn [line] (every? some? (:points line))) lines)
+    (let [project (fn [pts] (mapv #(project-point h %) pts))
+          lines   (into []
+                        (mapcat (fn [{:keys [points closed?] :as line}]
+                                  (if closed?
+                                    (let [shown (visible-points h points)]
+                                      (when (seq shown) [(assoc line :points (project shown))]))
+                                    (map (fn [pts] {:points (project pts) :closed? false})
+                                         (visible-lines h points)))))
+                        (outline-polylines shape))]
+      (when (seq lines)
         lines))))

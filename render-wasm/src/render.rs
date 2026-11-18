@@ -396,28 +396,29 @@ fn sort_z_index(tree: ShapesPoolRef, element: &Shape, children_ids: Vec<Uuid>) -
 }
 
 /// Whether the walk of a 3D space goes through `shape` to what it holds:
-/// a 3D space group (see `Shape::is_space_group`) draws nothing of its
-/// own, so what it holds sorts with the other layers of the space it is
-/// in, as CSS sorts the elements of one 3D rendering context. Not one that
-/// is hidden, nor one whose fills its layers take.
-fn opens_into_space(shape: &Shape) -> bool {
-    shape.is_space_group() && !shape.hidden && shape.fills.is_empty()
+/// a 3D space group or a board that opens into the space (see
+/// `Shape::is_space_node`) draws nothing of its own, so what it holds sorts
+/// with the other layers of the space it is in, as CSS sorts the elements
+/// of one 3D rendering context. Not one that is hidden, nor one whose fills
+/// its layers take.
+fn opens_into_space(tree: ShapesPoolRef, shape: &Shape) -> bool {
+    shape.is_space_node(tree) && !shape.hidden && shape.fills.is_empty()
 }
 
 /// `ids` (front first), the layers of a 3D space, with each 3D space group
 /// among them that opens into it (see `opens_into_space`) replaced by what
 /// it holds, as deep as they go.
 fn space_layers(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
-    if !ids
-        .iter()
-        .any(|id| tree.get(id).is_some_and(opens_into_space))
-    {
+    if !ids.iter().any(|id| {
+        tree.get(id)
+            .is_some_and(|shape| opens_into_space(tree, shape))
+    }) {
         return ids;
     }
     let mut layers = Vec::with_capacity(ids.len());
     for id in ids {
         match tree.get(&id) {
-            Some(group) if opens_into_space(group) => {
+            Some(group) if opens_into_space(tree, group) => {
                 layers.extend(space_layers(tree, group.children_ids(false)));
             }
             _ => layers.push(id),
@@ -426,36 +427,64 @@ fn space_layers(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
     layers
 }
 
-/// The most layers a 3D space sorts by their planes; more go by the depth
-/// of their middle only.
-const MAX_PLANE_SORTED: usize = 128;
-
 /// A layer of a 3D space as `depth_sorted` orders it: how far its middle
-/// comes towards the viewer, its corners in the space and where the viewer
-/// of the space is (see `Shape::space_face`).
+/// comes towards the viewer, its corners in the space, where the viewer of
+/// the space is (see `Shape::space_face`), the part of it that shows (see
+/// `tilt::visible_corners`) and the box that part shows in (see
+/// `tilt::screen_box`).
 struct SpaceLayer {
     id: Uuid,
     depth: f64,
     corners: [[f64; 3]; 4],
     eye: [f64; 3],
+    shown: Vec<[f64; 3]>,
+    bounds: [f64; 4],
 }
 
 impl SpaceLayer {
-    /// Whether this layer shows in front of `other`.
-    fn ahead_of(&self, other: &SpaceLayer) -> bool {
-        match tilt::in_front(&other.corners, &self.corners, self.eye) {
-            Some(ahead) => ahead,
-            None if tilt::coplanar(&other.corners, &self.corners) => false,
-            None => self.depth > other.depth,
+    /// Whether this layer, the `index`th from the back, draws before
+    /// `other`, the `other_index`th: it shows behind it (see
+    /// `tilt::fronts`); in one plane they keep their order; crossing, the
+    /// one whose middle comes less towards the viewer; `None` when they meet
+    /// at an edge and cover nothing of each other.
+    fn draws_before(&self, index: usize, other: &SpaceLayer, other_index: usize) -> Option<bool> {
+        match tilt::fronts(
+            &self.corners,
+            &self.shown,
+            &other.corners,
+            &other.shown,
+            self.eye,
+        ) {
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            // meeting at an edge, they cover nothing of each other
+            (true, true) => None,
+            _ if tilt::coplanar(&self.corners, &other.corners) => Some(index < other_index),
+            _ => Some(match self.depth.partial_cmp(&other.depth) {
+                Some(std::cmp::Ordering::Less) => true,
+                Some(std::cmp::Ordering::Greater) => false,
+                _ => index < other_index,
+            }),
         }
+    }
+
+    fn overlaps(&self, other: &SpaceLayer) -> bool {
+        self.bounds[0] <= other.bounds[2]
+            && other.bounds[0] <= self.bounds[2]
+            && self.bounds[1] <= other.bounds[3]
+            && other.bounds[1] <= self.bounds[3]
     }
 }
 
 /// `ids` (front first), the layers of a 3D space, front first as they
-/// show: each, from the back, goes in front of those it shows in front of
-/// (see `tilt::in_front`), as layers parallel to each other need; where
-/// two lie in one plane as they are, where they cross by how far their
-/// middle comes towards the viewer (see `Shape::depth`).
+/// show. Only layers that cover each other on the screen (the boxes of
+/// what shows of them meet, see `tilt::screen_box`; what lies behind the
+/// viewer meets none) have to draw in an order: the one behind (see
+/// `SpaceLayer::draws_before`) first. Those orders sort them
+/// (Kahn's), the lowest in the layers first of those free to draw; where
+/// they go round in a circle, the one of them furthest back draws first.
+/// Only pairs whose boxes meet are compared (a sweep over the boxes from
+/// the left), so a space of many layers sorts as well as one of a few.
 fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
     let layers: Vec<SpaceLayer> = ids
         .iter()
@@ -463,11 +492,14 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
         .filter_map(|id| {
             tree.get(id).map(|s| {
                 let (corners, eye) = s.space_face(tree);
+                let shown = tilt::visible_corners(&corners, eye);
                 SpaceLayer {
                     id: *id,
                     depth: s.depth(tree),
                     corners,
                     eye,
+                    bounds: tilt::screen_box(&shown, eye),
+                    shown,
                 }
             })
         })
@@ -475,25 +507,67 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
     if layers.len() != ids.len() {
         return ids;
     }
-    if layers.len() > MAX_PLANE_SORTED {
-        let mut by_depth = layers;
-        by_depth.sort_by(|a, b| {
-            a.depth
-                .partial_cmp(&b.depth)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        return by_depth.into_iter().rev().map(|l| l.id).collect();
-    }
     // back first
-    let mut order: Vec<SpaceLayer> = Vec::with_capacity(layers.len());
-    for layer in layers {
-        let mut at = order.len();
-        while at > 0 && order[at - 1].ahead_of(&layer) {
-            at -= 1;
-        }
-        order.insert(at, layer);
+    let order = tilt::sorted_by_constraints(
+        layers.len(),
+        |i| layers[i].bounds,
+        |i, j| layers[i].overlaps(&layers[j]),
+        |i, j| layers[i].draws_before(i, &layers[j], j),
+        |i| layers[i].depth,
+    );
+    order.into_iter().rev().map(|i| layers[i].id).collect()
+}
+
+/// What shows of `shape`, drawn through `projection`, when it reaches the
+/// viewer: its plane cut where it comes too near (see
+/// `tilt::visible_polygon`), around it far enough for its strokes and
+/// shadows, a path of the plane before the projection; `None` when it
+/// shows whole. Drawn without it, what lies behind the viewer would show
+/// turned over in front of it.
+fn view_clip_path(shape: &Shape, projection: &Matrix) -> Option<skia::Path> {
+    let r = shape.selrect;
+    let transform = shape.centered_transform();
+    let quad = |m: f32| {
+        [
+            (r.left - m, r.top - m),
+            (r.right + m, r.top - m),
+            (r.right + m, r.bottom + m),
+            (r.left - m, r.bottom + m),
+        ]
+        .map(|(x, y)| transform.map_point(skia::Point::new(x, y)))
+    };
+    if !tilt::reaches_viewer_at(projection, &quad(0.0)) {
+        return None;
     }
-    order.into_iter().rev().map(|l| l.id).collect()
+    let shown = tilt::visible_polygon(projection, &quad(r.width().max(r.height()) + 2000.0));
+    (shown.len() >= 3).then(|| skia::Path::polygon(&shown, true, None, None))
+}
+
+/// The clip of a board, `bounds` in the space `transform` draws, when its
+/// tilt brings it to the viewer: what shows of its box (see
+/// `tilt::visible_polygon`), its corners square, as a path of that space
+/// (empty when none of it shows); `None` when it shows whole, and clips as
+/// a rect. Through a perspective that reaches the viewer, a rect clips
+/// nothing it should: what the board holds would not draw.
+fn cut_clip_path(bounds: &Rect, transform: &Matrix) -> Option<skia::Path> {
+    if !transform.has_perspective() {
+        return None;
+    }
+    let corners = [
+        skia::Point::new(bounds.left, bounds.top),
+        skia::Point::new(bounds.right, bounds.top),
+        skia::Point::new(bounds.right, bounds.bottom),
+        skia::Point::new(bounds.left, bounds.bottom),
+    ];
+    if !tilt::reaches_viewer_at(transform, &corners) {
+        return None;
+    }
+    let shown = tilt::visible_polygon(transform, &corners);
+    Some(if shown.len() >= 3 {
+        skia::Path::polygon(&shown, true, None, None)
+    } else {
+        skia::Path::new()
+    })
 }
 
 /// Children bottom to top, in the same order the GPU renderer paints them.
@@ -941,6 +1015,27 @@ impl RenderState {
     /// `tilt_projection`).
     fn cached_tilt_projection(&self, id: &Uuid) -> Option<Matrix> {
         self.tilt_projections.get(id).copied().flatten()
+    }
+
+    /// Clip the surfaces `surface_ids` to what shows of `shape` when its
+    /// tilt brings it to the viewer (see `view_clip_path`), the matrix of
+    /// their canvases as it was.
+    fn apply_view_clip(&mut self, shape: &Shape, surface_ids: u32) {
+        let Some(projection) = self.cached_tilt_projection(&shape.id) else {
+            return;
+        };
+        let Some(path) = view_clip_path(shape, &projection) else {
+            return;
+        };
+        let Some(inverse) = projection.invert() else {
+            return;
+        };
+        self.surfaces.apply_mut(surface_ids, |s| {
+            let canvas = s.canvas();
+            canvas.concat(&projection);
+            canvas.clip_path(&path, skia::ClipOp::Intersect, true);
+            canvas.concat(&inverse);
+        });
     }
 
     /// The matrix `shape` is drawn through: its transform around its middle,
@@ -1687,7 +1782,11 @@ impl RenderState {
 
             // Hard clip edge (antialias = false) to avoid alpha seam when clipping
             // semi-transparent content larger than the frame.
-            if let Some(corners) = corners {
+            if let Some(cut) = cut_clip_path(&bounds, transform) {
+                self.surfaces.apply_mut(surface_ids, |s| {
+                    s.canvas().clip_path(&cut, skia::ClipOp::Intersect, false);
+                });
+            } else if let Some(corners) = corners {
                 let rrect = RRect::new_rect_radii(bounds, corners);
                 self.surfaces.apply_mut(surface_ids, |s| {
                     s.canvas().clip_rrect(rrect, skia::ClipOp::Intersect, false);
@@ -1843,6 +1942,7 @@ impl RenderState {
             if let Some(clips) = clip_bounds.as_ref() {
                 self.apply_clip_stack_to_surfaces(clips, target_surface as u32, scale, None);
             }
+            self.apply_view_clip(shape, target_surface as u32);
 
             let matrix = self.shape_draw_matrix(shape);
             if !matrix.is_identity() {
@@ -1926,6 +2026,7 @@ impl RenderState {
             let scale = self.get_scale();
             self.apply_clip_stack_to_surfaces(clips, surface_ids, scale, Some(fills_surface_id));
         }
+        self.apply_view_clip(shape, surface_ids);
 
         // We don't want to change the value in the global state
         let mut shape: Cow<Shape> = Cow::Borrowed(shape);
@@ -3357,7 +3458,9 @@ impl RenderState {
 
             let canvas = self.surfaces.canvas(target_surface);
             canvas.concat(&total_matrix);
-            if let Some(corners) = corners {
+            if let Some(cut) = cut_clip_path(bounds, transform) {
+                canvas.clip_path(&cut, skia::ClipOp::Intersect, antialias);
+            } else if let Some(corners) = corners {
                 let rrect = RRect::new_rect_radii(*bounds, corners);
                 canvas.clip_rrect(rrect, skia::ClipOp::Intersect, antialias);
             } else {
@@ -4479,7 +4582,9 @@ impl RenderState {
                 }
 
                 // A tilted layer that shows its back while it hides it, or
-                // that reaches the viewer, draws nothing of what it holds.
+                // that is wholly behind the viewer, draws nothing of what it
+                // holds; one that reaches the viewer shows cut there (see
+                // `tilt::visible_polygon`; the GPU cuts what it draws).
                 if let Some(projection) = projection.as_ref() {
                     if (element.backface_hidden && tilt::back_facing(projection))
                         || tilt::project_rect(projection, &element.bounds().to_rect()).is_none()
@@ -5700,6 +5805,100 @@ mod tests {
         let image = surface.image_snapshot();
         let pixmap = image.peek_pixels().expect("pixels");
         pixmap.get_color((middle.x as i32, middle.y as i32))
+    }
+
+    #[test]
+    fn a_layer_that_passes_the_viewer_draws_only_what_is_in_front_of_it() {
+        // a floor 4000 px long turned along the depth, its left end past a
+        // viewer 700 px away
+        let mut shape = Shape::new(Uuid::new_v4());
+        shape.set_selrect(-1800.0, 150.0, 2200.0, 250.0);
+        let selrect = shape.selrect;
+        let projection = tilt::tilt_matrix(
+            &selrect,
+            &Matrix::new_identity(),
+            &tilt::Tilt::new(0.0, 89.0),
+            700.0,
+            Point::new(200.0, 200.0),
+        )
+        .expect("tilted");
+        let clip = view_clip_path(&shape, &projection).expect("it reaches the viewer");
+        let mut surface = skia::surfaces::raster_n32_premul((400, 400)).expect("surface");
+        let canvas = surface.canvas();
+        canvas.save();
+        canvas.concat(&projection);
+        canvas.clip_path(&clip, skia::ClipOp::Intersect, false);
+        let mut red = skia::Paint::default();
+        red.set_color(skia::Color::RED);
+        canvas.draw_rect(selrect, &red);
+        canvas.restore();
+        // where it shows: its part in front of the viewer, as it is seen
+        let corners = [
+            Point::new(selrect.left, selrect.top),
+            Point::new(selrect.right, selrect.top),
+            Point::new(selrect.right, selrect.bottom),
+            Point::new(selrect.left, selrect.bottom),
+        ];
+        let shown: Vec<Point> = tilt::visible_polygon(&projection, &corners)
+            .iter()
+            .map(|p| tilt::project_point(&projection, *p).expect("shows"))
+            .collect();
+        let area = skia::Path::polygon(&shown, true, None, None);
+        let image = surface.image_snapshot();
+        let pixmap = image.peek_pixels().expect("pixels");
+        let mut painted = 0;
+        for y in 0..400 {
+            for x in 0..400 {
+                if pixmap.get_color((x, y)).a() == 0 {
+                    continue;
+                }
+                painted += 1;
+                let near = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+                    .iter()
+                    .any(|(dx, dy)| area.contains((x as f32 + dx, y as f32 + dy)));
+                assert!(near, "painted at {x},{y}, where it does not show");
+            }
+        }
+        assert!(painted > 0, "its far part shows");
+        // a layer in front of the viewer needs no cut
+        let mut small = Shape::new(Uuid::new_v4());
+        small.set_selrect(100.0, 150.0, 300.0, 250.0);
+        let whole = tilt::tilt_matrix(
+            &small.selrect,
+            &Matrix::new_identity(),
+            &tilt::Tilt::new(0.0, 60.0),
+            700.0,
+            Point::new(200.0, 200.0),
+        )
+        .expect("tilted");
+        assert!(view_clip_path(&small, &whole).is_none());
+    }
+
+    #[test]
+    fn a_board_that_reaches_the_viewer_clips_to_what_shows_of_it() {
+        let tilted = |selrect: &Rect, z: f32| {
+            let m = tilt::model44(
+                selrect,
+                &Matrix::new_identity(),
+                Some(&tilt::Tilt::new(0.0, 89.0)),
+                z,
+            )
+            .expect("leaves the plane");
+            tilt::seen(&m, 700.0, Point::new(200.0, 200.0))
+        };
+        let long = Rect::from_xywh(-1800.0, 150.0, 4000.0, 100.0);
+        let cut = cut_clip_path(&long, &tilted(&long, 0.0)).expect("cut");
+        assert!(!cut.is_empty(), "its far part clips what it holds");
+        let small = Rect::from_xywh(100.0, 150.0, 200.0, 100.0);
+        assert!(
+            cut_clip_path(&small, &tilted(&small, 0.0)).is_none(),
+            "a rect, in front of the viewer"
+        );
+        assert!(
+            cut_clip_path(&small, &tilted(&small, 3000.0)).is_some_and(|p| p.is_empty()),
+            "nothing, behind it"
+        );
+        assert!(cut_clip_path(&small, &Matrix::new_identity()).is_none());
     }
 
     #[test]

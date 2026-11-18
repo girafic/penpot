@@ -593,6 +593,32 @@ impl Shape {
         matches!(self.shape_type, Type::Group(_)) && self.three_d_space()
     }
 
+    /// Whether this board opens into the 3D space it is in, as a 3D space
+    /// group does (see `is_space_node`): a 3D space itself (so it clips
+    /// nothing), with no fill or stroke of its own to draw, in a group or a
+    /// board that is a 3D space. Such as the main of a component built as a
+    /// 3D space, which is always a board: in the space of another it keeps
+    /// its depth, seen by the camera of that space, not its own.
+    pub fn is_open_board(&self, shapes_pool: ShapesPoolRef) -> bool {
+        matches!(self.shape_type, Type::Frame(_))
+            && self.three_d_space()
+            && self.fills.is_empty()
+            && self.strokes.is_empty()
+            && self
+                .parent_id
+                .filter(|id| !id.is_nil())
+                .and_then(|id| shapes_pool.get(&id))
+                .is_some_and(|parent| parent.three_d_space())
+    }
+
+    /// Whether this layer passes its tilt and depth to what it holds in the
+    /// 3D space it is in, drawing nothing of its own: a 3D space group (see
+    /// `is_space_group`) or a board that opens into the space (see
+    /// `is_open_board`).
+    pub fn is_space_node(&self, shapes_pool: ShapesPoolRef) -> bool {
+        self.is_space_group() || self.is_open_board(shapes_pool)
+    }
+
     /// Where this layer takes the points of the page in space (see
     /// `math::tilt::model44`).
     pub fn model44(&self) -> Option<tilt::M44> {
@@ -617,7 +643,7 @@ impl Shape {
             .parent_id
             .filter(|id| !id.is_nil())
             .and_then(|id| shapes_pool.get(&id))
-            .filter(|parent| parent.is_space_group())
+            .filter(|parent| parent.is_space_node(shapes_pool))
         {
             m = match (parent.model44(), m) {
                 (Some(pm), Some(m)) => Some(tilt::mul44(&pm, &m)),
@@ -680,12 +706,14 @@ impl Shape {
         }
     }
 
-    /// The board this layer is in, `None` at the root of the page.
+    /// The board this layer is seen from, `None` at the root of the page:
+    /// the board it is in, but one that opens into a 3D space (see
+    /// `is_open_board`), which the camera of that space sees through.
     fn board<'a>(&self, shapes_pool: ShapesPoolRef<'a>) -> Option<&'a Shape> {
         let mut parent_id = self.parent_id;
         while let Some(id) = parent_id.filter(|id| !id.is_nil()) {
             let parent = shapes_pool.get(&id)?;
-            if matches!(parent.shape_type, Type::Frame(_)) {
+            if matches!(parent.shape_type, Type::Frame(_)) && !parent.is_open_board(shapes_pool) {
                 return Some(parent);
             }
             parent_id = parent.parent_id;
@@ -751,11 +779,12 @@ impl Shape {
 
     /// The homography of the page this layer is drawn through in the plane
     /// of the layer it is in: its tilt and depth and those of the 3D space
-    /// groups it is in, seen from the board of the outermost (see
-    /// `math::tilt`); `None` when it stays in the plane, and for a 3D space
-    /// group, which passes its own to what it holds.
+    /// groups and open boards it is in, seen from the board of the outermost
+    /// (see `math::tilt`); `None` when it stays in the plane, and for a 3D
+    /// space group or an open board (see `is_space_node`), which passes its
+    /// own to what it holds.
     pub fn tilt_matrix(&self, shapes_pool: ShapesPoolRef) -> Option<Matrix> {
-        if self.is_space_group() {
+        if self.is_space_node(shapes_pool) {
             return None;
         }
         let (m, top) = self.space_chain(shapes_pool);
@@ -2853,6 +2882,88 @@ mod tests {
                 "expected {expected:?}, got {actual:?}"
             );
         }
+    }
+
+    /// The corner of a cube of `cube_corner`, its group a board (as the main
+    /// of a component always is) in a 3D space group, with a fill or not.
+    fn cube_corner_in_a_board(filled: bool) -> (ShapesPool, Uuid, Uuid, Uuid) {
+        let mut pool = ShapesPool::new();
+        pool.initialize(5);
+        let [board_id, scene_id, pack_id, front_id, right_id] = [(); 5].map(|_| Uuid::new_v4());
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.set_perspective(Some(800.0), (0.5, 0.5), false);
+            board.children = vec![scene_id];
+        }
+        {
+            let scene = pool.add_shape(scene_id);
+            scene.set_shape_type(Type::Group(Group::default()));
+            scene.set_selrect(100.0, 100.0, 400.0, 300.0);
+            scene.set_parent(board_id);
+            scene.set_depth(0.0, true);
+            scene.children = vec![pack_id];
+        }
+        {
+            let pack = pool.add_shape(pack_id);
+            pack.set_shape_type(Type::Frame(Frame::default()));
+            pack.set_selrect(100.0, 100.0, 400.0, 300.0);
+            pack.set_parent(scene_id);
+            pack.set_clip(false);
+            pack.set_tilt(Some(tilt::Tilt::new(0.0, 30.0)), false);
+            pack.set_depth(0.0, true);
+            if filled {
+                pack.fills = vec![Fill::Solid(SolidColor(skia::Color::RED))];
+            }
+            pack.children = vec![front_id, right_id];
+        }
+        {
+            let front = pool.add_shape(front_id);
+            front.set_shape_type(Type::Rect(Rect::default()));
+            front.set_selrect(100.0, 100.0, 300.0, 300.0);
+            front.set_parent(pack_id);
+            front.set_depth(100.0, false);
+        }
+        {
+            let right = pool.add_shape(right_id);
+            right.set_shape_type(Type::Rect(Rect::default()));
+            right.set_selrect(200.0, 100.0, 400.0, 300.0);
+            right.set_parent(pack_id);
+            right.set_tilt(Some(tilt::Tilt::new(0.0, 90.0)), false);
+        }
+        pool.mark_tilts();
+        (pool, pack_id, front_id, right_id)
+    }
+
+    #[test]
+    fn a_board_in_a_3d_space_opens_into_it() {
+        let (group_pool, _, group_front, group_right) = cube_corner(true);
+        let (pool, pack_id, front_id, right_id) = cube_corner_in_a_board(false);
+        let pack = pool.get(&pack_id).expect("pack");
+        assert!(pack.is_open_board(&pool));
+        assert!(
+            pack.tilt_matrix(&pool).is_none(),
+            "it passes its tilt to what it holds"
+        );
+        // seen by the camera of the space (800 px), as the group is
+        assert_close(
+            &projected_corners(&group_pool, &group_front),
+            &projected_corners(&pool, &front_id),
+        );
+        assert_close(
+            &projected_corners(&group_pool, &group_right),
+            &projected_corners(&pool, &right_id),
+        );
+        // with a fill of its own to draw, it stays a camera of its own
+        let (filled, pack_id, _, right_id) = cube_corner_in_a_board(true);
+        assert!(!filled.get(&pack_id).expect("pack").is_open_board(&filled));
+        let flat = projected_corners(&filled, &right_id);
+        let open = projected_corners(&group_pool, &group_right);
+        assert!(flat
+            .iter()
+            .zip(&open)
+            .any(|((ax, ay), (bx, by))| (ax - bx).abs() > 1.0 || (ay - by).abs() > 1.0));
     }
 
     #[test]

@@ -279,10 +279,11 @@
 (defn- tilted-children
   "The layers of `shape` that leave the plane, or are 3D spaces (see
   `app.common.geom.tilt`): CSS sees them with the perspective of their
-  parent element. None for a 3D space group, whose layers share the
-  space of its parent element (see `gtl/three-d-space?`)."
+  parent element. None for a 3D space group or a board that opens into
+  a 3D space, whose layers share the space of its parent element (see
+  `gtl/space-node?`)."
   [shape objects]
-  (when-not (and (cfh/group-shape? shape) (gtl/three-d-space? shape))
+  (when-not (gtl/space-node? objects shape)
     (into []
           (comp (map #(get objects %))
                 (filter #(or (gtl/three-d? %) (gtl/three-d-space? %))))

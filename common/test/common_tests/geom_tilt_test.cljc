@@ -336,10 +336,30 @@
       (t/is (false? (back 180 180)))
       (t/is (false? (back 0 0))))))
 
-(t/deftest a-layer-that-reaches-the-viewer-does-not-show
-  (let [objs (objects (board 0 0 400 400) (rect -1800 150 4000 100 :rotate-y 89))]
-    (t/is (some? (gtl/projection objs (get objs rect-id))))
-    (t/is (nil? (gtl/projected-points objs (get objs rect-id))))))
+(t/deftest a-layer-that-reaches-the-viewer-shows-what-is-in-front-of-it
+  ;; a floor turned away along the depth, its near end past the viewer:
+  ;; cut there, as a camera cuts it (render-wasm cuts alike)
+  (let [objs  (objects (board 0 0 400 400) (rect -1800 150 4000 100 :rotate-y 89))
+        shape (get objs rect-id)
+        h     (gtl/projection objs shape)
+        shown (gtl/projected-points objs shape)]
+    (t/is (some? h))
+    (t/is (= 4 (count shown)) "cut along one line")
+    (t/is (every? some? shown))
+    (t/is (= 4 (count (gtl/visible-points h (:points shape)))))
+    (t/testing "its outline, closed, stays closed"
+      (let [[line & more] (gtl/projected-outline objs shape)]
+        (t/is (nil? more))
+        (t/is (true? (:closed? line)))
+        (t/is (every? some? (:points line))))))
+  (t/testing "a layer wholly behind the viewer shows nothing"
+    (let [objs (objects (board 0 0 400 400) (rect 100 150 200 100 :translate-z 3000))]
+      (t/is (nil? (gtl/projected-points objs (get objs rect-id))))
+      (t/is (nil? (gtl/projected-outline objs (get objs rect-id))))))
+  (t/testing "one in front of the viewer shows whole"
+    (let [objs (objects (board 0 0 400 400) (rect 100 150 200 100 :rotate-y 60))
+          h    (gtl/projection objs (get objs rect-id))]
+      (t/is (= (vec (:points (get objs rect-id))) (gtl/visible-points h (:points (get objs rect-id))))))))
 
 (def ^:private flat-lit
   "How a face looking at the viewer is lit from 30° above the plane,
@@ -425,3 +445,109 @@
     (t/is (not (cts/valid-shape? (assoc frame :light {:angle 0 :height 120 :ambient 0}))))
     (t/is (not (cts/valid-shape? (assoc frame :light {:angle 0}))))
     (t/is (not (cts/valid-shape? (assoc frame :depth-fade 2))))))
+
+(t/deftest the-box-a-layer-shows-in-is-seen-from-the-viewer
+  (let [flat [[0 0 0] [10 0 0] [10 10 0] [0 10 0]]]
+    (t/is (= [0.0 0.0 10.0 10.0] (mapv double (gtl/screen-box flat [5 5 1000]))))
+    (t/is (= [-5.0 -5.0 15.0 15.0] (mapv double (gtl/screen-box (mapv (fn [[x y _]] [x y 500]) flat) [5 5 1000])))
+          "half way to the viewer, twice as large about the vanishing point")
+    (let [past  (mapv (fn [[x y _]] [x y 1500]) flat)
+          [l _ r] (gtl/screen-box (gtl/visible-corners past [5 5 1000]) [5 5 1000])]
+      (t/is (empty? (gtl/visible-corners past [5 5 1000])) "past it: nothing of it shows")
+      (t/is (> l r) "a box that meets none"))
+    (t/testing "a layer across the viewer is cut where it passes it"
+      (let [across [[0 0 500] [10 0 1500] [10 10 1500] [0 10 500]]
+            shown  (gtl/visible-corners across [0 0 1000])]
+        (t/is (= 4 (count shown)))
+        (t/is (every? (fn [[_ _ z]] (< z 1000)) shown))))))
+
+(t/deftest layers-that-cover-each-other-draw-the-one-behind-first
+  (let [all [0 0 10 10]]
+    (t/is (= [2 1 0] (gtl/sorted-by-constraints [all all all] (fn [i j] (> i j)) (constantly 0))))
+    (t/is (= [0 1 2] (gtl/sorted-by-constraints [all all all] (fn [i j] (< i j)) (constantly 0)))
+          "nothing to order: as they are"))
+  (t/testing "layers apart keep their order whatever their planes say"
+    (t/is (= [1 0 2] (gtl/sorted-by-constraints [[0 0 10 10] [5 0 25 10] [20 0 30 10]]
+                                                (fn [i j] (cond (= i 1) true (= j 1) false :else (> i j)))
+                                                (constantly 0)))))
+  (t/testing "a circle draws the one furthest back first"
+    (t/is (= [1 2 0] (gtl/sorted-by-constraints [[0 0 10 10] [0 0 10 10] [0 0 10 10]]
+                                                (fn [i j] (= j (mod (inc i) 3)))
+                                                [5 -3 1]))))
+  (t/testing "an order out of a circle holds"
+    ;; 3 behind 0, 1 and 2, which go round; less far back by its middle,
+    ;; 3 still draws first
+    (t/is (= 3 (first (gtl/sorted-by-constraints (vec (repeat 4 [0 0 10 10]))
+                                                 (fn [i j] (cond (= i 3) true (= j 3) false :else (= j (mod (inc i) 3))))
+                                                 [0 0 0 9]))))))
+
+(t/deftest a-3d-space-of-many-layers-sorts-by-their-planes
+  ;; 200 small cards in a row, each 10 px in front of a long wall turned a
+  ;; little: those on its far side are less deep by their middle than the
+  ;; wall, which sorting by middles (over the old limit of 128) drew over
+  ;; them
+  (let [wall-id  (uuid/custom 1 40)
+        card-ids (mapv #(uuid/custom 2 %) (range 200))
+        group    (-> (cts/setup-shape {:type :group :x 0 :y 0 :width 4000 :height 100})
+                     (merge {:id group-id :parent-id board-id :frame-id board-id
+                             :shapes (into card-ids [wall-id]) :rotate-y 10 :preserve-depth true}))
+        wall     (merge (rect 0 0 4000 100 :parent-id group-id :translate-z 0) {:id wall-id})
+        cards    (map-indexed (fn [i id] (merge (rect (* i 20) 40 10 10 :parent-id group-id :translate-z 10) {:id id}))
+                              card-ids)
+        objs     (apply objects (board 0 0 4000 400 :perspective 800) group wall cards)
+        sorted   (gtl/depth-sorted objs (get objs group-id) (into card-ids [wall-id]))
+        box      (fn [id] (let [[corners eye] (#'gtl/face objs (get objs id))]
+                            (gtl/screen-box (gtl/visible-corners corners eye) eye)))
+        meet?    (fn [[al at ar ab] [bl bt br bb]] (and (<= al br) (<= bl ar) (<= at bb) (<= bt ab)))
+        over     (filterv #(meet? (box wall-id) (box %)) card-ids)
+        at       (fn [id] (.indexOf sorted id))]
+    (t/is (> (count over) 150) "most cards show over the wall")
+    (t/is (every? #(< (at wall-id) (at %)) over) "the wall behind each of them, drawn before")
+    (t/is (= (set (conj card-ids wall-id)) (set sorted)))))
+
+(t/deftest a-board-in-a-3d-space-opens-into-it
+  ;; the corner of a cube of `cube-corner`, its group a board (as the main
+  ;; of a component always is) in a 3D space group: it keeps its depth,
+  ;; seen by the camera of the space (800 px), not its own (1000)
+  (let [scene-id (uuid/custom 1 30)
+        objs     (fn [& {:as pack-attrs}]
+                   (objects (board 0 0 400 400 :perspective 800 :shapes [scene-id])
+                            (-> (cts/setup-shape {:type :group :x 100 :y 100 :width 300 :height 200})
+                                (merge {:id scene-id :parent-id board-id :frame-id board-id
+                                        :shapes [group-id] :preserve-depth true}))
+                            (-> (cts/setup-shape {:type :frame :x 100 :y 100 :width 300 :height 200})
+                                (merge {:id group-id :parent-id scene-id :frame-id board-id
+                                        :shapes [rect-id face-id] :rotate-y 30 :preserve-depth true
+                                        :show-content true :fills [] :strokes []}
+                                       pack-attrs))
+                            (rect 100 100 200 200 :parent-id group-id :frame-id group-id :translate-z 100)
+                            (merge (rect 200 100 200 200 :parent-id group-id :frame-id group-id :rotate-y 90)
+                                   {:id face-id})))
+        open     (objs)
+        as-group (cube-corner :preserve-depth true)]
+    (t/is (true? (gtl/open-board? open (get open group-id))))
+    (t/is (nil? (gtl/own-matrix open (get open group-id))) "it passes its tilt to what it holds")
+    (t/is (= board-id (:id (gtl/camera-board open (get open rect-id)))) "seen by the camera of the space")
+    (t/is (close-corners? (corners as-group rect-id) (corners open rect-id)) "as the group draws it")
+    (t/is (close-corners? (corners as-group face-id) (corners open face-id)))
+    (t/is (= [[rect-id face-id] [group-id]] (gtl/space-layers open [group-id]))
+          "its layers sort with the space")
+    (t/testing "with a fill of its own to draw it stays a camera of its own"
+      (let [filled (objs :fills [{:fill-color "#ff0000" :fill-opacity 1}])]
+        (t/is (false? (gtl/open-board? filled (get filled group-id))))
+        (t/is (not (close-corners? (corners as-group face-id) (corners filled face-id))))))
+    (t/testing "nor does one that clips, nor one that is not in a 3D space"
+      (let [clipped (objs :show-content false)]
+        (t/is (false? (gtl/open-board? clipped (get clipped group-id)))))
+      (let [alone (update (objs) scene-id dissoc :preserve-depth)]
+        (t/is (false? (gtl/open-board? alone (get alone group-id))))))))
+
+(t/deftest faces-that-meet-at-an-edge-need-no-order
+  ;; the front of a box and its lid, seen from above (render-wasm alike)
+  (let [eye   [5 -500 1000]
+        front [[0 0 10] [10 0 10] [10 10 10] [0 10 10]]
+        lid   [[0 0 10] [10 0 10] [10 0 0] [0 0 0]]]
+    (t/is (= [true true] (gtl/fronts front front lid lid eye)))
+    (t/is (nil? (gtl/in-front-shown? front front lid lid eye)))
+    (t/is (= [0 1] (gtl/sorted-by-constraints [[0 0 10 10] [0 0 10 10]] (constantly nil) (constantly 0)))
+          "no order needed: as they are")))

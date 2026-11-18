@@ -128,7 +128,8 @@ fn place(
             distance,
         )
     });
-    // a unit that reaches the viewer shows nothing, as a tilted layer
+    // a unit wholly behind the viewer shows nothing, as a tilted layer;
+    // one it reaches shows cut (see `tilt::visible_polygon`)
     let reaches_viewer = tilted
         .as_ref()
         .is_some_and(|h| tilt::project_rect(h, &bounds).is_none());
@@ -812,12 +813,12 @@ mod tests {
             ink_box(&painted(&shape, Some(&turned(90.0)), fills), split..WIDTH),
             None
         );
-        // its near side reaching the viewer, nothing shows of it either
+        // its near side reaching the viewer, its far side shows, cut where
+        // it passes the viewer (see `tilt::visible_polygon`), "Hello" as it is
         shape.text_unit_distance = Some(5.0);
-        assert_eq!(
-            ink_box(&painted(&shape, Some(&turned(60.0)), fills), split..WIDTH),
-            None
-        );
+        let cut = painted(&shape, Some(&turned(60.0)), fills);
+        assert!(ink_box(&cut, split..WIDTH).is_some());
+        assert_eq!(ink_box(&cut, 0..split), ink_box(&at_rest, 0..split));
     }
 
     #[test]
