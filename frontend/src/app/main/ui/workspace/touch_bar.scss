@@ -55,6 +55,14 @@
   );
 }
 
+// turned upright (see `touch-bar*`): at the middle of the start of the
+// canvas, beside a panel that floats open there, where a hand holds its
+// keys as the other draws
+.touch-anchor[data-vertical="true"] {
+  align-items: center;
+  justify-content: flex-start;
+}
+
 // as the toolbar of the tools over the canvas (see `top_toolbar.scss`):
 // its buttons, its border, its separators
 .touch-bar {
@@ -77,6 +85,10 @@
   inset-inline-start: calc(var(--touch-bar-x) * 100%);
   inset-block-start: calc(var(--touch-bar-y) * 100%);
   transform: translate(-50%, -50%);
+}
+
+.touch-bar[data-vertical="true"] {
+  flex-direction: column;
 }
 
 // a key of a keyboard, its sign for an icon: as a ghost icon button of
@@ -110,4 +122,13 @@
   margin: 0 var(--sp-m);
   border-inline-start: $b-1 solid var(--color-background-quaternary);
   block-size: $sz-32;
+}
+
+// across an upright bar
+.touch-bar[data-vertical="true"] .touch-separator {
+  margin: var(--sp-m) 0;
+  border-inline-start: none;
+  border-block-start: $b-1 solid var(--color-background-quaternary);
+  inline-size: $sz-32;
+  block-size: 0;
 }

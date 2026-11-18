@@ -13,7 +13,8 @@
   `app.main.data.workspace.compact`), all of the UI shown or hidden, and,
   once a pen was used, whether a finger alone moves the canvas (see
   `touch/fingers-pan?`). A finger drags the bar anywhere on the screen,
-  where it stays on this device. And what is edited, the text on the
+  where it stays on this device, and a button of its own turns it
+  upright or back (see `vertical-key`). And what is edited, the text on the
   canvas or a field of a panel, shown above the keyboard of the screen
   as it opens."
   (:require-macros [app.main.style :as stl])
@@ -142,6 +143,11 @@
   "Where a device keeps where its touch bar was dragged to."
   ::place)
 
+(def ^:private vertical-key
+  "Where a device keeps whether its touch bar stands upright: by the edge
+  of the screen a hand holds its keys as the other draws."
+  ::vertical)
+
 (defn- visible-screen
   "The part of the screen the page shows, px: less what the keyboard of
   the screen covers."
@@ -243,11 +249,15 @@
   `palette-size` high, and above the keyboard of the screen; beside the
   `panels` that float over the canvas (`:left`, `:right`), not under
   it; where a finger dropped it otherwise. On a tablet in a narrow window
-  (`compact`) it shows from the start, with the buttons of the panels."
+  (`compact`) it shows from the start, with the buttons of the panels.
+  Upright, it stands at the middle of the start of the canvas until a
+  finger drags it; dragged, it turns round its middle."
   [{:keys [palette-size panels compact]}]
   (let [touch-ui?  (mf/deref touch/touch-ui)
         node-ref   (mf/use-ref nil)
         [place drag] (use-drag-place node-ref)
+        vertical*  (hooks/use-persisted-state vertical-key false)
+        vertical?  (true? (deref vertical*))
         ;; something selected, not a text in edition: it can go
         selected   (mf/deref refs/selected-shapes)
         edition    (mf/deref refs/selected-edition)
@@ -296,11 +306,14 @@
       [:div {:class (stl/css :touch-anchor)
              :data-open-left (contains? panels :left)
              :data-open-right (contains? panels :right)
+             :data-vertical vertical?
              :style {:--touch-palette-room (when (number? palette-size) (dm/str (+ palette-size 12) "px"))}}
        [:div {:ref node-ref
               :class (stl/css :touch-bar)
               :role "toolbar"
               :aria-label (tr "workspace.touch.bar")
+              :aria-orientation (if vertical? "vertical" "horizontal")
+              :data-vertical vertical?
               :data-placed (some? place)
               :style (when (some? place) (place-style place))
               :on-pointer-down (unchecked-get drag "down")
@@ -362,4 +375,10 @@
                             :aria-pressed pan?
                             :aria-label (tr "workspace.touch.pen-only")
                             :icon i/pentool
-                            :on-click #(touch/set-fingers-pan! (not pan?))}])]])))
+                            :on-click #(touch/set-fingers-pan! (not pan?))}])
+        [:> icon-button* {:variant "ghost"
+                          :data-testid "touch-turn"
+                          :aria-pressed vertical?
+                          :aria-label (tr "workspace.touch.turn")
+                          :icon i/turn-bar
+                          :on-click #(swap! vertical* not)}]]])))

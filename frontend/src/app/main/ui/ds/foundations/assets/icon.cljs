@@ -318,6 +318,7 @@
 (def ^:icon-id to-corner "to-corner")
 (def ^:icon-id to-curve "to-curve")
 (def ^:icon-id tree "tree")
+(def ^:icon-id turn-bar "turn-bar")
 (def ^:icon-id turn-device "turn-device")
 (def ^:icon-id undo "undo")
 (def ^:icon-id unlock "unlock")

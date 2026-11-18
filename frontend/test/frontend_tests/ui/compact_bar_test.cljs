@@ -7,7 +7,8 @@
 (ns frontend-tests.ui.compact-bar-test
   "The panels of the workspace over the canvas of a tablet in a narrow
   window: the buttons of the touch bar open them and show the one open,
-  Escape closes it unless a field takes the key."
+  Escape closes it unless a field takes the key. And the touch bar
+  turned upright or back by a button of its own."
   (:require
    [app.common.uuid :as uuid]
    [app.main.data.workspace.compact :as dwc]
@@ -16,6 +17,7 @@
    [app.main.store :as st]
    [app.main.ui.workspace.compact-bar :as cb]
    [app.main.ui.workspace.touch-bar :as touch-bar]
+   [app.util.storage :as storage]
    [app.util.touch :as touch]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
@@ -47,6 +49,32 @@
         (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
         (t/is (some? (.querySelector document "[role=toolbar]")) "the bar, once a finger touched")
         (t/is (nil? (.querySelector document "[data-panel]")) "with no buttons of panels")))))
+
+(t/deftest the-bar-turns-upright-and-back
+  ;; upright by the edge of the screen a hand holds its keys as the
+  ;; other draws: the device keeps how it was turned
+  (swap! storage/user assoc ::touch-bar/vertical true)
+  (thd/with-dom
+    (fn [{:keys [root document window]}]
+      (with-redefs [touch/touch-ui (l/atom true)]
+        (let [bar      #(.querySelector document "[role=toolbar]")
+              turn     #(.querySelector document "[data-testid=touch-turn]")
+              upright? #(= "true" (.getAttribute (bar) "data-vertical"))]
+          (thd/render! root (mf/element touch-bar/touch-bar* #js {:compact false}))
+          (t/is (upright?) "turned upright the last time: upright again")
+          (t/is (= "vertical" (.getAttribute (bar) "aria-orientation")))
+          (t/is (= "true" (.getAttribute (.-parentElement (bar)) "data-vertical"))
+                "at the edge of the canvas, not the middle of its bottom")
+          (t/is (= "true" (.getAttribute (turn) "aria-pressed")))
+          (thd/click! window (turn))
+          (t/is (not (upright?)) "across")
+          (t/is (= "horizontal" (.getAttribute (bar) "aria-orientation")))
+          (t/is (= "false" (.getAttribute (turn) "aria-pressed")))
+          (t/is (false? (get @storage/user ::touch-bar/vertical)) "and kept so")
+          (thd/click! window (turn))
+          (t/is (upright?) "upright again")
+          (t/is (true? (get @storage/user ::touch-bar/vertical)))))))
+  (swap! storage/user dissoc ::touch-bar/vertical))
 
 (t/deftest the-delete-key-removes-the-points-of-a-path-in-edition
   ;; a tablet has no Delete key, and none of the actions of a path
