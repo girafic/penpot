@@ -305,13 +305,14 @@ impl State {
     pub fn set_parent_for_current_shape(&mut self, id: Uuid) {
         // Reparent preview during drag is handled by structure modifiers only.
         // Headless export has no render state and never runs interactive drags.
-        if has_render_state() && get_render_state().options.is_interactive_transform() {
-            return;
-        }
-
+        let interactive =
+            has_render_state() && get_render_state().options.is_interactive_transform();
         let Some(shape) = self.current_shape_mut() else {
             panic!("Invalid current shape")
         };
+        if !takes_parent(interactive, shape.parent_id) {
+            return;
+        }
 
         // If the shape already has the same parent, do nothing
         if shape.parent_id == Some(id) {
@@ -459,5 +460,37 @@ impl State {
             prev
         };
         render_state.mark_touched_with_prev(id, prev);
+    }
+}
+
+/// Whether a shape whose parent is `current` takes the one the page gives
+/// it (see `State::set_parent_for_current_shape`): always, but while an
+/// interactive transform runs, when structure modifiers show where a drag
+/// takes it; a shape with no parent yet takes its own all the same. A file
+/// loading while the preview of an animation posed it gave none to the
+/// shapes it uploaded after the preview began, which then showed outside
+/// the layers they are in (the shelves of the coffee aisle facing the
+/// viewer: their packs out of the 3D space).
+fn takes_parent(interactive: bool, current: Option<Uuid>) -> bool {
+    !interactive || current.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shape_with_no_parent_takes_one_while_a_transform_runs() {
+        let parent = Uuid::new_v4();
+        assert!(takes_parent(false, None));
+        assert!(takes_parent(false, Some(parent)));
+        assert!(
+            takes_parent(true, None),
+            "loaded while the preview of an animation poses"
+        );
+        assert!(
+            !takes_parent(true, Some(parent)),
+            "a drag shows where it takes it by structure modifiers"
+        );
     }
 }
