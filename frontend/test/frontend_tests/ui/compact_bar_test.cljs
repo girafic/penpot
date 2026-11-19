@@ -16,6 +16,7 @@
    [app.main.data.workspace.path :as drp]
    [app.main.refs :as refs]
    [app.main.store :as st]
+   [app.main.ui.context :as ctx]
    [app.main.ui.workspace.compact-bar :as cb]
    [app.main.ui.workspace.palette :as palette]
    [app.main.ui.workspace.touch-bar :as touch-bar]
@@ -167,6 +168,30 @@
           (thd/click! window (delete))
           (t/is (= [(ptk/type (dw/delete-selected))] (map ptk/type @emitted))
                 "it goes as by the Delete key"))))))
+
+(mf/defc read-only-bar*
+  {::mf/private true}
+  [{:keys [read-only]}]
+  [:& (mf/provider ctx/workspace-read-only?) {:value read-only}
+   [:> touch-bar/touch-bar* {:compact false}]])
+
+(t/deftest the-bar-stays-as-the-workspace-turns-read-only
+  ;; the Inspect tab, and the renderer reloading after the GPU lost its
+  ;; context, turn the workspace read-only: a hook the bar skipped then
+  ;; broke the workspace ("Internal Error")
+  (thd/with-dom
+    (fn [{:keys [root document]}]
+      (with-redefs [touch/touch-ui (l/atom true)
+                    refs/selected-shapes (l/atom [])
+                    refs/workspace-guides-hover (l/atom #{(uuid/next)})]
+        (let [delete #(.querySelector document "[data-testid=touch-delete]")]
+          (thd/render! root (mf/element read-only-bar* #js {:readOnly false}))
+          (t/is (some? (delete)) "a guide picked: the key shows")
+          (thd/render! root (mf/element read-only-bar* #js {:readOnly true}))
+          (t/is (some? (.querySelector document "[role=toolbar]")) "the bar still shows")
+          (t/is (nil? (delete)) "read-only: no key")
+          (thd/render! root (mf/element read-only-bar* #js {:readOnly false}))
+          (t/is (some? (delete)) "and back"))))))
 
 (defn- key-event
   "A keydown of `key` on `target`, noting whether it was stopped."

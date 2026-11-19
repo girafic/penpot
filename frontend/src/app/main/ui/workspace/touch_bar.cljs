@@ -334,9 +334,11 @@
                                                (select-keys [:nodes :segments :handlers])
                                                (vals)))))
         ;; a guide a finger tapped (see `viewport.guides`): it goes, as by
-        ;; the Delete key while no shape is selected
-        guides?    (and (not read-only?)
-                        (boolean (seq (mf/deref refs/workspace-guides-hover))))
+        ;; the Delete key while no shape is selected. Read whatever
+        ;; `read-only?` says: a hook skipped as it turns (the renderer
+        ;; reloading after the GPU lost its context) broke the workspace
+        hovered    (mf/deref refs/workspace-guides-hover)
+        guides?    (and (not read-only?) (boolean (seq hovered)))
         pen-seen?  (mf/deref touch/pen-seen)
         pan?       (mf/deref touch/fingers-pan)
         held*      (mf/use-state #{})
