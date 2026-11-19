@@ -5844,8 +5844,14 @@ impl RenderState {
                 continue;
             };
             let prev_extrect = self.moving_extrects.get(id).copied();
-            self.invalidate_shape_and_update_tiles(shape, tree, prev_extrect);
             let extrect = self.get_cached_extrect(shape, tree, 1.0);
+            // where it was the frame before, its tiles were done then: nothing
+            // caches them again before the transform ends (a camera flight
+            // left the 2300 layers on the faces of the packs where they lie
+            // in their planes each frame)
+            if prev_extrect != Some(extrect) {
+                self.invalidate_shape_and_update_tiles(shape, tree, prev_extrect);
+            }
             next.insert(*id, extrect);
         }
         // Shapes that stopped moving (e.g. flex siblings no longer reflowed) leave their

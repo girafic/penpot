@@ -210,6 +210,57 @@ impl ShapesPoolImpl {
                 held.push((idx, parent));
             }
         }
+        self.drop_extrects_of(held);
+    }
+
+    /// Drops the extrect cache of the layers whose homography takes how `id`
+    /// lies in 3D (its tilt, its depth), or where its camera is when
+    /// `camera` (see `Shape::viewed_chain`), and of the ancestors they grow:
+    /// what it holds when it is a 3D space or the board of the camera, and
+    /// what the 3D spaces among them hold, as deep as they go. Not what the
+    /// others hold, flat in their planes, which stays where it is in them (a
+    /// camera flight through the coffee aisle worked out the extrects of its
+    /// 2300 texts and rects on the faces of the packs again each frame).
+    pub fn invalidate_chain_descendants(&mut self, id: &Uuid, camera: bool) {
+        if !self.has_tilts {
+            return;
+        }
+        let Some(root) = self.uuid_to_idx.get(id).copied() else {
+            return;
+        };
+        let pool: &Self = self;
+        let passes = |idx: usize| pool.shapes[idx].is_space_node(pool);
+        if !camera && !passes(root) {
+            return;
+        }
+        let children_of = |idx: usize, stack: &mut Vec<(usize, usize)>| {
+            // only a change of structure gives a modified copy other children
+            let shape = if pool.structure.contains_key(&idx) {
+                pool.get_at(idx)
+            } else {
+                &pool.shapes[idx]
+            };
+            stack.extend(
+                shape
+                    .children_ids_iter(true)
+                    .filter_map(|child| pool.uuid_to_idx.get(child).map(|&i| (i, idx))),
+            );
+        };
+        let mut held: Vec<(usize, usize)> = Vec::new();
+        let mut stack: Vec<(usize, usize)> = Vec::new();
+        children_of(root, &mut stack);
+        while let Some((idx, parent)) = stack.pop() {
+            held.push((idx, parent));
+            if passes(idx) {
+                children_of(idx, &mut stack);
+            }
+        }
+        self.drop_extrects_of(held);
+    }
+
+    /// Drops the extrect cache of the layers `held` (by their index and that
+    /// of the layer they were found in) and of the ancestors they grow.
+    fn drop_extrects_of(&mut self, held: Vec<(usize, usize)>) {
         // each layer once, and the ancestors they grow once: a walk up stops
         // at one dropped before, whose ancestors went with it (a 3D space of
         // 3400 layers walked every layer's ancestors: 9 ms a push)

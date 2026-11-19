@@ -3204,6 +3204,111 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_moving_space_keeps_the_extrects_of_what_its_planes_hold() {
+        // board > space > (face > text-like rect, inner space > rect), and a
+        // rect beside the space: the shelf of an aisle and the faces of a pack
+        let mut pool = ShapesPool::new();
+        pool.initialize(7);
+        let ids = [(); 7].map(|_| Uuid::new_v4());
+        let [board_id, space_id, face_id, on_face_id, inner_space_id, in_inner_id, beside_id] = ids;
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.children = vec![space_id, beside_id];
+        }
+        for (id, parent, children) in [
+            (space_id, board_id, vec![face_id, inner_space_id]),
+            (face_id, space_id, vec![on_face_id]),
+            (inner_space_id, space_id, vec![in_inner_id]),
+        ] {
+            let group = pool.add_shape(id);
+            group.set_shape_type(Type::Group(Group::default()));
+            group.set_selrect(100.0, 100.0, 200.0, 200.0);
+            group.set_parent(parent);
+            group.children = children;
+        }
+        for (id, parent) in [
+            (on_face_id, face_id),
+            (in_inner_id, inner_space_id),
+            (beside_id, board_id),
+        ] {
+            let rect = pool.add_shape(id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_selrect(120.0, 120.0, 180.0, 180.0);
+            rect.set_parent(parent);
+        }
+        for id in [space_id, inner_space_id] {
+            pool.get_mut(&id).expect("space").set_depth(10.0, true);
+        }
+        pool.get_mut(&face_id)
+            .expect("face")
+            .set_tilt(Some(tilt::Tilt::new(0.0, 30.0)), false);
+        pool.mark_tilts();
+        for id in &ids {
+            let _ = pool.get(id).expect("shape").extrect(&pool, 1.0);
+        }
+        let cached =
+            |pool: &ShapesPool, id: &Uuid| *pool.get(id).expect("shape").extrect_cache.borrow();
+        let on_face = cached(&pool, &on_face_id).expect("cached");
+
+        // the space comes nearer
+        pool.get_mut(&space_id)
+            .expect("space")
+            .set_depth(200.0, true);
+        pool.invalidate_chain_descendants(&space_id, false);
+        for id in [face_id, inner_space_id, in_inner_id] {
+            assert!(
+                cached(&pool, &id).is_none(),
+                "its homography takes the depth of the space"
+            );
+        }
+        assert_eq!(
+            cached(&pool, &on_face_id),
+            Some(on_face),
+            "what a face holds lies flat in its plane"
+        );
+        assert!(
+            cached(&pool, &beside_id).is_some(),
+            "a layer beside the space"
+        );
+        // and the extrect it keeps is the one worked out again
+        pool.get_mut(&on_face_id)
+            .expect("rect")
+            .invalidate_extrect();
+        let again = pool.get(&on_face_id).expect("rect").extrect(&pool, 1.0);
+        assert_eq!(again, on_face);
+    }
+
+    #[test]
+    fn a_moving_camera_keeps_the_extrects_of_what_flat_groups_hold() {
+        let camera = tilt::Camera {
+            z: -500.0,
+            pan: 20.0,
+            ..tilt::Camera::default()
+        };
+        let (mut pool, ids) = a_board_with_a_camera(camera);
+        let [board_id, rect_id, group_id, inner_id] = ids;
+        for id in &ids {
+            let _ = pool.get(id).expect("shape").extrect(&pool, 1.0);
+        }
+        let cached = |pool: &ShapesPool, id: &Uuid| {
+            pool.get(id)
+                .expect("shape")
+                .extrect_cache
+                .borrow()
+                .is_some()
+        };
+        pool.invalidate_chain_descendants(&board_id, true);
+        assert!(!cached(&pool, &rect_id), "the rect in the board");
+        assert!(!cached(&pool, &group_id), "the flat group");
+        assert!(
+            cached(&pool, &inner_id),
+            "what a flat group holds shows in its plane"
+        );
+    }
+
     /// A board 0,0 of 400×400 with a camera, holding a rect and a flat group
     /// with a rect: `[pool, board, rect, group, inner]`.
     fn a_board_with_a_camera(camera: tilt::Camera) -> (ShapesPool, [Uuid; 4]) {

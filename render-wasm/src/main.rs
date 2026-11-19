@@ -693,7 +693,7 @@ pub extern "C" fn set_shape_tilt(
     }
     // what a 3D space holds takes its tilt
     if space {
-        invalidate_current_tilted_descendants();
+        invalidate_current_chain_descendants();
     }
     Ok(())
 }
@@ -721,8 +721,16 @@ pub extern "C" fn set_shape_depth(z: f32, preserve_3d: bool) -> Result<()> {
             state.shapes.mark_tilts();
         });
     }
-    if preserve_3d || was_space {
-        invalidate_current_tilted_descendants();
+    if preserve_3d && was_space {
+        // what a 3D space holds takes its depth
+        invalidate_current_chain_descendants();
+    } else if preserve_3d || was_space {
+        // it opens or closes a 3D space: all it holds lies elsewhere
+        with_state!(state, {
+            if let Some(id) = state.current_id {
+                state.shapes.invalidate_seen_descendants(&id, true);
+            }
+        });
     }
     Ok(())
 }
@@ -791,11 +799,11 @@ pub extern "C" fn set_shape_camera(
             state.shapes.mark_tilts();
         });
     }
-    // all that the board holds shows elsewhere, the layers in the plane too
+    // what the board holds shows elsewhere, the layers in the plane too
     if was_moved || !camera.is_rest() {
         with_state!(state, {
             if let Some(id) = state.current_id {
-                state.shapes.invalidate_seen_descendants(&id, true);
+                state.shapes.invalidate_chain_descendants(&id, true);
             }
         });
     }
@@ -840,6 +848,16 @@ pub extern "C" fn set_shape_scene(
     });
     invalidate_current_tilted_descendants();
     Ok(())
+}
+
+/// What the current 3D space holds takes its tilt and depth: it shows
+/// elsewhere when they change (see `ShapesPoolImpl::invalidate_chain_descendants`).
+fn invalidate_current_chain_descendants() {
+    with_state!(state, {
+        if let Some(id) = state.current_id {
+            state.shapes.invalidate_chain_descendants(&id, false);
+        }
+    });
 }
 
 /// The tilted layers of the current board are seen from its vanishing
