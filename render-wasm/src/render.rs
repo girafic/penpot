@@ -746,6 +746,10 @@ pub(crate) struct RenderState {
     /// (e.g. adding a rect) so the workspace stays visible while only affected
     /// tiles are re-rendered asynchronously.
     pub preserve_target_during_render: bool,
+    /// Set when an interactive transform ends (`set_modifiers_end`): the next
+    /// `start_render_loop`, which keeps its last frame on screen, still
+    /// renders frame by frame (see `render_yields`).
+    pub settling_transform: bool,
     /// GPU crops from `Backbuffer` or tile atlas keyed by shape id. Filled on full-frame completion; during
     /// drag, entries for the moved top-level selection are ensured here
     pub backbuffer_crop_cache: HashMap<Uuid, InteractiveDragCrop>,
@@ -991,6 +995,7 @@ impl RenderState {
             current_tile_had_shapes: false,
             interactive_target_seeded: false,
             preserve_target_during_render: false,
+            settling_transform: false,
             backbuffer_crop_cache: HashMap::default(),
             moving_extrects: HashMap::default(),
             tile_atlas_flushed: false,
@@ -2932,6 +2937,7 @@ impl RenderState {
         self.cache_cleared_this_render = false;
         let preserve_target = self.preserve_target_during_render;
         self.preserve_target_during_render = false;
+        let settling = std::mem::take(&mut self.settling_transform);
 
         if preserve_target && self.options.is_fast_mode() {
             self.rebuild_tile_index(tree);
@@ -3014,10 +3020,12 @@ impl RenderState {
         if sync_render {
             frame_type = self.render_shape_tree_sync(base_object, tree, timestamp)?;
         } else {
-            // Keep progressive yielding, except for a localized shape edit on a
-            // stable viewbox (e.g. recoloring) which renders in one frame.
-            let allow_stop =
-                !preserve_target || self.zoom_changed() || self.options.is_interactive_transform();
+            let allow_stop = render_yields(
+                preserve_target,
+                self.zoom_changed(),
+                self.options.is_interactive_transform(),
+                settling,
+            );
             frame_type = self.continue_render_loop(base_object, tree, timestamp, allow_stop)?;
 
             // This is an option to debug frames.
@@ -6056,6 +6064,22 @@ struct PassRequest {
     uncached: usize,
 }
 
+/// Whether a render may stop between frames (see `start_render_loop`): it
+/// does, except for a localized shape edit on a stable viewbox (e.g.
+/// recoloring), which keeps the last frame on screen (`preserve_target`) and
+/// renders in one frame. A render after a zoom or an interactive transform
+/// (`settling`: the end of a drag or of an animation preview) keeps its last
+/// frame too, which stands for the new one until it is ready, and yields:
+/// a big scene renders its tiles in full quality over several frames.
+fn render_yields(
+    preserve_target: bool,
+    zoom_changed: bool,
+    interactive: bool,
+    settling: bool,
+) -> bool {
+    !preserve_target || zoom_changed || interactive || settling
+}
+
 /// The workspace during an interactive transform (whatever the quality it
 /// renders in), or the view mode playing an animation, when at least half
 /// of the visible tiles are to render again.
@@ -6942,5 +6966,17 @@ mod tests {
         for (what, request) in tiles {
             assert!(!viewport_pass_wanted(request), "{what}");
         }
+    }
+
+    #[test]
+    fn the_render_after_a_transform_keeps_its_frame_and_yields() {
+        // a localized edit on a stable view keeps the frame, in one frame
+        assert!(!render_yields(true, false, false, false));
+        // the end of a drag or of an animation preview: frame by frame
+        assert!(render_yields(true, false, false, true));
+        // a cleared canvas, a zoom, a transform that runs
+        assert!(render_yields(false, false, false, false));
+        assert!(render_yields(true, true, false, false));
+        assert!(render_yields(true, false, true, false));
     }
 }

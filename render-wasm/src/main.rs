@@ -423,6 +423,12 @@ pub extern "C" fn set_modifiers_end() -> Result<()> {
     render_state.options.set_transform_full_quality(false);
     // The viewport pass renders only during interactive transforms.
     render_state.surfaces.release_viewport_pass();
+    // The last frame of the transform stays on screen while what it moved
+    // renders again in full quality, frame by frame as after a zoom (see
+    // `start_render_loop`): cleared first, a big scene showed the empty
+    // canvas for a few frames (the end of an animation preview).
+    render_state.preserve_target_during_render = true;
+    render_state.settling_transform = true;
     performance::end_measure!("set_modifiers_end");
     Ok(())
 }
