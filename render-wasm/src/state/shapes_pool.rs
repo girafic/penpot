@@ -354,14 +354,22 @@ impl ShapesPoolImpl {
     /// `get` for the shape at `idx` of the pool.
     fn get_at(&self, idx: usize) -> &Shape {
         let shape = &self.shapes[idx];
+        let modifier = self.modifiers.get(&idx);
+        let restructured = self.structure.contains_key(&idx);
+        let scaled = self.scale_content.contains_key(&idx);
 
         // Check if this shape needs modification (has modifiers, structure changes, or is a bool)
-        let needs_modification = shape.is_bool()
-            || self.modifiers.contains_key(&idx)
-            || self.structure.contains_key(&idx)
-            || self.scale_content.contains_key(&idx);
+        let needs_modification = shape.is_bool() || modifier.is_some() || restructured || scaled;
 
-        if needs_modification {
+        // left where it is by a modifier and nothing else (what the groups of
+        // a camera rig hold, whose 3D setters come as modifiers too): the
+        // shape as it is, the same as a copy (4500 layers copied a frame)
+        let left = modifier.is_some_and(|m| m.is_identity())
+            && !shape.is_bool()
+            && !restructured
+            && !scaled;
+
+        if needs_modification && !left {
             // Check if we have a cached modified version
             if let Some(cell) = self.modified_shape_cache.get(&idx) {
                 cell.get_or_init(|| {
@@ -409,6 +417,8 @@ impl ShapesPoolImpl {
             } else {
                 shape
             }
+        } else if left {
+            shape
         } else {
             if let Some(cell) = self.modified_shape_cache.get(&idx) {
                 return cell.get_or_init(|| {
@@ -837,6 +847,47 @@ mod tests {
             30.0,
             "the modifiers stay"
         );
+    }
+
+    #[test]
+    fn a_group_left_where_it_is_and_what_it_holds_get_no_copies() {
+        let mut pool = ShapesPool::new();
+        pool.initialize(3);
+        let [group_id, rect_id, other_id] = [(); 3].map(|_| Uuid::new_v4());
+        {
+            let group = pool.add_shape(group_id);
+            group.set_shape_type(Type::Group(Default::default()));
+            group.set_selrect(20.0, 20.0, 120.0, 120.0);
+            group.children = vec![rect_id];
+        }
+        {
+            let rect = pool.add_shape(rect_id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_selrect(20.0, 20.0, 120.0, 120.0);
+            rect.set_parent(group_id);
+        }
+        pool.add_shape(other_id)
+            .set_shape_type(Type::Rect(Rect::default()));
+
+        // its 3D setters animate the group: its modifier changes nothing
+        pool.set_modifiers(HashMap::from([(group_id, Matrix::new_identity())]));
+        for id in [group_id, rect_id] {
+            assert!(
+                std::ptr::eq(
+                    pool.get(&id).expect("shape"),
+                    pool.get_raw(&id).expect("shape")
+                ),
+                "served as it is"
+            );
+        }
+        assert!(
+            pool.get_modifier(&rect_id).is_some(),
+            "what the group holds still counts as moved with it"
+        );
+
+        // moved, it moves what it holds
+        pool.set_modifiers(HashMap::from([(group_id, Matrix::translate((10.0, 0.0)))]));
+        assert_eq!(pool.get(&rect_id).expect("rect").selrect().left(), 30.0);
     }
 
     #[test]
