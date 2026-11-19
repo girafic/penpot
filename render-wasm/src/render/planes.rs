@@ -4,10 +4,14 @@
 //! and then draws as one image a frame through its homography, as browsers
 //! composite the layers of 3D CSS. A lit 3D space drew each of them as a
 //! layer of its own with all it holds, text laid out anew, a render pass of
-//! the GPU each (the coffee aisle: some 2000 a frame).
+//! the GPU each (the coffee aisle: some 2000 a frame). The images stay from
+//! one playback to the next while the preview poses the shapes, until what
+//! they show changes (see `State::touch_shape`) or nothing is posed any more:
+//! rendering them again is a texture of the GPU each (the first frames of a
+//! playback of the coffee aisle took a second).
 
 use skia_safe as skia;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::math::tilt;
 use crate::state::ShapesPoolRef;
@@ -20,8 +24,8 @@ pub const MAX_SIDE: f32 = 1024.0;
 /// How many pixels the images may hold together (96 MB).
 const BUDGET_PIXELS: f64 = 24.0 * 1024.0 * 1024.0;
 
-/// How many images a frame renders at most: the others draw as they are,
-/// until a later frame renders them.
+/// How many images a frame asks for at most (see `PlaneCache::ask`): the
+/// others draw as they are, until a later frame asks for them.
 pub const RENDERS_PER_FRAME: usize = 512;
 
 pub struct Plane {
@@ -30,8 +34,20 @@ pub struct Plane {
     pub bounds: skia::Rect,
     /// Its pixels a px of the page.
     pub scale: f32,
+    /// Whether it was rendered in fast mode, without the shadows and blurs
+    /// of what it holds.
+    pub fast: bool,
     /// The frame it drew last (see `PlaneCache::frame`).
     pub drawn: u64,
+}
+
+/// An image a frame asked for (see `PlaneCache::ask`).
+pub struct PendingPlane {
+    pub id: Uuid,
+    /// What it shows, flat, in the page.
+    pub bounds: skia::Rect,
+    /// Its pixels a px of the page.
+    pub scale: f32,
 }
 
 pub struct PlaneCache {
@@ -39,10 +55,13 @@ pub struct PlaneCache {
     pixels: f64,
     /// How many pixels the images may hold together.
     budget: f64,
-    /// How many images this frame may still render.
+    /// How many images this frame may still ask for.
     pub renders_left: usize,
     /// The frames rendered, to tell the images drawn last from the others.
     pub frame: u64,
+    /// The images this frame asked for, the first first, and their layers.
+    pending: Vec<PendingPlane>,
+    asked: HashSet<Uuid>,
 }
 
 impl Default for PlaneCache {
@@ -53,6 +72,8 @@ impl Default for PlaneCache {
             budget: BUDGET_PIXELS,
             renders_left: 0,
             frame: 0,
+            pending: Vec::new(),
+            asked: HashSet::new(),
         }
     }
 }
@@ -67,6 +88,23 @@ impl PlaneCache {
     pub fn start_frame(&mut self) {
         self.frame += 1;
         self.renders_left = RENDERS_PER_FRAME;
+    }
+
+    /// Asks for the image of `id`, of `bounds` at `scale`, rendered once
+    /// this frame is presented (see `RenderState::render_pending_planes`):
+    /// once a layer, as many a frame as `RENDERS_PER_FRAME`.
+    pub fn ask(&mut self, id: Uuid, bounds: skia::Rect, scale: f32) {
+        if self.renders_left == 0 || !self.asked.insert(id) {
+            return;
+        }
+        self.renders_left -= 1;
+        self.pending.push(PendingPlane { id, bounds, scale });
+    }
+
+    /// The images asked for this frame, the first first.
+    pub fn take_pending(&mut self) -> Vec<PendingPlane> {
+        self.asked.clear();
+        std::mem::take(&mut self.pending)
     }
 
     /// Marks the image of `id` drawn this frame.
@@ -131,6 +169,8 @@ impl PlaneCache {
     pub fn clear(&mut self) {
         self.planes.clear();
         self.pixels = 0.0;
+        self.pending.clear();
+        self.asked.clear();
     }
 
     #[cfg(test)]
@@ -236,6 +276,7 @@ mod tests {
             image,
             bounds: skia::Rect::from_wh(side as f32, side as f32),
             scale: 1.0,
+            fast: true,
             drawn: 0,
         }
     }
@@ -288,6 +329,31 @@ mod tests {
         assert!(cache.make_room(&id, 250.0), "its own 100 px count as free");
         cache.insert(id, plane(15));
         assert_eq!(cache.pixels(), 225.0);
+    }
+
+    #[test]
+    fn a_frame_asks_for_each_image_once_and_as_many_as_it_may() {
+        let mut cache = PlaneCache::default();
+        let [a, b] = [(); 2].map(|_| Uuid::new_v4());
+        let bounds = skia::Rect::from_wh(10.0, 10.0);
+        cache.start_frame();
+        cache.ask(a, bounds, 1.0);
+        // the walk passes a layer once a tile it is in
+        cache.ask(a, bounds, 2.0);
+        cache.ask(b, bounds, 1.0);
+        let pending = cache.take_pending();
+        assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), vec![a, b]);
+        assert_eq!(pending[0].scale, 1.0, "the first ask counts");
+        assert_eq!(cache.renders_left, RENDERS_PER_FRAME - 2);
+
+        // the next frame may ask again, up to the limit
+        cache.start_frame();
+        cache.ask(a, bounds, 1.0);
+        for _ in 0..RENDERS_PER_FRAME + 5 {
+            cache.ask(Uuid::new_v4(), bounds, 1.0);
+        }
+        assert_eq!(cache.take_pending().len(), RENDERS_PER_FRAME);
+        assert!(cache.take_pending().is_empty());
     }
 
     #[test]

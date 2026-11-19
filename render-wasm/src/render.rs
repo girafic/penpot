@@ -3543,7 +3543,6 @@ impl RenderState {
         projection: &Matrix,
         clip_bounds: Option<&ClipStack>,
         target_surface: SurfaceId,
-        timestamp: i32,
     ) -> Result<bool> {
         if !self.plane_eligible(element, tree) {
             return Ok(false);
@@ -3559,36 +3558,21 @@ impl RenderState {
         let most = planes::MAX_SIDE / longest;
         let needed = needed.min(most);
         // its extrect can come out a little apart from render to render (the
-        // pool keeps the first of the scales asked for)
-        let fresh = self
-            .planes
-            .get(&element.id)
-            .is_some_and(|p| planes::near(&p.bounds, &bounds) && p.scale >= needed * 0.9);
+        // pool keeps the first of the scales asked for); fast mode leaves out
+        // the shadows and blurs of what it holds
+        let fast = self.options.is_fast_mode();
+        let fresh = self.planes.get(&element.id).is_some_and(|p| {
+            planes::near(&p.bounds, &bounds) && p.scale >= needed * 0.9 && p.fast == fast
+        });
         if !fresh {
-            if self.planes.renders_left == 0 {
+            // rendered once the frame is presented (see
+            // `render_pending_planes`); meanwhile the image it has, a little
+            // blurred where it comes nearer, or what it holds as it is
+            self.planes
+                .ask(element.id, bounds, planes::stepped(needed).min(most));
+            if !self.planes.get(&element.id).is_some_and(|p| p.fast == fast) {
                 return Ok(false);
             }
-            let scale = planes::stepped(needed).min(most);
-            let pixels =
-                ((bounds.width() * scale).ceil() * (bounds.height() * scale).ceil()) as f64;
-            if !self.planes.make_room(&element.id, pixels) {
-                return Ok(false);
-            }
-            self.planes.renders_left -= 1;
-            let Some(image) =
-                self.render_plane_image(&element.id, tree, bounds, scale, timestamp)?
-            else {
-                return Ok(false);
-            };
-            self.planes.insert(
-                element.id,
-                planes::Plane {
-                    image,
-                    bounds,
-                    scale,
-                    drawn: 0,
-                },
-            );
         }
         self.planes.drawn(&element.id);
         let Some(plane) = self.planes.get(&element.id) else {
@@ -3641,6 +3625,43 @@ impl RenderState {
         );
         canvas.restore();
         Ok(true)
+    }
+
+    /// Renders the images of the flat layers the frame asked for (see
+    /// `draw_plane`) once it is presented, each into a texture of its own,
+    /// for the next frame to draw: rendered in the middle of the frame, each
+    /// split its render pass on the GPU, which a GPU that renders by tiles
+    /// (Apple's) stores and loads again whole each time (512 of them took
+    /// the first frame of a playback of the coffee aisle 470 ms).
+    pub fn render_pending_planes(&mut self, tree: ShapesPoolRef, timestamp: i32) -> Result<()> {
+        let pending = self.planes.take_pending();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let fast = self.options.is_fast_mode();
+        let frame = self.planes.frame;
+        for planes::PendingPlane { id, bounds, scale } in pending {
+            let pixels =
+                ((bounds.width() * scale).ceil() * (bounds.height() * scale).ceil()) as f64;
+            if !self.planes.make_room(&id, pixels) {
+                continue;
+            }
+            if let Some(image) = self.render_plane_image(&id, tree, bounds, scale, timestamp)? {
+                self.planes.insert(
+                    id,
+                    planes::Plane {
+                        image,
+                        bounds,
+                        scale,
+                        fast,
+                        drawn: frame,
+                    },
+                );
+            }
+        }
+        // for the GPU to work on them until the next frame
+        get_gpu_state().context.flush_and_submit();
+        Ok(())
     }
 
     /// `id` rendered flat into an image of `bounds` at `scale` (see
@@ -5045,7 +5066,6 @@ impl RenderState {
                         &projection,
                         clip_bounds.as_ref(),
                         target_surface,
-                        timestamp,
                     )? {
                         continue;
                     }
@@ -5914,6 +5934,7 @@ impl RenderState {
     pub fn prepare_context_loss_cleanup(&mut self) {
         // Drop cached GPU-backed snapshots before dropping the render state.
         self.backbuffer_crop_cache.clear();
+        self.planes.clear();
         self.surfaces.release_viewport_pass();
         self.surfaces.invalidate_tile_cache();
         // Mark context as abandoned so resource destructors avoid issuing
@@ -5922,6 +5943,7 @@ impl RenderState {
     }
 
     pub fn free_gpu_resources(&mut self) {
+        self.planes.clear();
         get_gpu_state().context.free_gpu_resources();
     }
 }

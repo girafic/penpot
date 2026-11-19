@@ -82,7 +82,13 @@ fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<F
     {
         let render_state = get_render_state();
         // the images of flat layers (see `render::planes`): some new ones this
-        // frame, none of what a modifier moves inside
+        // frame, none of what a modifier moves inside, and none at all once
+        // nothing is posed any more (the preview of an animation ended)
+        if !render_state.options.is_interactive_transform()
+            && state.shapes.modifier_ids().is_empty()
+        {
+            render_state.planes.clear();
+        }
         render_state.planes.start_frame();
         for id in state.shapes.modifier_ids() {
             render_state.planes.drop_above(id, &state.shapes);
@@ -114,6 +120,10 @@ fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<F
                 .start_render_loop(timestamp)
                 .map_err(|_| Error::RecoverableError("Error rendering".to_string()))?
         };
+        // the images of flat layers it asked for, now that it shows
+        render_state
+            .render_pending_planes(&state.shapes, timestamp)
+            .map_err(|_| Error::RecoverableError("Error rendering".to_string()))?;
         Ok(frame_type)
     }
 }
@@ -415,8 +425,10 @@ pub extern "C" fn set_modifiers_start() -> Result<()> {
 pub extern "C" fn set_modifiers_end() -> Result<()> {
     performance::begin_measure!("set_modifiers_end");
     let render_state = get_render_state();
-    // at rest everything draws as it is: the images of flat layers go
-    render_state.planes.clear();
+    // at rest everything draws as it is; the images of flat layers wait for
+    // the next transform (see `render::planes`): a playback that starts
+    // again draws them at once (the coffee aisle rendered 900 of them again
+    // over its first frames, a second of standstill)
     render_state.moving_extrects.clear();
     render_state.options.set_fast_mode(false);
     render_state.options.set_interactive_transform(false);
