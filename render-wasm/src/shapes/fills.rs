@@ -14,7 +14,26 @@ pub struct Gradient {
     offsets: Vec<f32>,
 }
 
+/// `color` as a brightness of `shade` shows it (CSS `filter: brightness()`):
+/// its red, green and blue scaled, its alpha kept.
+pub fn shaded_color(color: Color, shade: f32) -> Color {
+    let scale = |c: u8| ((c as f32) * shade).round().clamp(0.0, 255.0) as u8;
+    Color::from_argb(
+        color.a(),
+        scale(color.r()),
+        scale(color.g()),
+        scale(color.b()),
+    )
+}
+
 impl Gradient {
+    /// Its colours as a brightness of `shade` shows them.
+    pub fn shade(&mut self, shade: f32) {
+        for color in self.colors.iter_mut() {
+            *color = shaded_color(*color, shade);
+        }
+    }
+
     pub fn new(
         start: (f32, f32),
         end: (f32, f32),
@@ -266,6 +285,24 @@ pub enum Fill {
 }
 
 impl Fill {
+    /// Whether it can show a brightness in its colours (see `shade`): not an
+    /// image.
+    pub fn takes_shade(&self) -> bool {
+        !matches!(self, Fill::Image(_))
+    }
+
+    /// Its colours as a brightness of `shade` shows them (see
+    /// `shaded_color`); an image keeps its own.
+    pub fn shade(&mut self, shade: f32) {
+        match self {
+            Fill::Solid(SolidColor(color)) => *color = shaded_color(*color, shade),
+            Fill::LinearGradient(gradient) | Fill::RadialGradient(gradient) => {
+                gradient.shade(shade)
+            }
+            Fill::Image(_) => {}
+        }
+    }
+
     pub fn opacity(&self) -> f32 {
         match self {
             Fill::Solid(SolidColor(color)) => color.a() as f32 / 255.0,

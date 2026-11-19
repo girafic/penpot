@@ -802,6 +802,51 @@ impl Shape {
         )
     }
 
+    /// Whether this layer can show a brightness in the colours of what it
+    /// draws (see `shade_colors`), so that it needs no layer to show it: a
+    /// rect, an ellipse, a path or a boolean whose fills and strokes are no
+    /// images. A text keeps its paint in its laid out paragraphs, a board
+    /// draws what it holds.
+    pub fn takes_shade_in_colors(&self) -> bool {
+        matches!(
+            self.shape_type,
+            Type::Rect(_) | Type::Circle | Type::Path(_) | Type::Bool(_)
+        ) && self.fills.iter().all(Fill::takes_shade)
+            && self.strokes.iter().all(|stroke| stroke.fill.takes_shade())
+    }
+
+    /// Whether this group can pass a brightness to what it holds, each
+    /// showing it in its colours (see `takes_shade_in_colors`), instead of
+    /// a layer of its own: a group with nothing of its own to draw, nor a
+    /// mask, whose layers all take it, as deep as they go. The brightness of
+    /// a group and those of what it holds in their colours show alike (it
+    /// scales colours, which compositing keeps).
+    pub fn passes_shade(&self, shapes_pool: ShapesPoolRef) -> bool {
+        matches!(self.shape_type, Type::Group(Group { masked: false, .. }))
+            && self.fills.is_empty()
+            && self.strokes.is_empty()
+            && self.shadows.iter().all(|shadow| shadow.hidden())
+            && self.children_ids_iter(true).all(|id| {
+                shapes_pool.get(id).is_some_and(|child| {
+                    child.takes_shade_in_colors() || child.passes_shade(shapes_pool)
+                })
+            })
+    }
+
+    /// Its fills, strokes and shadows as a brightness of `shade` shows them
+    /// (see `fills::shaded_color`).
+    pub fn shade_colors(&mut self, shade: f32) {
+        for fill in self.fills.iter_mut() {
+            fill.shade(shade);
+        }
+        for stroke in self.strokes.iter_mut() {
+            stroke.fill.shade(shade);
+        }
+        for shadow in self.shadows.iter_mut() {
+            shadow.color = fills::shaded_color(shadow.color, shade);
+        }
+    }
+
     /// This layer as `effects` (see `scene_effects`) show it: its opacity
     /// faded, its blur that of the depth cues too (their variances add) and
     /// its brightness, which its layer paints (see `scene_shade`).

@@ -36,12 +36,16 @@ impl Deref for Scened<'_> {
 pub struct SceneCache {
     effects: HashMap<Uuid, Option<tilt::SceneEffects>>,
     shapes: HashMap<Uuid, Rc<Shape>>,
+    /// The brightness each group passed to what it holds (see
+    /// `Shape::passes_shade`).
+    passed: HashMap<Uuid, f32>,
 }
 
 impl SceneCache {
     pub fn clear(&mut self) {
         self.effects.clear();
         self.shapes.clear();
+        self.passed.clear();
     }
 
     /// `shape` as the light and the depth cues of its board show it (see
@@ -59,14 +63,33 @@ impl SceneCache {
             .effects
             .entry(shape.id)
             .or_insert_with(|| shape.scene_effects(tree));
-        match effects {
-            Some(effects) => {
-                let lit = Rc::new(shape.with_scene_effects(&effects));
-                self.shapes.insert(shape.id, Rc::clone(&lit));
-                Scened::Lit(lit)
-            }
-            None => Scened::Plain(shape),
+        // the brightness a group it is in passed it (the walker passes
+        // the group first)
+        let passed = shape.parent_id.and_then(|id| self.passed.get(&id).copied());
+        if effects.is_none() && passed.is_none() {
+            return Scened::Plain(shape);
         }
+        let mut lit = match effects {
+            Some(effects) => shape.with_scene_effects(&effects),
+            None => shape.clone(),
+        };
+        // Its brightness goes into the colours of what it draws where it
+        // can, a group passing it to what it holds: a layer for it was a
+        // render pass of the GPU each (some 2000 a frame in the coffee
+        // aisle, 60 ms).
+        let shade = lit.scene_shade.take().unwrap_or(1.0) * passed.unwrap_or(1.0);
+        if (shade - 1.0).abs() > 1e-4 {
+            if lit.passes_shade(tree) {
+                self.passed.insert(shape.id, shade);
+            } else if lit.takes_shade_in_colors() {
+                lit.shade_colors(shade);
+            } else {
+                lit.scene_shade = Some(shade);
+            }
+        }
+        let lit = Rc::new(lit);
+        self.shapes.insert(shape.id, Rc::clone(&lit));
+        Scened::Lit(lit)
     }
 }
 
@@ -121,6 +144,83 @@ mod tests {
         }
         pool.mark_tilts();
         (pool, rect_id)
+    }
+
+    /// A lit board holding a group tilted 40° with two rects (a board in
+    /// place of the second one with `board`, which draws what it holds):
+    /// `[pool, group, a, b]`.
+    fn lit_group(board: bool) -> (ShapesPool, [Uuid; 3]) {
+        use crate::shapes::{Fill, Group, SolidColor};
+        let mut pool = ShapesPool::new();
+        pool.initialize(4);
+        let [board_id, group_id, a_id, b_id] = [(); 4].map(|_| Uuid::new_v4());
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.set_scene(tilt::Scene {
+                light: Some(tilt::Light {
+                    angle: 90.0,
+                    height: 30.0,
+                    ambient: 0.2,
+                }),
+                ..tilt::Scene::default()
+            });
+            board.children = vec![group_id];
+        }
+        {
+            let group = pool.add_shape(group_id);
+            group.set_shape_type(Type::Group(Group::default()));
+            group.set_selrect(100.0, 100.0, 300.0, 300.0);
+            group.set_parent(board_id);
+            group.set_tilt(Some(tilt::Tilt::new(0.0, 40.0)), false);
+            group.children = vec![a_id, b_id];
+        }
+        for (id, is_board) in [(a_id, false), (b_id, board)] {
+            let shape = pool.add_shape(id);
+            shape.set_shape_type(if is_board {
+                Type::Frame(Frame::default())
+            } else {
+                Type::Rect(RectType::default())
+            });
+            shape.set_selrect(100.0, 100.0, 300.0, 200.0);
+            shape.set_parent(group_id);
+            shape.add_fill(Fill::Solid(SolidColor(skia::Color::from_rgb(200, 100, 50))));
+        }
+        pool.mark_tilts();
+        (pool, [group_id, a_id, b_id])
+    }
+
+    #[test]
+    fn a_lit_group_passes_its_brightness_to_the_colours_of_what_it_holds() {
+        let (pool, [group_id, a_id, b_id]) = lit_group(false);
+        let mut cache = SceneCache::default();
+        let group = cache.scened(pool.get(&group_id).expect("group"), &pool);
+        assert_eq!(group.scene_shade, None, "no layer for the group");
+        let a = cache.scened(pool.get(&a_id).expect("a"), &pool);
+        let b = cache.scened(pool.get(&b_id).expect("b"), &pool);
+        for shape in [&a, &b] {
+            assert_eq!(shape.scene_shade, None, "no layer for a rect");
+            assert!(
+                shape.fills[0] != pool.get(&a_id).expect("a").fills[0],
+                "its colour shows the light"
+            );
+        }
+        assert_eq!(a.fills, b.fills, "both alike");
+    }
+
+    #[test]
+    fn a_lit_group_with_a_board_keeps_its_layer() {
+        let (pool, [group_id, a_id, _]) = lit_group(true);
+        let mut cache = SceneCache::default();
+        let group = cache.scened(pool.get(&group_id).expect("group"), &pool);
+        assert!(group.scene_shade.is_some(), "a layer shows the board lit");
+        let a = cache.scened(pool.get(&a_id).expect("a"), &pool);
+        assert_eq!(
+            a.fills,
+            pool.get(&a_id).expect("a").fills,
+            "the layer lights it"
+        );
     }
 
     #[test]
