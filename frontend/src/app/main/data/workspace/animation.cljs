@@ -439,7 +439,8 @@
      :rotate-x (or (:rotate-x shape) 0)
      :rotate-y (or (:rotate-y shape) 0)
      :translate-z (or (:translate-z shape) 0)
-     (:perspective :perspective-x :perspective-y)
+     (:perspective :perspective-x :perspective-y
+                   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
      (when (cfh/frame-shape? shape) (cta/camera-rest shape property))
      (:light-angle :light-height :light-ambient)
      (when (cfh/frame-shape? shape) (cta/light-rest shape property))
@@ -494,7 +495,8 @@
 (def camera-properties
   "The camera of a board (see `cta/camera-properties`), in the order of
   the rows of the dock."
-  [:perspective :perspective-x :perspective-y])
+  [:perspective :perspective-x :perspective-y
+   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll])
 
 (def light-properties
   "The light of a board (see `cta/light-properties`), in the order of the

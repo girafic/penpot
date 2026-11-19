@@ -365,11 +365,72 @@ pub fn light_direction(light: &Light) -> [f64; 3] {
 /// How much brighter `light` shows a face with the normal `n` (of length 1)
 /// than one that looks at the viewer: diffuse light, its ambient share of it
 /// from all round. A face that looks at the viewer keeps its colours (1).
-pub fn shade(light: &Light, n: [f64; 3]) -> f64 {
+/// With `turn`, the turn of a camera (see `Camera::turn44`), the light stays
+/// in the scene as the camera turns: `n` is seen from the camera, the light
+/// too.
+pub fn shade(light: &Light, n: [f64; 3], turn: Option<&M44>) -> f64 {
     let ambient = (light.ambient as f64).clamp(0.0, 1.0);
-    let l = light_direction(light);
+    let l0 = light_direction(light);
+    let l = turn.map_or(l0, |t| apply44(t, l0));
     let lit = |cos: f64| ambient + (1.0 - ambient) * cos.max(0.0);
-    (lit(dot3(n, l)) / lit(l[2]).max(0.05)).clamp(0.0, MAX_SHADE)
+    (lit(dot3(n, l)) / lit(l0[2]).max(0.05)).clamp(0.0, MAX_SHADE)
+}
+
+/// Where the camera of a board is and where it looks, from where it rests
+/// (see `camera_view`): its offset, px, in the axes of the board (x to the
+/// right, y down, z towards the viewer: a negative `z` goes into the scene),
+/// and its turn, degrees: `pan` to the right, `tilt` up, `roll` clockwise.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Camera {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub pan: f32,
+    pub tilt: f32,
+    pub roll: f32,
+}
+
+impl Camera {
+    /// Whether the camera is where it rests.
+    pub fn is_rest(&self) -> bool {
+        [self.x, self.y, self.z, self.pan, self.tilt, self.roll]
+            .iter()
+            .all(|v| v.abs() <= 1e-6)
+    }
+
+    /// How the camera turns what it sees: its turn undone, no move (see
+    /// `gtl/camera-turn44`, common).
+    pub fn turn44(&self) -> M44 {
+        mul44(
+            &rotate_z44(-(self.roll as f64)),
+            &mul44(&rotate_x44(self.tilt as f64), &rotate_y44(self.pan as f64)),
+        )
+    }
+}
+
+/// Where `camera` takes the points of the space of its board, `None` while
+/// it rests: the scene as the viewer, back where the camera rests, sees it
+/// from where the camera is and looks. It turns around its own place, the
+/// viewer of the board at the vanishing point `vp`, `distance` px away (an
+/// orthographic board, `None`, around its vanishing point). The same sums
+/// as `gtl/camera-view` (common).
+pub fn camera_view(camera: &Camera, vp: Point, distance: Option<f32>) -> Option<M44> {
+    if camera.is_rest() {
+        return None;
+    }
+    let (vx, vy) = (vp.x as f64, vp.y as f64);
+    let d = distance.map_or(0.0, |d| d as f64);
+    Some(mul44(
+        &translate44(vx, vy, d),
+        &mul44(
+            &camera.turn44(),
+            &translate44(
+                -(vx + camera.x as f64),
+                -(vy + camera.y as f64),
+                -(d + camera.z as f64),
+            ),
+        ),
+    ))
 }
 
 /// The share of its opacity a layer `z` px off the plane (towards the
@@ -391,14 +452,20 @@ pub fn focus_blur(blur: f64, focus: f64, z: f64) -> f64 {
 
 /// How `scene` shows a layer whose middle `center` the 3D space it is in
 /// takes where `m` does, seen from `eye`: those of its brightness, opacity
-/// and blur that change; `None` for none. The same sums as
-/// `gtl/scene-effects` (common).
-pub fn scene_effects(m: &M44, center: Point, eye: [f64; 3], scene: &Scene) -> Option<SceneEffects> {
+/// and blur that change; `None` for none. `turn` is that of the camera that
+/// sees it (see `shade`). The same sums as `gtl/scene-effects` (common).
+pub fn scene_effects(
+    m: &M44,
+    center: Point,
+    eye: [f64; 3],
+    scene: &Scene,
+    turn: Option<&M44>,
+) -> Option<SceneEffects> {
     let c = apply44(m, [center.x as f64, center.y as f64, 0.0]);
     let z = c[2];
     let shade = scene
         .light
-        .and_then(|light| facing_normal(m, c, eye).map(|n| shade(&light, n)))
+        .and_then(|light| facing_normal(m, c, eye).map(|n| shade(&light, n, turn)))
         .unwrap_or(1.0);
     let fade = fade_share(scene.fade as f64, scene.focus as f64, z);
     let blur = focus_blur(scene.blur as f64, scene.focus as f64, z);
@@ -853,6 +920,111 @@ pub fn unit_matrix(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn close3(a: [f64; 3], b: [f64; 3]) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-6)
+    }
+
+    fn camera(x: f32, y: f32, z: f32, pan: f32, tilt: f32, roll: f32) -> Camera {
+        Camera {
+            x,
+            y,
+            z,
+            pan,
+            tilt,
+            roll,
+        }
+    }
+
+    #[test]
+    fn a_camera_at_rest_sees_nothing_else() {
+        let vp = Point::new(640.0, 360.0);
+        assert_eq!(camera_view(&Camera::default(), vp, Some(760.0)), None);
+        assert!(camera_view(&camera(0.0, 0.0, -1.0, 0.0, 0.0, 0.0), vp, Some(760.0)).is_some());
+    }
+
+    #[test]
+    fn a_camera_walks_and_turns_around_the_viewer() {
+        // as the two nested 3D groups of the aisle demo did: W(p) = Ry(pan) (p + (0, 0, s) - e) + e
+        let (vp, d, s, pan) = (Point::new(640.0, 360.0), 760.0, 1000.0, -55.0);
+        let v = camera_view(
+            &camera(0.0, 0.0, -s as f32, pan as f32, 0.0, 0.0),
+            vp,
+            Some(d as f32),
+        )
+        .expect("moves");
+        let e = [640.0, 360.0, d];
+        for p in [
+            [100.0, 200.0, 0.0],
+            [377.0, 300.0, -424.0],
+            [900.0, 781.0, 50.0],
+        ] {
+            let q = sub3([p[0], p[1], p[2] + s], e);
+            let r = apply44(&rotate_y44(pan), q);
+            let rig = [r[0] + e[0], r[1] + e[1], r[2] + e[2]];
+            assert!(
+                close3(apply44(&v, p), rig),
+                "{:?} vs {rig:?}",
+                apply44(&v, p)
+            );
+        }
+    }
+
+    #[test]
+    fn a_camera_moves_pans_tilts_and_rolls_as_named() {
+        let (vp, d) = (Point::new(500.0, 400.0), 1000.0_f64);
+        let seen = |c: Camera, p: [f64; 3]| {
+            apply44(&camera_view(&c, vp, Some(d as f32)).expect("moves"), p)
+        };
+        // moved 100 px right, the scene shows 100 px to the left
+        assert!(close3(
+            seen(camera(100.0, 0.0, 0.0, 0.0, 0.0, 0.0), [500.0, 400.0, 0.0]),
+            [400.0, 400.0, 0.0]
+        ));
+        // 500 px in (z towards the viewer), the plane comes 500 px nearer
+        assert!(close3(
+            seen(camera(0.0, 0.0, -500.0, 0.0, 0.0, 0.0), [500.0, 400.0, 0.0]),
+            [500.0, 400.0, 500.0]
+        ));
+        // turned right by 90°, what was to the right of the viewer is ahead of it
+        let right = seen(camera(0.0, 0.0, 0.0, 90.0, 0.0, 0.0), [600.0, 400.0, d]);
+        assert!(close3(right, [500.0, 400.0, d - 100.0]), "{right:?}");
+        // tilted up by 90°, what was above the viewer (y up is negative) is ahead
+        let up = seen(camera(0.0, 0.0, 0.0, 0.0, 90.0, 0.0), [500.0, 300.0, d]);
+        assert!(close3(up, [500.0, 400.0, d - 100.0]), "{up:?}");
+        // rolled clockwise by 90°, what was to the right shows above
+        let rolled = seen(camera(0.0, 0.0, 0.0, 0.0, 0.0, 90.0), [600.0, 400.0, 0.0]);
+        assert!(close3(rolled, [500.0, 300.0, 0.0]), "{rolled:?}");
+    }
+
+    #[test]
+    fn an_orthographic_camera_turns_around_its_vanishing_point() {
+        let vp = Point::new(500.0, 400.0);
+        let v = camera_view(&camera(0.0, 0.0, 0.0, 90.0, 0.0, 0.0), vp, None).expect("moves");
+        assert!(close3(
+            apply44(&v, [500.0, 400.0, 0.0]),
+            [500.0, 400.0, 0.0]
+        ));
+        assert!(close3(
+            apply44(&v, [600.0, 400.0, 0.0]),
+            [500.0, 400.0, -100.0]
+        ));
+    }
+
+    #[test]
+    fn the_light_stays_in_the_scene_as_the_camera_turns() {
+        let light = Light {
+            angle: 0.0,
+            height: 25.0,
+            ambient: 0.6,
+        };
+        let turn = camera(0.0, 0.0, 0.0, -55.0, 10.0, 5.0).turn44();
+        for n in [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let still = shade(&light, n, None);
+            let turned = shade(&light, apply44(&turn, n), Some(&turn));
+            assert!((still - turned).abs() < 1e-9, "{n:?}: {still} vs {turned}");
+        }
+    }
 
     // The corners Chromium's DOMMatrix gives for the same CSS (the same
     // literals are in `common_tests/geom_tilt_test.cljc`).

@@ -25,6 +25,12 @@
             :perspective-x
             :perspective-y
             :orthographic
+            :camera-x
+            :camera-y
+            :camera-z
+            :camera-pan
+            :camera-tilt
+            :camera-roll
             :light
             :depth-fade
             :depth-blur

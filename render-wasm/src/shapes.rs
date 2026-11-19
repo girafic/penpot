@@ -237,6 +237,8 @@ pub struct Shape {
     /// The light of the layers in 3D of this board and their depth cues
     /// (see `scene_effects`).
     pub scene: tilt::Scene,
+    /// Where the camera of this board is and looks (see `camera_view`).
+    pub camera: tilt::Camera,
     /// How much brighter the light of its board shows this layer, set by
     /// the render of a pass (see `with_scene_effects`); never stored.
     pub scene_shade: Option<f32>,
@@ -353,6 +355,7 @@ impl Shape {
             perspective_origin: (0.5, 0.5),
             orthographic: false,
             scene: tilt::Scene::default(),
+            camera: tilt::Camera::default(),
             scene_shade: None,
             translate_z: 0.0,
             preserve_3d: false,
@@ -540,6 +543,19 @@ impl Shape {
         self.scene = scene;
     }
 
+    /// Where the camera of this board is and looks.
+    pub fn set_camera(&mut self, camera: tilt::Camera) {
+        self.camera = camera;
+    }
+
+    /// Where the camera of this board takes the points of its space, `None`
+    /// while it rests (see `tilt::camera_view`).
+    pub fn camera_view(&self) -> Option<tilt::M44> {
+        let distance =
+            (!self.orthographic).then(|| self.perspective.unwrap_or(tilt::DEFAULT_PERSPECTIVE));
+        tilt::camera_view(&self.camera, self.vanishing_point(), distance)
+    }
+
     /// The vanishing point of the tilted layers of this board: the point at
     /// the fractions `perspective_origin` of its box, as it lies.
     pub fn vanishing_point(&self) -> Point {
@@ -654,10 +670,42 @@ impl Shape {
         (m, top)
     }
 
-    /// The corners of this layer in the 3D space it is in (see
-    /// `space_chain`), and where the viewer of that space is.
-    pub fn space_face(&self, shapes_pool: ShapesPoolRef) -> ([[f64; 3]; 4], [f64; 3]) {
+    /// The board whose camera sees `self`, the outermost of a space chain
+    /// (see `space_chain`), when it moved: the board it is in right away.
+    /// The layers of a group that is no 3D space are seen in its plane,
+    /// flat, which the camera sees (see `gtl/camera-of`, common).
+    fn camera_of<'a>(&self, shapes_pool: ShapesPoolRef<'a>) -> Option<&'a Shape> {
+        self.parent_id
+            .filter(|id| !id.is_nil())
+            .and_then(|id| shapes_pool.get(&id))
+            .filter(|parent| {
+                matches!(parent.shape_type, Type::Frame(_)) && !parent.camera.is_rest()
+            })
+    }
+
+    /// `space_chain`, the camera of the board that sees it after (see
+    /// `camera_of`): a layer in the plane leaves it while the camera moves.
+    pub fn viewed_chain<'a>(
+        &'a self,
+        shapes_pool: ShapesPoolRef<'a>,
+    ) -> (Option<tilt::M44>, &'a Shape) {
         let (m, top) = self.space_chain(shapes_pool);
+        match top.camera_of(shapes_pool).and_then(Shape::camera_view) {
+            Some(v) => (
+                Some(match m {
+                    Some(m) => tilt::mul44(&v, &m),
+                    None => v,
+                }),
+                top,
+            ),
+            None => (m, top),
+        }
+    }
+
+    /// The corners of this layer in the 3D space it is in (see
+    /// `viewed_chain`), and where the viewer of that space is.
+    pub fn space_face(&self, shapes_pool: ShapesPoolRef) -> ([[f64; 3]; 4], [f64; 3]) {
+        let (m, top) = self.viewed_chain(shapes_pool);
         let (distance, vp) = top.perspective_of(shapes_pool);
         let transform = self.centered_transform();
         let r = self.selrect;
@@ -683,7 +731,7 @@ impl Shape {
     /// of a 3D space.
     pub fn depth(&self, shapes_pool: ShapesPoolRef) -> f64 {
         let center = self.center();
-        match self.space_chain(shapes_pool).0 {
+        match self.viewed_chain(shapes_pool).0 {
             Some(m) => tilt::apply44(&m, [center.x as f64, center.y as f64, 0.0])[2],
             None => 0.0,
         }
@@ -730,18 +778,22 @@ impl Shape {
         if self.three_d_space() {
             return None;
         }
-        let (m, top) = self.space_chain(shapes_pool);
+        let (m, top) = self.viewed_chain(shapes_pool);
         let m = m?;
         let board = top.board(shapes_pool)?;
         if board.scene.is_empty() {
             return None;
         }
         let (distance, vp) = top.perspective_of(shapes_pool);
+        let turn = top
+            .camera_of(shapes_pool)
+            .map(|camera| camera.camera.turn44());
         tilt::scene_effects(
             &m,
             self.center(),
             [vp.x as f64, vp.y as f64, distance as f64],
             &board.scene,
+            turn.as_ref(),
         )
     }
 
@@ -787,7 +839,7 @@ impl Shape {
         if self.is_space_node(shapes_pool) {
             return None;
         }
-        let (m, top) = self.space_chain(shapes_pool);
+        let (m, top) = self.viewed_chain(shapes_pool);
         let (distance, vp) = top.perspective_of(shapes_pool);
         m.map(|m| tilt::seen(&m, distance, vp))
     }
@@ -3035,6 +3087,73 @@ mod tests {
         let (moon, _) = get(&moon_id).space_face(&pool);
         assert_eq!(tilt::in_front(&picture, &moon, eye), Some(true));
         assert_eq!(tilt::in_front(&moon, &picture, eye), Some(false));
+    }
+
+    /// A board 0,0 of 400×400 with a camera, holding a rect and a flat group
+    /// with a rect: `[pool, board, rect, group, inner]`.
+    fn a_board_with_a_camera(camera: tilt::Camera) -> (ShapesPool, [Uuid; 4]) {
+        let mut pool = ShapesPool::new();
+        pool.initialize(4);
+        let ids = [(); 4].map(|_| Uuid::new_v4());
+        let [board_id, rect_id, group_id, inner_id] = ids;
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.set_camera(camera);
+            board.children = vec![rect_id, group_id];
+        }
+        {
+            let group = pool.add_shape(group_id);
+            group.set_shape_type(Type::Group(Group::default()));
+            group.set_selrect(250.0, 250.0, 350.0, 350.0);
+            group.set_parent(board_id);
+            group.children = vec![inner_id];
+        }
+        for (id, parent, rect) in [
+            (rect_id, board_id, (100.0, 100.0, 200.0, 200.0)),
+            (inner_id, group_id, (250.0, 250.0, 350.0, 350.0)),
+        ] {
+            let shape = pool.add_shape(id);
+            shape.set_shape_type(Type::Rect(Rect::default()));
+            shape.set_selrect(rect.0, rect.1, rect.2, rect.3);
+            shape.set_parent(parent);
+        }
+        pool.mark_tilts();
+        (pool, ids)
+    }
+
+    #[test]
+    fn a_moving_camera_sees_the_layers_in_the_plane() {
+        let (pool, [_, rect_id, _, _]) = a_board_with_a_camera(tilt::Camera::default());
+        let get = |id: &Uuid| pool.get(id).expect("shape");
+        assert!(get(&rect_id).tilt_matrix(&pool).is_none(), "at rest");
+
+        let camera = tilt::Camera {
+            z: -500.0,
+            pan: 20.0,
+            ..tilt::Camera::default()
+        };
+        let (pool, [_, rect_id, group_id, inner_id]) = a_board_with_a_camera(camera);
+        let get = |id: &Uuid| pool.get(id).expect("shape");
+        assert!(
+            get(&rect_id).tilt_matrix(&pool).is_some(),
+            "the rect in the board"
+        );
+        assert!(
+            get(&group_id).tilt_matrix(&pool).is_some(),
+            "the flat group"
+        );
+        assert!(
+            get(&inner_id).tilt_matrix(&pool).is_none(),
+            "what a flat group holds shows in its plane"
+        );
+        // and through the group's: 500 px nearer, the board's middle stays, the rect grows
+        let h = pool.tilt_projection(get(&inner_id)).expect("seen");
+        let still = pool.tilt_projection(get(&group_id)).expect("seen");
+        let p = Point::new(300.0, 300.0);
+        assert_eq!(tilt::project_point(&h, p), tilt::project_point(&still, p));
+        assert!(get(&rect_id).depth(&pool) > 0.0, "the camera came nearer");
     }
 
     #[test]

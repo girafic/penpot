@@ -145,7 +145,10 @@
                (some #(contains? #{:pdf :svg} (:type %)) exports)
                (let [objects (deref refs/workspace-page-objects)]
                  (some (fn [shape]
-                         (some #(gtl/three-d? (get objects %))
+                         (some #(let [s (get objects %)]
+                                  (or (gtl/three-d? s)
+                                      ;; a board whose camera moves sees all it holds in 3D
+                                      (and (cfh/frame-shape? s) (gtl/camera-moved? s))))
                                (cons (:id shape) (cfh/get-children-ids objects (:id shape)))))
                        shapes))))
 

@@ -55,6 +55,7 @@
     (props/set-shape-depth shape)
     (when (= :frame (:type shape))
       (props/set-shape-perspective shape)
+      (props/set-shape-camera shape)
       (props/set-shape-scene shape))))
 
 (defn serialize-shape

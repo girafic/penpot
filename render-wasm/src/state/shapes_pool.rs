@@ -125,13 +125,21 @@ impl ShapesPoolImpl {
     /// space group takes them with its tilt and depth, so they show
     /// elsewhere when those change.
     pub fn invalidate_tilted_descendants(&mut self, id: &Uuid) {
+        self.invalidate_seen_descendants(id, false);
+    }
+
+    /// Drops the extrect cache of the layers in `id` the camera of its board
+    /// sees (see `invalidate_tilted_descendants`); with `all`, or while the
+    /// camera of `id` moves (see `Shape::camera_view`), of all of them: the
+    /// layers in the plane leave it as it moves.
+    pub fn invalidate_seen_descendants(&mut self, id: &Uuid, all: bool) {
         if !self.has_tilts {
             return;
         }
         let Some(shape) = self.get_raw(id) else {
             return;
         };
-        let space = shape.preserve_3d;
+        let space = all || shape.preserve_3d || !shape.camera.is_rest();
         let tilted: Vec<Uuid> = shape
             .all_children(self, true, false)
             .into_iter()

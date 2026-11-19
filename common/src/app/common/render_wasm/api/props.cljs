@@ -15,6 +15,7 @@
   data sources (fonts, image bytes, SVG static markup) stay in `app.render-wasm.api`."
   (:require
    [app.common.data :as d]
+   [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
    [app.common.render-wasm.helpers :as h]
    [app.common.render-wasm.mem :as mem]
@@ -225,6 +226,7 @@
       (some? (:perspective shape))
       (some? (:perspective-x shape))
       (some? (:perspective-y shape))
+      (some #(some? (get shape %)) gtl/camera-attrs)
       (true? (:orthographic shape))
       (some? (:light shape))
       (some? (:depth-fade shape))
@@ -263,6 +265,18 @@
           (or (:perspective-x board) 0.5)
           (or (:perspective-y board) 0.5)
           (true? (:orthographic board))))
+
+(defn set-shape-camera
+  "Where the camera of the current board is and looks, as `board` has it
+  (see `app.common.geom.tilt/camera-view`)."
+  [board]
+  (h/call wasm/internal-module "_set_shape_camera"
+          (or (:camera-x board) 0)
+          (or (:camera-y board) 0)
+          (or (:camera-z board) 0)
+          (or (:camera-pan board) 0)
+          (or (:camera-tilt board) 0)
+          (or (:camera-roll board) 0)))
 
 (defn set-shape-scene
   "The light of the layers in 3D of the current board and their depth

@@ -10186,6 +10186,74 @@ msgid "workspace.options.orthographic.hint"
 msgstr "See the tilted layers of the board without perspective, as from afar: for isometric drawings"
 
 #: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-x"
+msgstr "Camera X"
+
+#: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-y"
+msgstr "Camera Y"
+
+#: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-z"
+msgstr "Camera Z"
+
+#: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-pan"
+msgstr "Camera pan"
+
+#: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-tilt"
+msgstr "Camera tilt"
+
+#: src/app/util/motion_labels.cljs
+msgid "workspace.animation.camera-roll"
+msgstr "Camera roll"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera"
+msgstr "Camera"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.hint"
+msgstr "Where the camera of the board is and where it looks, from where it rests: it sees everything in the board, in 3D"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.x.hint"
+msgstr "How far the camera moves to the right, px"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.y.hint"
+msgstr "How far the camera moves down, px"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.z.hint"
+msgstr "How far the camera moves back, px: below zero it goes into the scene"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.pan"
+msgstr "Pan"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.pan.hint"
+msgstr "How far the camera turns to the right, degrees"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.tilt"
+msgstr "Tilt"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.tilt.hint"
+msgstr "How far the camera looks up, degrees"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.roll"
+msgstr "Roll"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.camera.roll.hint"
+msgstr "How far the camera rolls clockwise, degrees"
+
+#: src/app/util/motion_labels.cljs
 msgid "workspace.animation.light-angle"
 msgstr "Light angle"
 

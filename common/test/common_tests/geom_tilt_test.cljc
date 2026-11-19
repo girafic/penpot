@@ -551,3 +551,73 @@
     (t/is (nil? (gtl/in-front-shown? front front lid lid eye)))
     (t/is (= [0 1] (gtl/sorted-by-constraints [[0 0 10 10] [0 0 10 10]] (constantly nil) (constantly 0)))
           "no order needed: as they are")))
+
+;; the camera of a board (the same sums as `render-wasm/src/math/tilt.rs`)
+
+(defn- close3?
+  [a b]
+  (every? true? (map #(< (mth/abs (- %1 %2)) 1e-6) a b)))
+
+(defn- seen-by
+  "Where the camera of `board` takes the point `p` of its space."
+  [board p]
+  (#'gtl/apply44 (gtl/camera-view board) p))
+
+(t/deftest a-camera-at-rest-sees-nothing-else
+  (t/is (nil? (gtl/camera-view (board 0 0 1280 720 :perspective 760))))
+  (t/is (some? (gtl/camera-view (board 0 0 1280 720 :perspective 760 :camera-z -1)))))
+
+(t/deftest a-camera-walks-and-turns-around-the-viewer
+  ;; as the two nested 3D groups of the aisle demo did:
+  ;; W(p) = Ry(pan) (p + (0, 0, s) - e) + e
+  (let [b (board 0 0 1280 720 :perspective 760 :camera-z -1000 :camera-pan -55)
+        e [640 360 760]]
+    (doseq [p [[100 200 0] [377 300 -424] [900 781 50]]]
+      (let [[qx qy qz] (map - [(nth p 0) (nth p 1) (+ (nth p 2) 1000)] e)
+            r   (#'gtl/apply44 (#'gtl/rotate-y44 -55) [qx qy qz])
+            rig (mapv + r e)]
+        (t/is (close3? (seen-by b p) rig) (str p))))))
+
+(t/deftest a-camera-moves-pans-tilts-and-rolls-as-named
+  (let [cam (fn [& {:as attrs}] (apply board 0 0 1000 800 :perspective 1000 (mapcat identity attrs)))]
+    (t/testing "moved 100 px right, the scene shows 100 px to the left"
+      (t/is (close3? (seen-by (cam :camera-x 100) [500 400 0]) [400 400 0])))
+    (t/testing "500 px in, the plane comes 500 px nearer"
+      (t/is (close3? (seen-by (cam :camera-z -500) [500 400 0]) [500 400 500])))
+    (t/testing "turned right by 90°, what was to the right of the viewer is ahead"
+      (t/is (close3? (seen-by (cam :camera-pan 90) [600 400 1000]) [500 400 900])))
+    (t/testing "tilted up by 90°, what was above the viewer is ahead"
+      (t/is (close3? (seen-by (cam :camera-tilt 90) [500 300 1000]) [500 400 900])))
+    (t/testing "rolled clockwise by 90°, what was to the right shows above"
+      (t/is (close3? (seen-by (cam :camera-roll 90) [600 400 0]) [500 300 0])))))
+
+(t/deftest an-orthographic-camera-turns-around-its-vanishing-point
+  (let [b (board 0 0 1000 800 :orthographic true :camera-pan 90)]
+    (t/is (close3? (seen-by b [500 400 0]) [500 400 0]))
+    (t/is (close3? (seen-by b [600 400 0]) [500 400 -100]))))
+
+(t/deftest the-light-stays-in-the-scene-as-the-camera-turns
+  (let [light {:angle 0 :height 25 :ambient 0.6}
+        turn  (#'gtl/camera-turn44 (board 0 0 100 100 :camera-pan -55 :camera-tilt 10 :camera-roll 5))]
+    (doseq [n [[1 0 0] [0 -1 0] [0 0 1]]]
+      (t/is (mth/close? (gtl/shade light n)
+                        (gtl/shade light (#'gtl/apply44 turn n) turn))
+            (str n)))))
+
+(t/deftest a-moving-camera-sees-the-layers-in-the-plane
+  (let [inner-id (uuid/custom 1 4)
+        objs     (fn [camera]
+                   (objects (apply board 0 0 400 400 :shapes [rect-id group-id] (mapcat identity camera))
+                            (rect 100 100 100 100)
+                            (-> (cts/setup-shape {:type :group :x 250 :y 250 :width 100 :height 100})
+                                (merge {:id group-id :parent-id board-id :frame-id board-id :shapes [inner-id]}))
+                            (rect 250 250 100 100 :id inner-id :parent-id group-id)))
+        still    (objs {})
+        moving   (objs {:camera-z -500 :camera-pan 20})]
+    (t/is (nil? (gtl/own-matrix still (get still rect-id))) "at rest")
+    (t/is (some? (gtl/own-matrix moving (get moving rect-id))) "the rect in the board")
+    (t/is (some? (gtl/own-matrix moving (get moving group-id))) "the flat group")
+    (t/is (nil? (gtl/own-matrix moving (get moving inner-id))) "what a flat group holds shows in its plane")
+    (t/is (= (gtl/projection moving (get moving inner-id))
+             (gtl/projection moving (get moving group-id))))
+    (t/is (pos? (gtl/depth moving (get moving rect-id))) "the camera came nearer")))

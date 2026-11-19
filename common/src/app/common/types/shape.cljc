@@ -387,6 +387,15 @@
    ;; Whether its tilted layers are seen without perspective, as from
    ;; afar (parallel projection, for isometric drawings)
    [:orthographic {:optional true} :boolean]
+   ;; Where its camera is and looks from where it rests (see
+   ;; `gtl/camera-view`): px in its axes (z towards the viewer) and degrees
+   ;; (pan to the right, tilt up, roll clockwise); absent is 0
+   [:camera-x {:optional true} ::sm/safe-number]
+   [:camera-y {:optional true} ::sm/safe-number]
+   [:camera-z {:optional true} ::sm/safe-number]
+   [:camera-pan {:optional true} ::sm/safe-number]
+   [:camera-tilt {:optional true} ::sm/safe-number]
+   [:camera-roll {:optional true} ::sm/safe-number]
    ;; The light of its layers in 3D and their depth cues (see
    ;; `gtl/scene-effects`): where the light comes from (degrees round the
    ;; view, clockwise from its top; degrees above the plane) and how much
@@ -643,6 +652,7 @@
 (def ^:private allowed-group-attrs #{:shapes})
 (def ^:private allowed-frame-attrs #{:shapes :hide-fill-on-export :show-content :hide-in-viewer
                                      :perspective :perspective-x :perspective-y :orthographic
+                                     :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
                                      :light :depth-fade :depth-blur :depth-focus :scroll-overflow
                                      :layout :layout-flex-dir :layout-gap-type :layout-gap
                                      :layout-align-items :layout-justify-content :layout-align-content

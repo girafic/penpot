@@ -60,8 +60,10 @@
     ;; `app.common.geom.tilt`)
     :rotate-x :rotate-y :translate-z
     ;; the camera of a board: how far the viewer of its tilted layers is,
-    ;; and where their vanishing point is (see `camera-properties`)
+    ;; where their vanishing point is, where it is and looks (see
+    ;; `camera-properties`)
     :perspective :perspective-x :perspective-y
+    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
     ;; the light of a board (see `light-properties`)
     :light-angle :light-height :light-ambient
     ;; the depth cues of a board (see `depth-cue-properties`)
@@ -134,9 +136,10 @@
 
 (def camera-properties
   "The properties of the camera of a board (see `app.common.geom.tilt`):
-  the distance of the viewer of its tilted layers, px, and their
-  vanishing point, fractions of its box. Only boards have them."
-  #{:perspective :perspective-x :perspective-y})
+  the distance of the viewer of its tilted layers, px, their vanishing
+  point, fractions of its box, and where the camera is and looks from
+  where it rests (see `gtl/camera-attrs`). Only boards have them."
+  (into #{:perspective :perspective-x :perspective-y} gtl/camera-attrs))
 
 (defn camera-rest
   "The value of the camera property `property` of `board` without
@@ -145,7 +148,8 @@
   (case property
     :perspective   (or (:perspective board) gtl/default-perspective)
     :perspective-x (or (:perspective-x board) 0.5)
-    :perspective-y (or (:perspective-y board) 0.5)))
+    :perspective-y (or (:perspective-y board) 0.5)
+    (or (get board property) 0)))
 
 (def light-properties
   "The properties of the light of a board (see `gtl/shade`): where it
@@ -3253,7 +3257,8 @@
     :trim-start :trim-end :trim-offset :text-units :content
     ;; the tilt, drawn and not kept in the geometry (see `app.common.geom.tilt`)
     :rotate-x :rotate-y :tilt-pivot :translate-z
-    :perspective :perspective-x :perspective-y :light})
+    :perspective :perspective-x :perspective-y
+    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll :light})
 
 (defn appearance-changes
   "`{attr value}` of the `appearance-attrs` that `modifiers` change, or nil.
@@ -3662,7 +3667,7 @@
       (ctm/change-property :translate-z (:translate-z values))
 
       ;; the camera of a board, all of it when a part plays
-      (and (has? values :perspective :perspective-x :perspective-y) (= :frame (:type shape)))
+      (and (some #(contains? values %) camera-properties) (= :frame (:type shape)))
       (as-> $ (reduce (fn [modifiers property]
                         (ctm/change-property modifiers property
                                              (get values property (camera-rest shape property))))
@@ -3749,7 +3754,8 @@
     :scale-x  1
     :scale-y  1
     :blur     (or (dm/get-in shape [:blur :value]) 0)
-    (:perspective :perspective-x :perspective-y)
+    (:perspective :perspective-x :perspective-y
+                  :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
     (when (= :frame (:type shape)) (camera-rest shape property))
     (:light-angle :light-height :light-ambient)
     (when (= :frame (:type shape)) (light-rest shape property))
@@ -4915,7 +4921,8 @@
     ;; a group trims the layers in it (see `play-group-trims`)
     (or (d/not-empty? (:strokes shape)) (= :group (:type shape)))
 
-    (:perspective :perspective-x :perspective-y)
+    (:perspective :perspective-x :perspective-y
+                  :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
     (= :frame (:type shape))
 
     (:light-angle :light-height :light-ambient)
@@ -5195,12 +5202,14 @@
   "Properties an edit of a shape records as keyframes. Scale stays a
   timeline value; width and height follow a resize."
   [:x :y :width :height :rotation :rotate-x :rotate-y :translate-z :opacity :r1 :r2 :r3 :r4
-   :perspective :perspective-x :perspective-y])
+   :perspective :perspective-x :perspective-y
+   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll])
 
 (def ^:private edit-absolute-properties
   "Properties an edit records as they end up, not as a change of the
   value shown."
-  #{:opacity :width :height :r1 :r2 :r3 :r4 :perspective :perspective-x :perspective-y})
+  #{:opacity :width :height :r1 :r2 :r3 :r4 :perspective :perspective-x :perspective-y
+    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll})
 
 (defn- angle-delta
   "The turn from `from` to `to` degrees the short way round: a shape
@@ -5335,7 +5344,8 @@
       :r2       (or (:r2 shape) 0)
       :r3       (or (:r3 shape) 0)
       :r4       (or (:r4 shape) 0)
-      (:perspective :perspective-x :perspective-y)
+      (:perspective :perspective-x :perspective-y
+                    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
       (when (= :frame (:type shape)) (camera-rest shape property)))))
 
 (defn- keyframe-easing-at

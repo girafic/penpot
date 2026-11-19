@@ -313,6 +313,65 @@ export interface Board extends ShapeBase {
   orthographic: boolean;
 
   /**
+   * How far the camera of the board moves to the right from where it
+   * rests, in pixels. While the camera moves or turns it sees everything
+   * in the board in 3D: the layers in its plane too, as the planes they
+   * are. 0 is where it rests. Animatable as the keyframe property
+   * `cameraX`. Penpot Motion.
+   *
+   * A walk of 1000 px into the scene that turns 55° to the left, as two
+   * keyframes each:
+   *
+   * @example
+   * ```js
+   * const timeline = board.timeline ?? board.addTimeline({ duration: 8000 });
+   * timeline.addKeyframe(board, { property: 'cameraZ', time: 0, value: 0, easing: 'ease-in-out' });
+   * timeline.addKeyframe(board, { property: 'cameraZ', time: 8000, value: -1000 });
+   * timeline.addKeyframe(board, { property: 'cameraPan', time: 4000, value: 0, easing: 'ease-in-out' });
+   * timeline.addKeyframe(board, { property: 'cameraPan', time: 8000, value: -55 });
+   * ```
+   */
+  cameraX: number;
+
+  /**
+   * How far the camera of the board moves down from where it rests, in
+   * pixels (see `cameraX`). Animatable as the keyframe property
+   * `cameraY`. Penpot Motion.
+   */
+  cameraY: number;
+
+  /**
+   * How far the camera of the board moves towards the viewer from where
+   * it rests, in pixels, along the axis of `translateZ`: below 0 it goes
+   * into the scene, the layers coming nearer (see `cameraX`). Animatable
+   * as the keyframe property `cameraZ`. Penpot Motion.
+   */
+  cameraZ: number;
+
+  /**
+   * How far the camera of the board turns to the right, in degrees,
+   * around where it is (the viewer of the board, `perspective` px in
+   * front of its vanishing point; an orthographic board turns around its
+   * vanishing point). Animatable as the keyframe property `cameraPan`.
+   * Penpot Motion.
+   */
+  cameraPan: number;
+
+  /**
+   * How far the camera of the board looks up, in degrees, around where it
+   * is (see `cameraPan`). Animatable as the keyframe property
+   * `cameraTilt`. Penpot Motion.
+   */
+  cameraTilt: number;
+
+  /**
+   * How far the camera of the board rolls clockwise, in degrees: what it
+   * sees turns the other way (see `cameraPan`). Animatable as the
+   * keyframe property `cameraRoll`. Penpot Motion.
+   */
+  cameraRoll: number;
+
+  /**
    * The light of the layers of the board that leave its plane (tilted,
    * moved in depth or in a 3D space): faces turned to it show brighter,
    * faces turned away darker, faces looking at the viewer keep their
@@ -6351,6 +6410,11 @@ export type TimelinePlayback = 'once' | 'loop' | 'ping-pong';
  *   board, in pixels; `perspectiveX`, `perspectiveY`: their vanishing
  *   point, a fraction of the board (0.5 is its middle). Only boards take
  *   them (see `Board.perspective`).
+ * - `cameraX`, `cameraY`, `cameraZ`: where the camera of a board is from
+ *   where it rests, in pixels (z towards the viewer: below 0 it goes into
+ *   the scene); `cameraPan`, `cameraTilt`, `cameraRoll`: how it turns, in
+ *   degrees (to the right, up, clockwise). Only boards take them (see
+ *   `Board.cameraX`).
  * - `lightAngle`, `lightHeight`: where the light of a board comes from,
  *   degrees round the view (clockwise from its top) and above it;
  *   `lightAmbient`: the share of it from all round (0 to 1). Only boards
@@ -6428,6 +6492,12 @@ export type AnimatableProperty =
   | 'perspective'
   | 'perspectiveX'
   | 'perspectiveY'
+  | 'cameraX'
+  | 'cameraY'
+  | 'cameraZ'
+  | 'cameraPan'
+  | 'cameraTilt'
+  | 'cameraRoll'
   | 'lightAngle'
   | 'lightHeight'
   | 'lightAmbient'

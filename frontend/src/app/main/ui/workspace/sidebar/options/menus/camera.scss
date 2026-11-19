@@ -1,0 +1,40 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS SUBSIDIARY SL
+
+@use "ds/typography.scss" as t;
+@use "ds/_utils.scss" as *;
+
+// The camera of a board (Penpot Motion): rows of the grid of its 3D view,
+// its name on a row of its own, its fields two by two under it, as the
+// light and the depth cues come.
+.camera-title {
+  @include t.use-typography("body-small");
+
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+
+  // as tall as a field, so the rows keep the rhythm of the fields
+  min-block-size: px2rem(32);
+  color: var(--color-foreground-secondary);
+}
+
+.camera-row {
+  min-inline-size: 0;
+}
+
+.camera-x,
+.camera-z,
+.camera-tilt {
+  grid-column: 1;
+}
+
+.camera-y,
+.camera-pan,
+.camera-roll {
+  grid-column: 2;
+}

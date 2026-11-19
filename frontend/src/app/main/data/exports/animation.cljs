@@ -678,8 +678,8 @@
     `ctat/text-style-properties`), which no markup format plays: its
     texts are drawn, or outlined, as they rest;
   - `:lottie/three-d` and `:svg/three-d`, a layer that tilts or comes
-    out of the plane (see `app.common.geom.tilt`), at rest or as it
-    plays: the players of
+    out of the plane (see `app.common.geom.tilt`), or a board whose camera
+    moves, at rest or as it plays: the players of
     Lottie see it with their own depth or none (lottie-web's SVG and
     canvas renderers and dotLottie flat, without a camera, which stops
     lottie-web's), an SVG flat."
@@ -733,6 +733,9 @@
                         (contains? animated :rotate-y)
                         (contains? animated :translate-z)
                         (some?* gtl/three-d?)
+                        ;; the camera of a board sees all it holds in 3D
+                        (some #(contains? animated %) gtl/camera-attrs)
+                        (some?* #(and (cfh/frame-shape? %) (gtl/camera-moved? %)))
                         (some (fn [[_ {units-tl :timeline}]]
                                 (some #(contains? #{:rotate-x :rotate-y} (:property %))
                                       (mapcat :keyframes (vals (:tracks units-tl)))))

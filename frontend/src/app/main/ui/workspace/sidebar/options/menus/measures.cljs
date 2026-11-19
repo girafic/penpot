@@ -39,6 +39,7 @@
    [app.main.ui.icons :as deprecated-icon]
    [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.border-radius :refer  [border-radius-menu*]]
+   [app.main.ui.workspace.sidebar.options.menus.camera :refer [camera-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.input-wrapper-tokens :refer [numeric-input-wrapper*]]
    [app.main.ui.workspace.sidebar.options.menus.motion :refer [animations-menu* follow-menu* keyframe-diamond* links-menu* outline-row* path-menu* reach-menu* use-section-open wiggle-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.scene :refer [scene-menu*]]
@@ -58,6 +59,7 @@
    :rotation
    :rotate-x :rotate-y :backface-hidden :translate-z :preserve-depth
    :perspective :perspective-x :perspective-y :orthographic
+   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
    :light :depth-fade :depth-blur :depth-focus
    :r1 :r2 :r3 :r4
    :selrect
@@ -1369,6 +1371,9 @@
                            :label (tr "workspace.options.orthographic")
                            :checked orthographic?
                            :on-change on-orthographic-change}]]
+
+           ;; where its camera is and looks
+           [:> camera-menu* {:ids board-ids :values values}]
 
            ;; the light of its layers in 3D and their depth cues
            [:> scene-menu* {:ids board-ids :values values}]])])]))

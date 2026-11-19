@@ -36,6 +36,12 @@
    :perspective "perspective"
    :perspective-x "perspectiveX"
    :perspective-y "perspectiveY"
+   :camera-x "cameraX"
+   :camera-y "cameraY"
+   :camera-z "cameraZ"
+   :camera-pan "cameraPan"
+   :camera-tilt "cameraTilt"
+   :camera-roll "cameraRoll"
    :light-angle "lightAngle"
    :light-height "lightHeight"
    :light-ambient "lightAmbient"
@@ -114,6 +120,7 @@
   [:x :y :width :height :scale-x :scale-y :rotation :rotate-x :rotate-y :translate-z
    :path-progress
    :perspective :perspective-x :perspective-y
+   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
    :light-angle :light-height :light-ambient
    :depth-focus :depth-fade :depth-blur
    :opacity :r1 :r2 :r3 :r4

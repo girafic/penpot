@@ -1142,6 +1142,12 @@
   [board]
   (props/set-shape-perspective board))
 
+(defn set-shape-camera
+  "Where the camera of the current board is and looks (see
+  `props/set-shape-camera`)."
+  [board]
+  (props/set-shape-camera board))
+
 (defn set-shape-scene
   "The light and the depth cues of the current board (see
   `props/set-shape-scene`)."

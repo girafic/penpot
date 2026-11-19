@@ -175,6 +175,16 @@
      (- s) 0 c 0
      0 0 0 1]))
 
+(defn- rotate-z44
+  [deg]
+  (let [r (mth/radians deg)
+        c (mth/cos r)
+        s (mth/sin r)]
+    [c (- s) 0 0
+     s c 0 0
+     0 0 1 0
+     0 0 0 1]))
+
 (defn- perspective44
   [d]
   [1 0 0 0
@@ -278,6 +288,47 @@
     {:distance default-perspective
      :vp       (gco/shape->center shape)}))
 
+(def camera-attrs
+  "Where the camera of a board is and where it looks, from where it rests
+  (see `camera-view`): its offset, px, in the axes of the board (x to the
+  right, y down, z towards the viewer, as `:translate-z`: a negative z
+  goes into the scene), and its turn, degrees: `:camera-pan` to the
+  right, `:camera-tilt` up, `:camera-roll` clockwise."
+  [:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll])
+
+(defn camera-moved?
+  "Whether the camera of `board` left where it rests."
+  [board]
+  (boolean (some #(not (mth/almost-zero? (or (get board %) 0))) camera-attrs)))
+
+(defn- camera-turn44
+  "How the camera of `board` turns what it sees: the turn of the camera
+  (its pan, tilt and roll, see `camera-attrs`) undone, no move."
+  [board]
+  (mul44 (rotate-z44 (- (or (:camera-roll board) 0)))
+         (mul44 (rotate-x44 (or (:camera-tilt board) 0))
+                (rotate-y44 (or (:camera-pan board) 0)))))
+
+(defn camera-view
+  "Where the camera of `board` takes the points of its space (see
+  `camera-attrs`), nil while it rests: the scene as the viewer, back where
+  the camera rests, sees it from where the camera is and looks. It turns
+  around its own place, the viewer of the board (at the vanishing point,
+  `:perspective` px away; an orthographic board around its vanishing
+  point). CSS has no camera: the turn and move undone on what it holds."
+  [board]
+  (when (camera-moved? board)
+    (let [vp (vanishing-point board)
+          vx (dm/get-prop vp :x)
+          vy (dm/get-prop vp :y)
+          d  (if (true? (:orthographic board)) 0 (or (:perspective board) default-perspective))]
+      (reduce mul44
+              [(translate44 vx vy d)
+               (camera-turn44 board)
+               (translate44 (- (+ vx (or (:camera-x board) 0)))
+                            (- (+ vy (or (:camera-y board) 0)))
+                            (- (+ d (or (:camera-z board) 0))))]))))
+
 (defn- rotation44
   [rx ry]
   (mul44 (rotate-x44 (or rx 0)) (rotate-y44 (or ry 0))))
@@ -359,6 +410,27 @@
         (recur (if-let [pm (model44 parent)] (if m (mul44 pm m) pm) m) parent)
         [m top]))))
 
+(defn- camera-of
+  "The board whose camera sees `top`, the outermost of a space chain (see
+  `space-chain`), when it moved (see `camera-view`): the board it is in
+  right away. The layers of a group that is no 3D space are seen in its
+  plane, flat, which the camera sees."
+  [objects top]
+  (let [parent (get objects (:parent-id top))]
+    (when (and (some? parent) (not= uuid/zero (:id parent)) (= :frame (:type parent))
+               (camera-moved? parent))
+      parent)))
+
+(defn- viewed-chain
+  "`[m44 top]` as `space-chain`, the camera of the board that sees it
+  after (see `camera-of`): a layer in the plane leaves it while the
+  camera moves."
+  [objects shape]
+  (let [[m top] (space-chain objects shape)]
+    (if-let [v (some-> (camera-of objects top) camera-view)]
+      [(if m (mul44 v m) v) top]
+      [m top])))
+
 (defn space-ids
   "The ids of `shape` and of the 3D space groups it is in (see
   `space-chain`): the layers whose tilt and depth move it in its space."
@@ -378,7 +450,7 @@
   for a 3D space group, which passes its own to what it holds."
   [objects shape]
   (when-not (space-node? objects shape)
-    (let [[m top] (space-chain objects shape)]
+    (let [[m top] (viewed-chain objects shape)]
       (when (some? m)
         (seen m (perspective-of objects top))))))
 
@@ -405,7 +477,7 @@
   it is in (see `space-chain`), px: what draws it before or after the
   other layers of a 3D space."
   [objects shape]
-  (let [[m _] (space-chain objects shape)
+  (let [[m _] (viewed-chain objects shape)
         c     (gco/shape->center shape)]
     (if (some? m)
       (nth (apply44 m [(:x c) (:y c) 0]) 2)
@@ -468,12 +540,16 @@
   "How much brighter `light` shows a face with the normal `n` (of length
   1, see `facing-normal`) than one that looks at the viewer: diffuse
   light, `:ambient` (0 to 1) of it from all round. A face that looks at
-  the viewer keeps its colours (1)."
-  [light n]
-  (let [ambient (mth/clamp (or (:ambient light) 0) 0 1)
-        l       (light-direction light)
-        lit     (fn [cos] (+ ambient (* (- 1 ambient) (max 0 cos))))]
-    (mth/clamp (/ (lit (dot3 n l)) (max 0.05 (lit (nth l 2)))) 0 max-shade)))
+  the viewer keeps its colours (1). With `turn`, the turn of a camera
+  (see `camera-turn44`), the light stays in the scene as the camera
+  turns: `n` is seen from the camera, the light too."
+  ([light n] (shade light n nil))
+  ([light n turn]
+   (let [ambient (mth/clamp (or (:ambient light) 0) 0 1)
+         l0      (light-direction light)
+         l       (if (some? turn) (apply44 turn l0) l0)
+         lit     (fn [cos] (+ ambient (* (- 1 ambient) (max 0 cos))))]
+     (mth/clamp (/ (lit (dot3 n l)) (max 0.05 (lit (nth l0 2)))) 0 max-shade))))
 
 (defn cast-shadow
   "`shadow` (a drop or an inner one) cast by `light` (see `scene`, with
@@ -509,7 +585,7 @@
   "`[corners eye]`: the corners of `shape` in the 3D space it is in (see
   `space-chain`), and where the viewer of that space is."
   [objects shape]
-  (let [[m top] (space-chain objects shape)
+  (let [[m top] (viewed-chain objects shape)
         {:keys [distance vp]} (perspective-of objects top)]
     [(mapv (fn [p] (let [q [(:x p) (:y p) 0]] (if m (apply44 m q) q))) (:points shape))
      [(dm/get-prop vp :x) (dm/get-prop vp :y) distance]]))
@@ -525,16 +601,17 @@
   the same sums (`Shape::scene_effects`)."
   [objects shape]
   (when-not (three-d-space? shape)
-    (let [[m top] (space-chain objects shape)]
+    (let [[m top] (viewed-chain objects shape)]
       (when (some? m)
         (when-let [{:keys [light fade blur focus]} (scene (camera-board objects top))]
           (let [{:keys [distance vp]} (perspective-of objects top)
+                camera (camera-of objects top)
                 c (gco/shape->center shape)
                 c (apply44 m [(:x c) (:y c) 0])
                 z (nth c 2)
                 n (when (some? light)
                     (facing-normal m c [(dm/get-prop vp :x) (dm/get-prop vp :y) distance]))
-                s (if (some? n) (shade light n) 1)
+                s (if (some? n) (shade light n (some-> camera camera-turn44)) 1)
                 f (fade-share fade focus z)
                 b (focus-blur blur focus z)]
             (not-empty
@@ -823,7 +900,7 @@
   nothing itself, as if it drew, through its own tilt and depth too."
   [objects shape]
   (if (space-node? objects shape)
-    (let [[m top] (space-chain objects shape)
+    (let [[m top] (viewed-chain objects shape)
           parent  (get objects (:parent-id top))]
       (mul (when (and (some? parent) (not= uuid/zero (:id parent)))
              (projection objects parent))

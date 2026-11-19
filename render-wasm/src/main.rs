@@ -704,6 +704,49 @@ pub extern "C" fn set_shape_perspective(
     Ok(())
 }
 
+/// Where the camera of the current board is and looks from where it rests:
+/// its offset `x`, `y`, `z`, px, in the axes of the board (z towards the
+/// viewer) and its `pan` (to the right), `tilt` (up) and `roll` (clockwise),
+/// degrees (see `math::tilt::Camera`).
+#[no_mangle]
+#[wasm_error]
+pub extern "C" fn set_shape_camera(
+    x: f32,
+    y: f32,
+    z: f32,
+    pan: f32,
+    tilt: f32,
+    roll: f32,
+) -> Result<()> {
+    let camera = math::tilt::Camera {
+        x,
+        y,
+        z,
+        pan,
+        tilt,
+        roll,
+    };
+    let mut was_moved = false;
+    with_current_shape_mut!(state, |shape: &mut Shape| {
+        was_moved = !shape.camera.is_rest();
+        shape.set_camera(camera);
+    });
+    if !camera.is_rest() {
+        with_state!(state, {
+            state.shapes.mark_tilts();
+        });
+    }
+    // all that the board holds shows elsewhere, the layers in the plane too
+    if was_moved || !camera.is_rest() {
+        with_state!(state, {
+            if let Some(id) = state.current_id {
+                state.shapes.invalidate_seen_descendants(&id, true);
+            }
+        });
+    }
+    Ok(())
+}
+
 /// The light of the layers in 3D of the current board, if `lit` (where it
 /// comes from: `angle` degrees round the view, clockwise from its top,
 /// `height` degrees above the plane; the `ambient` share of it), and their

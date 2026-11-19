@@ -98,6 +98,12 @@
    :perspective-x           :layer-effects-group
    :perspective-y           :layer-effects-group
    :orthographic            :layer-effects-group
+   :camera-x                :layer-effects-group
+   :camera-y                :layer-effects-group
+   :camera-z                :layer-effects-group
+   :camera-pan              :layer-effects-group
+   :camera-tilt             :layer-effects-group
+   :camera-roll             :layer-effects-group
    :light                   :layer-effects-group
    :depth-fade              :layer-effects-group
    :depth-blur              :layer-effects-group

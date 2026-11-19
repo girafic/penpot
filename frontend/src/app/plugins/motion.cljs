@@ -1592,7 +1592,7 @@
 
               (and (contains? cta/camera-properties (:property keyframe))
                    (not= :frame (:type (get (u/locate-objects file-id page-id) shape-id))))
-              (u/not-valid plugin-id :addKeyframe "Only a board has a camera (perspective, perspectiveX, perspectiveY)")
+              (u/not-valid plugin-id :addKeyframe "Only a board has a camera (perspective, perspectiveX, perspectiveY, cameraX, cameraY, cameraZ, cameraPan, cameraTilt, cameraRoll)")
 
               (and (contains? cta/light-properties (:property keyframe))
                    (let [board (get (u/locate-objects file-id page-id) shape-id)]

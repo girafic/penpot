@@ -2414,6 +2414,126 @@
                      :else
                      (commit-tilt! self :perspective-y value nil)))}
 
+                {:name "cameraX"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-x) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraX value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraX "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraX "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-x (or value 0) 0)))}
+
+                {:name "cameraY"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-y) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraY value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraY "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraY "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-y (or value 0) 0)))}
+
+                {:name "cameraZ"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-z) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraZ value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraZ "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraZ "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-z (or value 0) 0)))}
+
+                {:name "cameraPan"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-pan) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraPan value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraPan "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraPan "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-pan (or value 0) 0)))}
+
+                {:name "cameraTilt"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-tilt) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraTilt value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraTilt "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraTilt "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-tilt (or value 0) 0)))}
+
+                {:name "cameraRoll"
+                 :get
+                 (fn [self]
+                   (or (-> self u/proxy->shape :camera-roll) 0))
+
+                 :set
+                 (fn [self value]
+                   (cond
+                     (not (or (nil? value) (sm/valid-safe-number? value)))
+                     (u/not-valid plugin-id :cameraRoll value)
+
+                     (not (r/check-permission plugin-id "content:write"))
+                     (u/not-valid plugin-id :cameraRoll "Plugin doesn't have 'content:write' permission")
+
+                     (not (u/page-active? page-id))
+                     (u/not-valid plugin-id :cameraRoll "Cannot modify a page that is not currently active")
+
+                     :else
+                     (commit-tilt! self :camera-roll (or value 0) 0)))}
+
                 {:name "orthographic"
                  :get
                  (fn [self]

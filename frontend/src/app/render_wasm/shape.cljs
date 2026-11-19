@@ -196,6 +196,10 @@
         (when (cfh/frame-shape? shape)
           (api/set-shape-perspective shape))
 
+        (:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
+        (when (cfh/frame-shape? shape)
+          (api/set-shape-camera shape))
+
         (:light :depth-fade :depth-blur :depth-focus)
         (when (cfh/frame-shape? shape)
           (api/set-shape-scene shape))
