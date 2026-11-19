@@ -494,7 +494,8 @@
         wall     (merge (rect 0 0 4000 100 :parent-id group-id :translate-z 0) {:id wall-id})
         cards    (map-indexed (fn [i id] (merge (rect (* i 20) 40 10 10 :parent-id group-id :translate-z 10) {:id id}))
                               card-ids)
-        objs     (apply objects (board 0 0 4000 400 :perspective 800) group wall cards)
+        ;; a board that does not clip: the near cards show past its edge too
+        objs     (apply objects (board 0 0 4000 400 :perspective 800 :show-content true) group wall cards)
         sorted   (gtl/depth-sorted objs (get objs group-id) (into card-ids [wall-id]))
         box      (fn [id] (let [[corners eye] (#'gtl/face objs (get objs id))]
                             (gtl/screen-box (gtl/visible-corners corners eye) eye)))
@@ -621,3 +622,36 @@
     (t/is (= (gtl/projection moving (get moving inner-id))
              (gtl/projection moving (get moving group-id))))
     (t/is (pos? (gtl/depth moving (get moving rect-id))) "the camera came nearer")))
+
+;; what covers nothing on the board needs no order (as in render-wasm)
+
+(t/deftest polygons-cover-each-other-or-not
+  (let [square (fn [x y] [[x y] [(+ x 10) y] [(+ x 10) (+ y 10)] [x (+ y 10)]])]
+    (t/is (gtl/polygons-meet? (square 0 0) (square 5 5)))
+    (t/is (not (gtl/polygons-meet? (square 0 0) (square 10 0))) "touching")
+    (t/is (not (gtl/polygons-meet? (square 0 0) (square 20 0))))
+    (t/is (not (gtl/polygons-meet? [[0 0] [10 0] [0 10]] [[10 2] [10 10] [2 10]])) "a diagonal parts them")
+    (t/is (not (gtl/polygons-meet? (square 0 0) [])) "nothing shows")))
+
+(t/deftest a-polygon-clips-to-a-box
+  (let [clip [[0 0] [10 0] [10 10] [0 10]]]
+    (t/is (= [0.0 2.0 5.0 8.0]
+             (mapv double (gtl/polygon-box (gtl/clip-polygon [[-5 2] [5 2] [5 8] [-5 8]] clip)))))
+    (t/is (empty? (gtl/clip-polygon [[20 0] [30 0] [30 5]] clip)))
+    (t/is (= [0.0 2.0 5.0 8.0]
+             (mapv double (gtl/polygon-box (gtl/clip-polygon [[-5 2] [5 2] [5 8]] (vec (reverse clip)))))))))
+
+(t/deftest what-covers-nothing-on-the-board-needs-no-order
+  ;; four faces of the coffee aisle at 7 s of its camera walk: a plank, the
+  ;; front of a pack on it, the top of a pack of the shelf before, near the
+  ;; viewer, and that shelf's end (the same literals are in render.rs)
+  (let [eye     [640 1560 760]
+        clip    [[0 1200] [1280 1200] [1280 1920] [0 1920]]
+        shown   (fn [corners] (gtl/clip-polygon (gtl/screen-polygon (gtl/visible-corners corners eye) eye) clip))
+        plank   (shown [[297.597 1715.0 656.07] [693.827 1715.0 280.414] [726.852 1715.0 315.247] [330.622 1715.0 690.904]])
+        front   (shown [[673.914 1628.333 364.059] [717.455 1628.333 322.778] [717.455 1715.0 322.778] [673.914 1715.0 364.059]])
+        top     (shown [[255.667 1628.333 716.493] [299.209 1628.333 675.212] [321.225 1628.333 698.434] [277.683 1628.333 739.715]])
+        upright (shown [[330.622 1453 690.904] [297.597 1453 656.07] [297.597 1981.0 656.07] [330.622 1981.0 690.904]])]
+    (t/is (gtl/polygons-meet? plank front) "the plank and the front on it")
+    (t/is (not (gtl/polygons-meet? plank top)) "the top meets the plank off the board only")
+    (t/is (not (gtl/polygons-meet? upright plank)) "the end lies off the board")))

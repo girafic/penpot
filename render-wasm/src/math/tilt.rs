@@ -700,7 +700,9 @@ pub fn visible_corners(corners: &[[f64; 3]; 4], eye: [f64; 3]) -> Vec<[f64; 3]> 
 /// The box, on the board, the points `points` of a 3D space show in (the
 /// part of a layer that shows, see `visible_corners`), seen from `eye`
 /// (`[x, y, distance]` of the viewer): `[left, top, right, bottom]`; empty
-/// (inverted, meeting none) without points.
+/// (inverted, meeting none) without points. The sort takes the box of what
+/// shows of the layer on the board instead (see `screen_polygon`).
+#[cfg(test)]
 pub fn screen_box(points: &[[f64; 3]], eye: [f64; 3]) -> [f64; 4] {
     let [vx, vy, d] = eye;
     let mut out = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -715,6 +717,104 @@ pub fn screen_box(points: &[[f64; 3]], eye: [f64; 3]) -> [f64; 4] {
         ];
     }
     out
+}
+
+/// Where the points `points` of a 3D space show on the board, seen from `eye`
+/// (as `screen_box` takes them): the part of a layer that shows (see
+/// `visible_corners`) as a polygon of the board, convex as the layer is.
+pub fn screen_polygon(points: &[[f64; 3]], eye: [f64; 3]) -> Vec<[f64; 2]> {
+    let [vx, vy, d] = eye;
+    points
+        .iter()
+        .map(|[x, y, z]| {
+            let w = (1.0 - z / d).max(CLIP_W);
+            [vx + (x - vx) / w, vy + (y - vy) / w]
+        })
+        .collect()
+}
+
+/// The part of the convex polygon `polygon` inside the convex polygon
+/// `clip` (Sutherland–Hodgman), as convex: empty when none of it is.
+pub fn clip_polygon(polygon: &[[f64; 2]], clip: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let n = clip.len();
+    let orientation: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (clip[i], clip[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
+    let sign = if orientation < 0.0 { -1.0 } else { 1.0 };
+    let mut out = polygon.to_vec();
+    for i in 0..n {
+        if out.is_empty() {
+            break;
+        }
+        let (a, b) = (clip[i], clip[(i + 1) % n]);
+        let side =
+            |p: [f64; 2]| sign * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+        let input = std::mem::take(&mut out);
+        for k in 0..input.len() {
+            let (p, q) = (input[k], input[(k + 1) % input.len()]);
+            let (sp, sq) = (side(p), side(q));
+            if sq >= 0.0 {
+                if sp < 0.0 {
+                    let t = sp / (sp - sq);
+                    out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+                }
+                out.push(q);
+            } else if sp >= 0.0 {
+                let t = sp / (sp - sq);
+                out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+            }
+        }
+    }
+    out
+}
+
+/// The box of `polygon`, `[left, top, right, bottom]`; empty (inverted,
+/// meeting none) without points.
+pub fn polygon_box(polygon: &[[f64; 2]]) -> [f64; 4] {
+    polygon
+        .iter()
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        })
+}
+
+/// How far, px, two layers have to cover each other on the screen to need
+/// an order: layers that only touch need none.
+const COVER_TOLERANCE: f64 = 0.1;
+
+/// Whether an edge of `edges_of` parts the polygons `a` and `b`.
+fn parts(edges_of: &[[f64; 2]], a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+    let n = edges_of.len();
+    (0..n).any(|i| {
+        let (p, q) = (edges_of[i], edges_of[(i + 1) % n]);
+        let (nx, ny) = (q[1] - p[1], p[0] - q[0]);
+        let len = nx.hypot(ny);
+        if len <= 1e-9 {
+            return false;
+        }
+        let range = |pts: &[[f64; 2]]| {
+            pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+                let v = (nx * p[0] + ny * p[1]) / len;
+                (lo.min(v), hi.max(v))
+            })
+        };
+        let ((alo, ahi), (blo, bhi)) = (range(a), range(b));
+        ahi <= blo + COVER_TOLERANCE || bhi <= alo + COVER_TOLERANCE
+    })
+}
+
+/// Whether the convex polygons `a` and `b` of the board cover each other
+/// (by more than `COVER_TOLERANCE`): no edge of either parts them.
+pub fn polygons_meet(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+    a.len() >= 3 && b.len() >= 3 && !parts(a, a, b) && !parts(b, a, b)
 }
 
 /// The `n` layers of a 3D space, by their indices from the back, in the
@@ -934,6 +1034,39 @@ mod tests {
             tilt,
             roll,
         }
+    }
+
+    #[test]
+    fn polygons_cover_each_other_or_not() {
+        let square = |x: f64, y: f64| [[x, y], [x + 10.0, y], [x + 10.0, y + 10.0], [x, y + 10.0]];
+        assert!(polygons_meet(&square(0.0, 0.0), &square(5.0, 5.0)));
+        assert!(
+            !polygons_meet(&square(0.0, 0.0), &square(10.0, 0.0)),
+            "touching"
+        );
+        assert!(!polygons_meet(&square(0.0, 0.0), &square(20.0, 0.0)));
+        // their boxes meet, a diagonal parts them
+        let a = [[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]];
+        let b = [[10.0, 2.0], [10.0, 10.0], [2.0, 10.0]];
+        assert!(!polygons_meet(&a, &b));
+        assert!(!polygons_meet(&a, &[]), "nothing shows");
+    }
+
+    #[test]
+    fn a_polygon_clips_to_a_box() {
+        let clip = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let inside = clip_polygon(&[[-5.0, 2.0], [5.0, 2.0], [5.0, 8.0], [-5.0, 8.0]], &clip);
+        assert_eq!(polygon_box(&inside), [0.0, 2.0, 5.0, 8.0]);
+        assert!(clip_polygon(&[[20.0, 0.0], [30.0, 0.0], [30.0, 5.0]], &clip).is_empty());
+        // either way round
+        let turned: Vec<[f64; 2]> = clip.iter().rev().copied().collect();
+        assert_eq!(
+            polygon_box(&clip_polygon(
+                &[[-5.0, 2.0], [5.0, 2.0], [5.0, 8.0]],
+                &turned
+            )),
+            [0.0, 2.0, 5.0, 8.0]
+        );
     }
 
     #[test]

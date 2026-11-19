@@ -722,6 +722,95 @@
           [##Inf ##Inf ##-Inf ##-Inf]
           points))
 
+(defn screen-polygon
+  "Where the points `points` of a 3D space show on the board, seen from
+  `eye` (as `screen-box` takes them): the part of a layer that shows (see
+  `visible-corners`) as a polygon of the board, convex as the layer is
+  (`tilt::screen_polygon`)."
+  [points [vx vy d]]
+  (mapv (fn [[x y z]]
+          (let [w (max clip-w (- 1 (/ z d)))]
+            [(+ vx (/ (- x vx) w)) (+ vy (/ (- y vy) w))]))
+        points))
+
+(defn clip-polygon
+  "The part of the convex polygon `polygon` inside the convex polygon
+  `clip` (Sutherland–Hodgman), as convex: empty when none of it is
+  (`tilt::clip_polygon`)."
+  [polygon clip]
+  (let [n    (count clip)
+        sign (if (neg? (reduce + (map (fn [i]
+                                        (let [[ax ay] (nth clip i)
+                                              [bx by] (nth clip (mod (inc i) n))]
+                                          (- (* ax by) (* bx ay))))
+                                      (range n))))
+               -1 1)
+        cut  (fn [[px py] [qx qy] sp sq]
+               (let [t (/ sp (- sp sq))]
+                 [(+ px (* t (- qx px))) (+ py (* t (- qy py)))]))]
+    (reduce (fn [out i]
+              (if (empty? out)
+                (reduced out)
+                (let [[ax ay] (nth clip i)
+                      [bx by] (nth clip (mod (inc i) n))
+                      side    (fn [[x y]] (* sign (- (* (- bx ax) (- y ay)) (* (- by ay) (- x ax)))))
+                      m       (count out)]
+                  (reduce (fn [acc k]
+                            (let [p  (nth out k)
+                                  q  (nth out (mod (inc k) m))
+                                  sp (side p)
+                                  sq (side q)]
+                              (cond
+                                (>= sq 0) (cond-> acc (neg? sp) (conj (cut p q sp sq)) :always (conj q))
+                                (>= sp 0) (conj acc (cut p q sp sq))
+                                :else     acc)))
+                          []
+                          (range m)))))
+            (vec polygon)
+            (range n))))
+
+(defn polygon-box
+  "The box of `polygon`, `[left top right bottom]`; empty (inverted,
+  meeting none) without points."
+  [polygon]
+  (reduce (fn [[l t r b] [x y]] [(min l x) (min t y) (max r x) (max b y)])
+          [##Inf ##Inf ##-Inf ##-Inf]
+          polygon))
+
+(def ^:private cover-tolerance
+  "How far, px, two layers have to cover each other on the screen to
+  need an order: layers that only touch need none."
+  0.1)
+
+(defn- parts?
+  "Whether an edge of `edges-of` parts the polygons `a` and `b`."
+  [edges-of a b]
+  (let [n (count edges-of)]
+    (boolean
+     (some (fn [i]
+             (let [[px py] (nth edges-of i)
+                   [qx qy] (nth edges-of (mod (inc i) n))
+                   nx  (- qy py)
+                   ny  (- px qx)
+                   len (mth/hypot nx ny)]
+               (when (> len 1e-9)
+                 (let [proj   (fn [[x y]] (/ (+ (* nx x) (* ny y)) len))
+                       extent (fn [pts] (let [vs (map proj pts)] [(apply min vs) (apply max vs)]))
+                       [alo ahi] (extent a)
+                       [blo bhi] (extent b)]
+                   (or (<= ahi (+ blo cover-tolerance))
+                       (<= bhi (+ alo cover-tolerance)))))))
+           (range n)))))
+
+(defn polygons-meet?
+  "Whether the convex polygons `a` and `b` of the board cover each other
+  (by more than `cover-tolerance`): no edge of either parts them
+  (`tilt::polygons_meet`)."
+  [a b]
+  (and (>= (count a) 3) (>= (count b) 3)
+       (not (parts? a a b))
+       (not (parts? b a b))))
+
 (defn- boxes-meet?
   [[al at ar ab] [bl bt br bb]]
   (and (<= al br) (<= bl ar) (<= at bb) (<= bt ab)))
@@ -834,8 +923,9 @@
 (defn depth-sorted
   "`ids`, layers of `objects` in the parent `parent` from the back to the
   front, as they show: in a 3D space (see `three-d-space?`) of each two
-  that cover each other on the screen (the boxes of what shows of them
-  meet, see `visible-corners`, `screen-box`) the one behind
+  that cover each other on the screen (what shows of them, within their
+  board when it clips, see `visible-corners`, `screen-polygon`,
+  `polygons-meet?`) the one behind
   first: the other shows in front of it (see `in-front?`), as layers
   parallel to each other need; where two lie in one plane as they are,
   where they cross by how far their middle comes towards the viewer (see
@@ -843,12 +933,21 @@
   they are."
   [objects parent ids]
   (if (three-d-space? parent)
-    (let [layers  (mapv (fn [id]
+    (let [;; what shows of them within the board that sees them, when it clips:
+          ;; long layers near the viewer spread far off the board, and the
+          ;; orders of what covers nothing there went round in circles (a
+          ;; plank drawn over the packs on it)
+          board   (some->> (first ids) (get objects) (camera-board objects))
+          clip    (when (and (some? board) (not (:show-content board)))
+                    (mapv (fn [p] [(:x p) (:y p)]) (:points board)))
+          layers  (mapv (fn [id]
                           (let [shape (get objects id)
                                 [corners eye :as face] (face objects shape)
-                                shown (visible-corners corners eye)]
+                                shown   (visible-corners corners eye)
+                                polygon (cond-> (screen-polygon shown eye)
+                                          (some? clip) (clip-polygon clip))]
                             {:id id :depth (depth objects shape) :face face :shown shown
-                             :box (screen-box shown eye)}))
+                             :polygon polygon :box (polygon-box polygon)}))
                         ids)
           before? (fn [i j]
                     (let [x (nth layers i)
@@ -857,6 +956,8 @@
                           [fy _]   (:face y)
                           [y-front x-front] (fronts fx (:shown x) fy (:shown y) eye)]
                       (cond
+                        ;; what does not cover each other needs no order
+                        (not (polygons-meet? (:polygon x) (:polygon y))) nil
                         (and y-front (not x-front)) true
                         (and x-front (not y-front)) false
                         ;; meeting at an edge, they cover nothing of each other

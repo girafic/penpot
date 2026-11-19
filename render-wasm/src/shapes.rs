@@ -758,6 +758,11 @@ impl Shape {
     /// the board it is in, but one that opens into a 3D space (see
     /// `is_open_board`), which the camera of that space sees through.
     fn board<'a>(&self, shapes_pool: ShapesPoolRef<'a>) -> Option<&'a Shape> {
+        self.camera_board(shapes_pool)
+    }
+
+    /// The board this layer is seen from (see `board`).
+    pub fn camera_board<'a>(&self, shapes_pool: ShapesPoolRef<'a>) -> Option<&'a Shape> {
         let mut parent_id = self.parent_id;
         while let Some(id) = parent_id.filter(|id| !id.is_nil()) {
             let parent = shapes_pool.get(&id)?;

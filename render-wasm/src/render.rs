@@ -438,6 +438,9 @@ struct SpaceLayer {
     corners: [[f64; 3]; 4],
     eye: [f64; 3],
     shown: Vec<[f64; 3]>,
+    /// What shows of it on the board, within the board when it clips (see
+    /// `tilt::screen_polygon`, `tilt::clip_polygon`).
+    polygon: Vec<[f64; 2]>,
     bounds: [f64; 4],
 }
 
@@ -468,11 +471,17 @@ impl SpaceLayer {
         }
     }
 
+    /// Whether what shows of this layer and of `other` cover each other: a
+    /// pair whose boxes meet need not, and what lies outside the board, when
+    /// it clips, does not show. Long layers near the viewer spread far off
+    /// the board, and the orders of what covers nothing there went round in
+    /// circles (a plank drawn over the packs on it).
     fn overlaps(&self, other: &SpaceLayer) -> bool {
         self.bounds[0] <= other.bounds[2]
             && other.bounds[0] <= self.bounds[2]
             && self.bounds[1] <= other.bounds[3]
             && other.bounds[1] <= self.bounds[3]
+            && tilt::polygons_meet(&self.polygon, &other.polygon)
     }
 }
 
@@ -486,6 +495,26 @@ impl SpaceLayer {
 /// Only pairs whose boxes meet are compared (a sweep over the boxes from
 /// the left), so a space of many layers sorts as well as one of a few.
 fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
+    // the box of the board that sees them, when it clips
+    let clip = ids
+        .first()
+        .and_then(|id| tree.get(id))
+        .and_then(|s| s.camera_board(tree))
+        .filter(|board| board.clip_content)
+        .map(|board| {
+            let r = board.selrect;
+            let transform = board.centered_transform();
+            [
+                (r.left, r.top),
+                (r.right, r.top),
+                (r.right, r.bottom),
+                (r.left, r.bottom),
+            ]
+            .map(|(x, y)| {
+                let p = transform.map_point(skia::Point::new(x, y));
+                [p.x as f64, p.y as f64]
+            })
+        });
     let layers: Vec<SpaceLayer> = ids
         .iter()
         .rev()
@@ -493,12 +522,18 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
             tree.get(id).map(|s| {
                 let (corners, eye) = s.space_face(tree);
                 let shown = tilt::visible_corners(&corners, eye);
+                let polygon = tilt::screen_polygon(&shown, eye);
+                let polygon = match &clip {
+                    Some(clip) => tilt::clip_polygon(&polygon, clip),
+                    None => polygon,
+                };
                 SpaceLayer {
                     id: *id,
                     depth: s.depth(tree),
                     corners,
                     eye,
-                    bounds: tilt::screen_box(&shown, eye),
+                    bounds: tilt::polygon_box(&polygon),
+                    polygon,
                     shown,
                 }
             })
@@ -5765,6 +5800,100 @@ fn viewport_pass_wanted(request: PassRequest) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Four faces of the coffee aisle at 7 s of its camera walk (dumped from
+    /// the CLJS sort): a plank, the front of a pack on it, the top of a pack
+    /// of the shelf before, near the viewer, and that shelf's end. The top and
+    /// the end spread far left off the board; their orders with the plank went
+    /// round in a circle there, which drew the plank over the packs.
+    #[test]
+    fn what_covers_nothing_on_the_board_needs_no_order() {
+        let eye = [640.0, 1560.0, 760.0];
+        let faces: [(&str, [[f64; 3]; 4]); 4] = [
+            (
+                "plank",
+                [
+                    [297.597, 1715.000, 656.070],
+                    [693.827, 1715.000, 280.414],
+                    [726.852, 1715.000, 315.247],
+                    [330.622, 1715.000, 690.904],
+                ],
+            ),
+            (
+                "front",
+                [
+                    [673.914, 1628.333, 364.059],
+                    [717.455, 1628.333, 322.778],
+                    [717.455, 1715.000, 322.778],
+                    [673.914, 1715.000, 364.059],
+                ],
+            ),
+            (
+                "top",
+                [
+                    [255.667, 1628.333, 716.493],
+                    [299.209, 1628.333, 675.212],
+                    [321.225, 1628.333, 698.434],
+                    [277.683, 1628.333, 739.715],
+                ],
+            ),
+            (
+                "upright",
+                [
+                    [330.622, 1453.000, 690.904],
+                    [297.597, 1453.000, 656.070],
+                    [297.597, 1981.000, 656.070],
+                    [330.622, 1981.000, 690.904],
+                ],
+            ),
+        ];
+        let clip = [
+            [0.0, 1200.0],
+            [1280.0, 1200.0],
+            [1280.0, 1920.0],
+            [0.0, 1920.0],
+        ];
+        let layers: Vec<SpaceLayer> = faces
+            .iter()
+            .map(|(_, corners)| {
+                let shown = tilt::visible_corners(corners, eye);
+                let polygon = tilt::clip_polygon(&tilt::screen_polygon(&shown, eye), &clip);
+                SpaceLayer {
+                    id: Uuid::new_v4(),
+                    depth: corners.iter().map(|c| c[2]).sum::<f64>() / 4.0,
+                    corners: *corners,
+                    eye,
+                    bounds: tilt::polygon_box(&polygon),
+                    polygon,
+                    shown,
+                }
+            })
+            .collect();
+        assert!(
+            layers[0].overlaps(&layers[1]),
+            "the plank and the front on it"
+        );
+        assert!(
+            !layers[0].overlaps(&layers[2]),
+            "the top meets the plank off the board only"
+        );
+        assert!(
+            !layers[3].overlaps(&layers[0]),
+            "the end lies off the board"
+        );
+        let order = tilt::sorted_by_constraints(
+            layers.len(),
+            |i| layers[i].bounds,
+            |i, j| layers[i].overlaps(&layers[j]),
+            |i, j| layers[i].draws_before(i, &layers[j], j),
+            |i| layers[i].depth,
+        );
+        let at = |i| order.iter().position(|&k| k == i).expect("sorted");
+        assert!(
+            at(0) < at(1),
+            "the plank draws before the pack on it: {order:?}"
+        );
+    }
     use crate::math::Point;
     use crate::shapes::{Frame, Group, Rect as RectType, Shadow, ShadowStyle};
 
