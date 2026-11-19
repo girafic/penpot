@@ -48,6 +48,12 @@ impl SceneCache {
         self.passed.clear();
     }
 
+    /// The brightness the group `id` passed to what it holds this pass (see
+    /// `Shape::passes_shade`).
+    pub fn passed_of(&self, id: &Uuid) -> Option<f32> {
+        self.passed.get(id).copied()
+    }
+
     /// `shape` as the light and the depth cues of its board show it (see
     /// `Shape::with_scene_effects`): one copy a pass, which every visit
     /// shares; itself when nothing in the page leaves the plane or nothing

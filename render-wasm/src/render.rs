@@ -7,6 +7,7 @@ pub mod grid_layout;
 mod images;
 mod options;
 pub mod pdf;
+pub mod planes;
 pub mod raster;
 mod resources;
 mod scene;
@@ -776,6 +777,13 @@ pub(crate) struct RenderState {
     /// The shape a render of one shape renders: the tilts of the layers it is
     /// in are left out.
     tilt_stop: Option<Uuid>,
+    /// The flat layers of 3D spaces kept as images while modifiers play (see
+    /// `draw_plane`).
+    pub planes: planes::PlaneCache,
+    /// The layer a render of one into an image renders flat: its tilts and
+    /// those of the layers it is in left out, and no light (see
+    /// `render_plane_image`).
+    flat_plane: Option<Uuid>,
     /// Visible tiles were already presented this pass; interest-ring fill may
     /// still be running. Final Full should not re-present.
     pub viewport_presented: bool,
@@ -993,6 +1001,8 @@ impl RenderState {
             unit_distances: HashMap::default(),
             scene: scene::SceneCache::default(),
             tilt_stop: None,
+            planes: planes::PlaneCache::default(),
+            flat_plane: None,
             viewport_presented: false,
         })
     }
@@ -1013,6 +1023,11 @@ impl RenderState {
         }
         if let Some(projection) = self.tilt_projections.get(&shape.id) {
             return *projection;
+        }
+        // rendered flat into an image, which draws through its tilts
+        if self.flat_plane == Some(shape.id) {
+            self.tilt_projections.insert(shape.id, None);
+            return None;
         }
         let parent = if self.tilt_stop == Some(shape.id) {
             None
@@ -1043,6 +1058,10 @@ impl RenderState {
     /// `scene::SceneCache::scened`): one copy a pass; itself when nothing in
     /// its board leaves the plane.
     fn with_scene<'a>(&mut self, shape: &'a Shape, tree: ShapesPoolRef) -> scene::Scened<'a> {
+        // an image of a flat layer takes its light when it draws
+        if self.flat_plane.is_some() {
+            return scene::Scened::Plain(shape);
+        }
         self.scene.scened(shape, tree)
     }
 
@@ -3466,6 +3485,242 @@ impl RenderState {
     }
 
     #[inline]
+    /// Whether `element`, which shows through `projection`, draws as an
+    /// image of it (see `draw_plane`): while modifiers play (a playback, a
+    /// drag), a group of a 3D space that its own tilt, depth or camera takes
+    /// out of the plane, not a 3D space itself, with nothing that needs the
+    /// layers it holds (a mask, a blur, shadows, a background blur, a blend).
+    fn plane_eligible(&self, element: &Shape, tree: ShapesPoolRef) -> bool {
+        self.options.is_interactive_transform()
+            && self.flat_plane.is_none()
+            && !self.options.is_debug_visible()
+            && matches!(element.shape_type, Type::Group(g) if !g.masked)
+            && !element.children.is_empty()
+            && !element.is_space_node(tree)
+            && element.blur.is_none_or(|b| b.hidden || b.value <= 0.0)
+            && element
+                .background_blur
+                .is_none_or(|b| b.hidden || b.value <= 0.0)
+            && element.shadows.iter().all(|s| s.hidden())
+            && element.blend_mode().0 == skia::BlendMode::SrcOver
+            && element.opacity() > 0.0
+            && element.tilt_matrix(tree).is_some()
+    }
+
+    /// What the flat layer `element` shows in the page: what it holds, as
+    /// it rests in its plane.
+    fn plane_bounds(element: &Shape, tree: ShapesPoolRef, scale: f32) -> Option<Rect> {
+        element
+            .children_ids_iter(false)
+            .filter_map(|id| tree.get(id))
+            .map(|child| child.extrect(tree, scale))
+            .reduce(|mut a, b| {
+                a.join(b);
+                a
+            })
+            .filter(|r| !r.is_empty())
+    }
+
+    /// Draws `element`, a flat layer of a 3D space (see `plane_eligible`),
+    /// as an image of it through `projection`: rendered once flat at the
+    /// scale its projection needs (again where it needs more), its light as
+    /// a colour filter, one draw instead of a layer with all it holds (a
+    /// render pass of the GPU and text laid out each). False when it draws
+    /// as it is: not eligible, reaching the viewer, over the budget, or out
+    /// of renders this frame.
+    fn draw_plane(
+        &mut self,
+        element: &Shape,
+        tree: ShapesPoolRef,
+        projection: &Matrix,
+        clip_bounds: Option<&ClipStack>,
+        target_surface: SurfaceId,
+        timestamp: i32,
+    ) -> Result<bool> {
+        if !self.plane_eligible(element, tree) {
+            return Ok(false);
+        }
+        let render_scale = self.get_scale();
+        let Some(bounds) = Self::plane_bounds(element, tree, render_scale) else {
+            return Ok(false);
+        };
+        let Some(needed) = planes::needed_scale(projection, &bounds, render_scale) else {
+            return Ok(false);
+        };
+        let longest = bounds.width().max(bounds.height());
+        let most = planes::MAX_SIDE / longest;
+        let needed = needed.min(most);
+        // its extrect can come out a little apart from render to render (the
+        // pool keeps the first of the scales asked for)
+        let fresh = self
+            .planes
+            .get(&element.id)
+            .is_some_and(|p| planes::near(&p.bounds, &bounds) && p.scale >= needed * 0.9);
+        if !fresh {
+            if self.planes.renders_left == 0 {
+                return Ok(false);
+            }
+            let scale = planes::stepped(needed).min(most);
+            let pixels =
+                ((bounds.width() * scale).ceil() * (bounds.height() * scale).ceil()) as f64;
+            if !self.planes.make_room(&element.id, pixels) {
+                return Ok(false);
+            }
+            self.planes.renders_left -= 1;
+            let Some(image) =
+                self.render_plane_image(&element.id, tree, bounds, scale, timestamp)?
+            else {
+                return Ok(false);
+            };
+            self.planes.insert(
+                element.id,
+                planes::Plane {
+                    image,
+                    bounds,
+                    scale,
+                    drawn: 0,
+                },
+            );
+        }
+        self.planes.drawn(&element.id);
+        let Some(plane) = self.planes.get(&element.id) else {
+            return Ok(false);
+        };
+        let image = plane.image.clone();
+        let dst = plane.bounds;
+        // what it shows of its image: no more than it holds (the last column
+        // and row of pixels hold the edge of what it shows, part of them or
+        // nothing, and drawn next to another layer, a line showed between)
+        let src = skia::Rect::from_wh(
+            (dst.width() * plane.scale).min(image.width() as f32),
+            (dst.height() * plane.scale).min(image.height() as f32),
+        );
+        // its light: its own, or the one it passes to what it holds
+        let shade = element
+            .scene_shade
+            .or_else(|| self.scene.passed_of(&element.id))
+            .unwrap_or(1.0);
+        let mut paint = skia::Paint::default();
+        // edges as those of the shapes it holds (see `render_shape`)
+        paint.set_anti_alias(!self.options.is_fast_mode());
+        paint.set_alpha_f(element.opacity());
+        if (shade - 1.0).abs() > 1e-4 {
+            let mut shaded = element.clone();
+            shaded.scene_shade = Some(shade);
+            paint.set_color_filter(scene_shade_filter(&shaded));
+        }
+        let translation = self
+            .surfaces
+            .get_render_context_translation(self.render_area, render_scale);
+        self.surfaces.apply_mut(target_surface as u32, |s| {
+            let canvas = s.canvas();
+            canvas.save();
+            canvas.scale((render_scale, render_scale));
+            canvas.translate(translation);
+        });
+        if let Some(clips) = clip_bounds {
+            self.apply_clip_stack_to_surfaces(clips, target_surface as u32, render_scale, None);
+        }
+        let sampling = skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None);
+        let canvas = self.surfaces.canvas_and_mark_dirty(target_surface);
+        canvas.concat(projection);
+        canvas.draw_image_rect_with_sampling_options(
+            &image,
+            Some((&src, skia::canvas::SrcRectConstraint::Strict)),
+            dst,
+            sampling,
+            &paint,
+        );
+        canvas.restore();
+        Ok(true)
+    }
+
+    /// `id` rendered flat into an image of `bounds` at `scale` (see
+    /// `draw_plane`), as `render_shape_pixels` renders a shape: the render
+    /// of the frame it is in goes on after it as it was.
+    fn render_plane_image(
+        &mut self,
+        id: &Uuid,
+        tree: ShapesPoolRef,
+        bounds: Rect,
+        scale: f32,
+        timestamp: i32,
+    ) -> Result<Option<skia::Image>> {
+        let target_surface = SurfaceId::Export;
+        let Some(shape) = tree.get(id) else {
+            return Ok(None);
+        };
+        let saved_focus_mode = self.focus_mode.clone();
+        let saved_export_context = self.export_context;
+        let saved_render_area = self.render_area;
+        let saved_render_area_with_margins = self.render_area_with_margins;
+        let saved_current_tile = self.current_tile;
+        let saved_pending_nodes = std::mem::take(&mut self.pending_nodes);
+        let saved_nested_fills = std::mem::take(&mut self.nested_fills);
+        let saved_nested_blurs = std::mem::take(&mut self.nested_blurs);
+        let saved_nested_shadows = std::mem::take(&mut self.nested_shadows);
+        let saved_masked_group_reach = std::mem::take(&mut self.masked_group_reach);
+        let saved_ignore_nested_blurs = self.ignore_nested_blurs;
+        let saved_preview_mode = self.preview_mode;
+        let saved_tilt_projections = std::mem::take(&mut self.tilt_projections);
+        let saved_unit_distances = std::mem::take(&mut self.unit_distances);
+        let saved_scene = std::mem::take(&mut self.scene);
+        self.flat_plane = Some(*id);
+        self.focus_mode.clear();
+
+        self.nested_fills.push(shape.inherited_fills(tree));
+        let mut area = bounds;
+        self.export_context = Some((area, scale));
+        let margins = self.surfaces.margins;
+        area.offset((margins.width as f32 / scale, margins.height as f32 / scale));
+        self.surfaces.resize_export_surface(scale, area);
+        self.surfaces
+            .canvas(target_surface)
+            .clear(skia::Color::TRANSPARENT);
+        self.render_area = area;
+        self.render_area_with_margins = area;
+        self.surfaces.update_render_context(area, scale);
+        self.pending_nodes.push(NodeRenderState {
+            id: *id,
+            visited_children: false,
+            clip_bounds: None,
+            visited_mask: false,
+            mask: None,
+            flattened: false,
+        });
+        let rendered = self.render_shape_tree_partial_uncached(tree, timestamp, false, true);
+        self.export_context = None;
+        let image = rendered
+            .is_ok()
+            .then(|| self.surfaces.snapshot(target_surface));
+
+        self.flat_plane = None;
+        self.focus_mode = saved_focus_mode;
+        self.export_context = saved_export_context;
+        self.render_area = saved_render_area;
+        self.render_area_with_margins = saved_render_area_with_margins;
+        self.current_tile = saved_current_tile;
+        self.pending_nodes = saved_pending_nodes;
+        self.nested_fills = saved_nested_fills;
+        self.nested_blurs = saved_nested_blurs;
+        self.nested_shadows = saved_nested_shadows;
+        self.masked_group_reach = saved_masked_group_reach;
+        self.ignore_nested_blurs = saved_ignore_nested_blurs;
+        self.preview_mode = saved_preview_mode;
+        self.tilt_projections = saved_tilt_projections;
+        self.unit_distances = saved_unit_distances;
+        self.scene = saved_scene;
+        let workspace_scale = self.get_scale();
+        if let Some(tile) = self.current_tile {
+            self.update_render_context(tile);
+        } else if !self.render_area.is_empty() {
+            self.surfaces
+                .update_render_context(self.render_area, workspace_scale);
+        }
+        rendered?;
+        Ok(image)
+    }
+
     fn clip_target_surface_to_stack(
         &mut self,
         clips: &ClipStack,
@@ -4769,6 +5024,23 @@ impl RenderState {
                         canvas.restore();
                     }
                     continue;
+                }
+            }
+
+            // a flat layer of a 3D space while modifiers play: an image of it
+            // through its tilts, kept from frame to frame (see `draw_plane`)
+            if !export && !node_render_state.is_root() {
+                if let Some(projection) = projection {
+                    if self.draw_plane(
+                        element,
+                        tree,
+                        &projection,
+                        clip_bounds.as_ref(),
+                        target_surface,
+                        timestamp,
+                    )? {
+                        continue;
+                    }
                 }
             }
 

@@ -30,6 +30,10 @@ pub(crate) struct State {
     pub loading: bool,
     /// Progressive multi-page PDF export (begin / add-page / finish).
     pub pdf_export: Option<crate::render::pdf::PdfExportSession>,
+    /// While a setter changes only how a shape lies in 3D (its tilt, depth,
+    /// camera, light): the images of flat layers keep what they show (see
+    /// `render::planes`).
+    pub keep_planes: bool,
 }
 
 impl State {
@@ -41,6 +45,7 @@ impl State {
             saved_shapes: None,
             loading: false,
             pdf_export: None,
+            keep_planes: false,
         }
     }
 
@@ -417,6 +422,10 @@ impl State {
     }
 
     pub fn touch_shape(&mut self, id: Uuid) {
+        // what it shows changed: so did the images of the layers it is in
+        if !self.keep_planes && has_render_state() {
+            get_render_state().planes.drop_above(&id, &self.shapes);
+        }
         self.shapes.invalidate_ancestors_extrect(&id);
         if self.loading || !has_render_state() {
             return;

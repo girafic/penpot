@@ -68,6 +68,12 @@ pub extern "C" fn set_canvas_background(raw_color: u32) -> Result<()> {
 pub extern "C" fn render(timestamp: i32, flags: u8) -> Result<FrameType> {
     with_state!(state, {
         let render_state = get_render_state();
+        // the images of flat layers (see `render::planes`): some new ones this
+        // frame, none of what a modifier moves inside
+        render_state.planes.start_frame();
+        for id in state.shapes.modifier_ids() {
+            render_state.planes.drop_above(id, &state.shapes);
+        }
         state.rebuild_touched_tiles();
         // Drain the throttled modifier-tile invalidation accumulated
         // since the previous rAF. set_modifiers skips this work during
@@ -396,6 +402,8 @@ pub extern "C" fn set_modifiers_start() -> Result<()> {
 pub extern "C" fn set_modifiers_end() -> Result<()> {
     performance::begin_measure!("set_modifiers_end");
     let render_state = get_render_state();
+    // at rest everything draws as it is: the images of flat layers go
+    render_state.planes.clear();
     render_state.moving_extrects.clear();
     render_state.options.set_fast_mode(false);
     render_state.options.set_interactive_transform(false);
@@ -648,9 +656,16 @@ pub extern "C" fn set_shape_tilt(
         rest: (rest_rx, rest_ry),
     };
     let mut space = false;
+    // how it lies in 3D: what it shows stays (see `State::keep_planes`)
+    with_state!(state, {
+        state.keep_planes = true;
+    });
     with_current_shape_mut!(state, |shape: &mut Shape| {
         shape.set_tilt(Some(tilt), backface_hidden);
         space = shape.preserve_3d;
+    });
+    with_state!(state, {
+        state.keep_planes = false;
     });
     if !tilt.is_flat() || backface_hidden {
         with_state!(state, {
@@ -671,9 +686,16 @@ pub extern "C" fn set_shape_tilt(
 #[wasm_error]
 pub extern "C" fn set_shape_depth(z: f32, preserve_3d: bool) -> Result<()> {
     let mut was_space = false;
+    // how it lies in 3D: what it shows stays (see `State::keep_planes`)
+    with_state!(state, {
+        state.keep_planes = true;
+    });
     with_current_shape_mut!(state, |shape: &mut Shape| {
         was_space = shape.preserve_3d;
         shape.set_depth(z, preserve_3d);
+    });
+    with_state!(state, {
+        state.keep_planes = false;
     });
     if z.abs() > 1e-6 || preserve_3d {
         with_state!(state, {
@@ -697,8 +719,15 @@ pub extern "C" fn set_shape_perspective(
     vy: f32,
     orthographic: bool,
 ) -> Result<()> {
+    // how it lies in 3D: what it shows stays (see `State::keep_planes`)
+    with_state!(state, {
+        state.keep_planes = true;
+    });
     with_current_shape_mut!(state, |shape: &mut Shape| {
         shape.set_perspective(Some(distance), (vx, vy), orthographic);
+    });
+    with_state!(state, {
+        state.keep_planes = false;
     });
     invalidate_current_tilted_descendants();
     Ok(())
@@ -727,9 +756,16 @@ pub extern "C" fn set_shape_camera(
         roll,
     };
     let mut was_moved = false;
+    // how it lies in 3D: what it shows stays (see `State::keep_planes`)
+    with_state!(state, {
+        state.keep_planes = true;
+    });
     with_current_shape_mut!(state, |shape: &mut Shape| {
         was_moved = !shape.camera.is_rest();
         shape.set_camera(camera);
+    });
+    with_state!(state, {
+        state.keep_planes = false;
     });
     if !camera.is_rest() {
         with_state!(state, {
@@ -773,8 +809,15 @@ pub extern "C" fn set_shape_scene(
         blur,
         focus,
     };
+    // how it lies in 3D: what it shows stays (see `State::keep_planes`)
+    with_state!(state, {
+        state.keep_planes = true;
+    });
     with_current_shape_mut!(state, |shape: &mut Shape| {
         shape.set_scene(scene);
+    });
+    with_state!(state, {
+        state.keep_planes = false;
     });
     invalidate_current_tilted_descendants();
     Ok(())

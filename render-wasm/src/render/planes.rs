@@ -1,0 +1,299 @@
+//! The flat layers of 3D spaces, kept as images while a playback or a drag
+//! moves them (see `RenderState::draw_plane`): a group that its own tilt,
+//! depth or camera takes out of the plane renders once flat into an image
+//! and then draws as one image a frame through its homography, as browsers
+//! composite the layers of 3D CSS. A lit 3D space drew each of them as a
+//! layer of its own with all it holds, text laid out anew, a render pass of
+//! the GPU each (the coffee aisle: some 2000 a frame).
+
+use skia_safe as skia;
+use std::collections::HashMap;
+
+use crate::math::tilt;
+use crate::state::ShapesPoolRef;
+use crate::uuid::Uuid;
+
+/// The longest side of an image, px: as big as the extra surfaces of a tile
+/// that the render into it uses, which then keep their size.
+pub const MAX_SIDE: f32 = 1024.0;
+
+/// How many pixels the images may hold together (96 MB).
+const BUDGET_PIXELS: f64 = 24.0 * 1024.0 * 1024.0;
+
+/// How many images a frame renders at most: the others draw as they are,
+/// until a later frame renders them.
+pub const RENDERS_PER_FRAME: usize = 512;
+
+pub struct Plane {
+    pub image: skia::Image,
+    /// What it shows, flat, in the page.
+    pub bounds: skia::Rect,
+    /// Its pixels a px of the page.
+    pub scale: f32,
+    /// The frame it drew last (see `PlaneCache::frame`).
+    pub drawn: u64,
+}
+
+pub struct PlaneCache {
+    planes: HashMap<Uuid, Plane>,
+    pixels: f64,
+    /// How many pixels the images may hold together.
+    budget: f64,
+    /// How many images this frame may still render.
+    pub renders_left: usize,
+    /// The frames rendered, to tell the images drawn last from the others.
+    pub frame: u64,
+}
+
+impl Default for PlaneCache {
+    fn default() -> Self {
+        Self {
+            planes: HashMap::new(),
+            pixels: 0.0,
+            budget: BUDGET_PIXELS,
+            renders_left: 0,
+            frame: 0,
+        }
+    }
+}
+
+impl PlaneCache {
+    pub fn get(&self, id: &Uuid) -> Option<&Plane> {
+        self.planes.get(id)
+    }
+
+    /// Starts a frame: some new images, the ones drawn least lately first to
+    /// go (see `make_room`).
+    pub fn start_frame(&mut self) {
+        self.frame += 1;
+        self.renders_left = RENDERS_PER_FRAME;
+    }
+
+    /// Marks the image of `id` drawn this frame.
+    pub fn drawn(&mut self, id: &Uuid) {
+        let frame = self.frame;
+        if let Some(plane) = self.planes.get_mut(id) {
+            plane.drawn = frame;
+        }
+    }
+
+    /// Whether an image of `pixels` fits the budget, in place of the one of
+    /// `id` if there is one, after the images drawn in neither this frame nor
+    /// the one before go, those drawn least lately first (behind the viewer,
+    /// off the screen).
+    pub fn make_room(&mut self, id: &Uuid, pixels: f64) -> bool {
+        let freed = self.planes.get(id).map_or(0.0, |p| pixels_of(&p.image));
+        if self.pixels - freed + pixels <= self.budget {
+            return true;
+        }
+        let mut stale: Vec<(u64, Uuid)> = self
+            .planes
+            .iter()
+            // not those of the frame before, which this one may still draw
+            .filter(|(key, plane)| plane.drawn + 1 < self.frame && *key != id)
+            .map(|(key, plane)| (plane.drawn, *key))
+            .collect();
+        stale.sort_unstable_by_key(|(drawn, _)| *drawn);
+        for (_, key) in stale {
+            self.remove(&key);
+            if self.pixels - freed + pixels <= self.budget {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn insert(&mut self, id: Uuid, plane: Plane) {
+        self.remove(&id);
+        self.pixels += pixels_of(&plane.image);
+        self.planes.insert(id, plane);
+    }
+
+    pub fn remove(&mut self, id: &Uuid) {
+        if let Some(plane) = self.planes.remove(id) {
+            self.pixels -= pixels_of(&plane.image);
+        }
+    }
+
+    /// Drops the images of `id` and of the layers it is in: what one of
+    /// them shows changed.
+    pub fn drop_above(&mut self, id: &Uuid, tree: ShapesPoolRef) {
+        if self.planes.is_empty() {
+            return;
+        }
+        let mut current = Some(*id);
+        while let Some(id) = current.filter(|id| !id.is_nil()) {
+            self.remove(&id);
+            current = tree.get(&id).and_then(|shape| shape.parent_id);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.planes.clear();
+        self.pixels = 0.0;
+    }
+
+    #[cfg(test)]
+    fn with_budget(budget: f64) -> Self {
+        Self {
+            budget,
+            ..Self::default()
+        }
+    }
+
+    /// How many pixels the images hold.
+    #[cfg(test)]
+    fn pixels(&self) -> f64 {
+        self.pixels
+    }
+}
+
+fn pixels_of(image: &skia::Image) -> f64 {
+    image.width() as f64 * image.height() as f64
+}
+
+/// The pixels a px of the page an image of `bounds` needs to show sharp
+/// through `projection` at `render_scale`: the most a side of it grows on
+/// the screen. `None` when it reaches the viewer (it draws cut, as it is).
+pub fn needed_scale(
+    projection: &skia::Matrix,
+    bounds: &skia::Rect,
+    render_scale: f32,
+) -> Option<f32> {
+    let corners = [
+        (bounds.left, bounds.top),
+        (bounds.right, bounds.top),
+        (bounds.right, bounds.bottom),
+        (bounds.left, bounds.bottom),
+    ]
+    .map(|(x, y)| tilt::project_point(projection, skia::Point::new(x, y)));
+    let [Some(a), Some(b), Some(c), Some(d)] = corners else {
+        return None;
+    };
+    let (w, h) = (bounds.width().max(1e-3), bounds.height().max(1e-3));
+    let grow = [(a, b, w), (d, c, w), (a, d, h), (b, c, h)]
+        .iter()
+        .map(|(p, q, len)| (*q - *p).length() / len)
+        .fold(0.0_f32, f32::max);
+    // no more pixels than twice those it covers on the screen: a layer near
+    // the viewer seen edge-on grows long and thin
+    let area = |p: &[skia::Point]| {
+        let mut sum = 0.0;
+        for i in 0..p.len() {
+            let (u, v) = (p[i], p[(i + 1) % p.len()]);
+            sum += u.x * v.y - v.x * u.y;
+        }
+        sum.abs() / 2.0
+    };
+    let shown = area(&[a, b, c, d]);
+    let covered = (2.0 * shown / (w * h)).sqrt();
+    Some(grow.min(covered.max(grow / 8.0)) * render_scale)
+}
+
+/// Whether `a` and `b` lie within half a px of the page of each other.
+pub fn near(a: &skia::Rect, b: &skia::Rect) -> bool {
+    (a.left - b.left).abs() <= 0.5
+        && (a.top - b.top).abs() <= 0.5
+        && (a.right - b.right).abs() <= 0.5
+        && (a.bottom - b.bottom).abs() <= 0.5
+}
+
+/// `scale` up to the next step of √2, so that a scale that grows a little
+/// renders no new image.
+pub fn stepped(scale: f32) -> f32 {
+    let steps = (scale.max(1e-3).log2() * 2.0).ceil();
+    2.0_f32.powf(steps / 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plane_needs_the_scale_its_nearest_side_shows_at() {
+        let bounds = skia::Rect::from_xywh(0.0, 0.0, 100.0, 50.0);
+        let flat = skia::Matrix::new_identity();
+        assert_eq!(needed_scale(&flat, &bounds, 2.0), Some(2.0));
+        let near = skia::Matrix::scale((3.0, 3.0));
+        assert_eq!(needed_scale(&near, &bounds, 1.0), Some(3.0));
+        let tilted = tilt::tilt_matrix(
+            &bounds,
+            &skia::Matrix::default(),
+            &tilt::Tilt::new(0.0, 60.0),
+            300.0,
+            skia::Point::new(50.0, 25.0),
+        )
+        .expect("tilted");
+        let scale = needed_scale(&tilted, &bounds, 1.0).expect("shows");
+        assert!(scale > 1.0, "its near side grows: {scale}");
+    }
+
+    fn plane(side: i32) -> Plane {
+        let image = skia::surfaces::raster_n32_premul((side, side))
+            .expect("a surface")
+            .image_snapshot();
+        Plane {
+            image,
+            bounds: skia::Rect::from_wh(side as f32, side as f32),
+            scale: 1.0,
+            drawn: 0,
+        }
+    }
+
+    #[test]
+    fn room_for_an_image_comes_from_those_drawn_least_lately() {
+        let mut cache = PlaneCache::with_budget(300.0);
+        let [a, b, c, d, e, f] = [(); 6].map(|_| Uuid::new_v4());
+        // frames 1 to 3 draw a, b and c: the budget is full
+        for id in [a, b, c] {
+            cache.start_frame();
+            assert!(cache.make_room(&id, 100.0));
+            cache.insert(id, plane(10));
+            cache.drawn(&id);
+        }
+        assert_eq!(cache.pixels(), 300.0);
+
+        // frame 4: a goes, b stays (enough room), c drew the frame before
+        cache.start_frame();
+        assert!(cache.make_room(&d, 100.0));
+        assert!(cache.get(&a).is_none());
+        assert!(cache.get(&b).is_some() && cache.get(&c).is_some());
+        cache.insert(d, plane(10));
+        cache.drawn(&d);
+
+        // frame 5: an image as big as two takes the room of b and c
+        cache.start_frame();
+        assert!(cache.make_room(&e, 200.0));
+        assert!(cache.get(&b).is_none() && cache.get(&c).is_none());
+        assert!(cache.get(&d).is_some());
+        cache.insert(e, plane(14));
+        cache.drawn(&e);
+
+        // frame 6: e drew the frame before and stays: no room for f
+        cache.start_frame();
+        assert!(!cache.make_room(&f, 300.0));
+        assert!(cache.get(&d).is_none(), "d went, all the same");
+        assert!(cache.get(&e).is_some());
+        assert_eq!(cache.pixels(), 196.0);
+    }
+
+    #[test]
+    fn an_image_in_place_of_its_old_one_needs_only_the_difference() {
+        let mut cache = PlaneCache::with_budget(250.0);
+        let id = Uuid::new_v4();
+        cache.start_frame();
+        cache.insert(id, plane(10));
+        cache.start_frame();
+        cache.start_frame();
+        assert!(cache.make_room(&id, 250.0), "its own 100 px count as free");
+        cache.insert(id, plane(15));
+        assert_eq!(cache.pixels(), 225.0);
+    }
+
+    #[test]
+    fn a_scale_steps_by_the_root_of_two() {
+        assert_eq!(stepped(1.0), 1.0);
+        assert!((stepped(1.1) - 2.0_f32.sqrt()).abs() < 1e-5);
+        assert!((stepped(1.5) - 2.0).abs() < 1e-5);
+    }
+}
