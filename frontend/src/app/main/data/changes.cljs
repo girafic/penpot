@@ -19,6 +19,7 @@
    [app.main.features :as features]
    [app.main.worker :as mw]
    [app.render-wasm.api :as wasm.api]
+   [app.render-wasm.gesture :as wasm-gesture]
    [app.render-wasm.shape :as wasm.shape]
    [beicon.v2.core :as rx]
    [potok.v2.core :as ptk]))
@@ -86,12 +87,27 @@
   [redo-changes]
   (some #(contains? wasm-structural-change-types (:type %)) redo-changes))
 
+(defn- leave-wasm-gesture!
+  "Leave the interactive transform of the WASM renderer, its modifiers
+  kept (as `dwm/settle-local-transform` does), before `redo-changes` that
+  add or move shapes reach it: it drops reparenting in one (a drag shows
+  that through structure modifiers), and motion mode keeps one open over
+  the animation preview until the playhead rests while edits go on, those
+  of the plugin API too. A group made then held nothing in WASM, and a 3D
+  scene drew flat until a reload."
+  [redo-changes]
+  (when (and (redo-changes-need-wasm-object-sync? redo-changes)
+             (wasm-gesture/try-end-interactive-transform!))
+    (wasm.api/set-modifiers-end)))
+
 (defn- sync-wasm-structural-changes
   [{:keys [redo-changes]}]
   (ptk/reify ::sync-wasm-structural-changes
     ptk/EffectEvent
     (effect [_ state _]
       (when (wasm.api/initialized?)
+        ;; the preview may have opened one again since the update
+        (leave-wasm-gesture! redo-changes)
         (let [objects (dsh/lookup-page-objects state)
               shapes
               (into []
@@ -142,6 +158,7 @@
                   (update-in state [:files file-id :data] apply-changes))]
 
             (let [objects (dm/get-in state [:files file-id :data :pages-index (:current-page-id state) :objects])]
+              (leave-wasm-gesture! redo-changes)
               (wasm.shape/process-shape-changes! objects (es6-iterator-seq (.entries shape-changes))))
 
             state)

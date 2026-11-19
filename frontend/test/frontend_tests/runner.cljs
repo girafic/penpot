@@ -18,6 +18,7 @@
    [frontend-tests.data.animation-styles-test]
    [frontend-tests.data.animation-tilt-test]
    [frontend-tests.data.animation-wiggle-test]
+   [frontend-tests.data.changes-wasm-gesture-test]
    [frontend-tests.data.comments-filters-test]
    [frontend-tests.data.comments-moments-test]
    [frontend-tests.data.copy-svg-motion-test]
@@ -304,6 +305,7 @@
    'frontend-tests.data.animation-styles-test
    'frontend-tests.data.animation-tilt-test
    'frontend-tests.data.animation-wiggle-test
+   'frontend-tests.data.changes-wasm-gesture-test
    'frontend-tests.data.export-animation-job-test
    'frontend-tests.data.export-job-workspace-test
    'frontend-tests.data.exports-animation-test
