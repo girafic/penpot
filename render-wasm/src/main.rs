@@ -67,6 +67,19 @@ pub extern "C" fn set_canvas_background(raw_color: u32) -> Result<()> {
 #[wasm_error]
 pub extern "C" fn render(timestamp: i32, flags: u8) -> Result<FrameType> {
     with_state!(state, {
+        // nothing changes the shapes while a frame renders: their homographies
+        // hold all along (see `ShapesPoolImpl::begin_tilts`)
+        let started = state.shapes.begin_tilts();
+        let frame = render_frame(state, timestamp, flags);
+        if started {
+            state.shapes.end_tilts();
+        }
+        frame
+    })
+}
+
+fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<FrameType> {
+    {
         let render_state = get_render_state();
         // the images of flat layers (see `render::planes`): some new ones this
         // frame, none of what a modifier moves inside
@@ -101,8 +114,8 @@ pub extern "C" fn render(timestamp: i32, flags: u8) -> Result<FrameType> {
                 .start_render_loop(timestamp)
                 .map_err(|_| Error::RecoverableError("Error rendering".to_string()))?
         };
-        return Ok(frame_type);
-    });
+        Ok(frame_type)
+    }
 }
 
 #[no_mangle]

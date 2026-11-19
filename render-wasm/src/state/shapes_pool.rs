@@ -11,7 +11,7 @@ use crate::uuid::Uuid;
 use crate::shapes::StructureEntry;
 use crate::skia;
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 
 use crate::math;
 use crate::math::bools as math_bools;
@@ -63,6 +63,9 @@ pub struct ShapesPoolImpl {
     /// Whether a shape has ever tilted (see `math::tilt`): until then nothing
     /// needs to look for tilts.
     has_tilts: bool,
+    /// The homographies the shapes are drawn through (see
+    /// `Shape::tilt_matrix`), kept while a render runs (see `begin_tilts`).
+    tilt_matrices: RefCell<Option<HashMap<Uuid, Option<skia::Matrix>>>>,
 }
 
 // Type aliases - no longer need lifetimes!
@@ -83,6 +86,7 @@ impl ShapesPoolImpl {
             structure: HashMap::default(),
             scale_content: HashMap::default(),
             has_tilts: false,
+            tilt_matrices: RefCell::new(None),
         }
     }
 
@@ -93,6 +97,36 @@ impl ShapesPoolImpl {
 
     pub fn mark_tilts(&mut self) {
         self.has_tilts = true;
+    }
+
+    /// Keeps the homographies of the shapes (see `Shape::tilt_matrix`) until
+    /// `end_tilts`: a render asks each one for it several times (its
+    /// extrect, those of the layers it is in, the walker), each a walk up to
+    /// its board (9000 times a frame in the coffee aisle). Only while nothing
+    /// changes the shapes. True when this call started it.
+    pub fn begin_tilts(&self) -> bool {
+        let mut tilts = self.tilt_matrices.borrow_mut();
+        let started = tilts.is_none();
+        if started {
+            *tilts = Some(HashMap::default());
+        }
+        started
+    }
+
+    pub fn end_tilts(&self) {
+        *self.tilt_matrices.borrow_mut() = None;
+    }
+
+    /// The homography of `id` kept since `begin_tilts`: `Some(None)` for one
+    /// that stays in the plane, `None` when none is kept.
+    pub fn kept_tilt(&self, id: &Uuid) -> Option<Option<skia::Matrix>> {
+        self.tilt_matrices.borrow().as_ref()?.get(id).copied()
+    }
+
+    pub fn keep_tilt(&self, id: Uuid, matrix: Option<skia::Matrix>) {
+        if let Some(tilts) = self.tilt_matrices.borrow_mut().as_mut() {
+            tilts.insert(id, matrix);
+        }
     }
 
     /// The homography `shape` is drawn through for its own tilt and those of
@@ -136,33 +170,82 @@ impl ShapesPoolImpl {
         if !self.has_tilts {
             return;
         }
-        let Some(shape) = self.get_raw(id) else {
+        let Some(root) = self.uuid_to_idx.get(id).copied() else {
             return;
         };
+        let shape = &self.shapes[root];
         let space = all || shape.preserve_3d || !shape.camera.is_rest();
-        let tilted: Vec<Uuid> = shape
-            .all_children(self, true, false)
-            .into_iter()
-            .filter(|child| {
-                space
-                    || self.get_raw(child).is_some_and(|s| {
-                        s.is_three_d()
-                            || s.preserve_3d
-                            || s.text_units.as_ref().is_some_and(|u| u.has_tilts())
-                            || s.parent_id
-                                .and_then(|p| self.get_raw(&p))
-                                .is_some_and(|p| p.preserve_3d)
-                    })
-            })
-            .collect();
-        for child in tilted {
-            if let Some(idx) = self.uuid_to_idx.get(&child).copied() {
-                self.shapes[idx].invalidate_extrect();
-                if let Some(cell) = self.modified_shape_cache.get_mut(&idx) {
-                    *cell = OnceCell::new();
-                }
+        // the layers it holds as `Shape::all_children` finds them (through the
+        // modified copies), by their index and that of the layer they are in:
+        // with no list a level and no lookups by id but one a layer (a 3D
+        // space of 3400 layers took 3 ms a push)
+        let mut held: Vec<(usize, usize)> = Vec::new();
+        let mut stack: Vec<(usize, usize)> = Vec::new();
+        let children_of = |shape: &Shape, idx: usize, stack: &mut Vec<(usize, usize)>| {
+            stack.extend(
+                shape
+                    .children_ids_iter(true)
+                    .filter_map(|child| self.uuid_to_idx.get(child).map(|&i| (i, idx))),
+            );
+        };
+        children_of(shape, root, &mut stack);
+        while let Some((idx, parent)) = stack.pop() {
+            // only a change of structure gives a modified copy other children
+            let shape = if self.structure.contains_key(&idx) {
+                self.get_at(idx)
+            } else {
+                &self.shapes[idx]
+            };
+            children_of(shape, idx, &mut stack);
+            let seen = space || {
+                let s = &self.shapes[idx];
+                s.is_three_d()
+                    || s.preserve_3d
+                    || s.text_units.as_ref().is_some_and(|u| u.has_tilts())
+                    || s.parent_id
+                        .and_then(|p| self.get_raw(&p))
+                        .is_some_and(|p| p.preserve_3d)
+            };
+            if seen {
+                held.push((idx, parent));
             }
-            self.invalidate_ancestors_extrect(&child);
+        }
+        // each layer once, and the ancestors they grow once: a walk up stops
+        // at one dropped before, whose ancestors went with it (a 3D space of
+        // 3400 layers walked every layer's ancestors: 9 ms a push)
+        let mut dropped = vec![false; self.shapes.len()];
+        for (idx, parent) in held {
+            if std::mem::replace(&mut dropped[idx], true) {
+                continue;
+            }
+            self.drop_extrect_at(idx);
+            let mut current = self.shapes[idx].parent_id;
+            while let Some(parent_id) = current.filter(|id| !id.is_nil()) {
+                // mostly the one it was found in, whose index is known
+                let parent_idx = if self.shapes[parent].id == parent_id {
+                    Some(parent)
+                } else {
+                    self.uuid_to_idx.get(&parent_id).copied()
+                };
+                let Some(parent_idx) = parent_idx else {
+                    break;
+                };
+                if !self.shapes[parent_idx].extrect_depends_on_children()
+                    || std::mem::replace(&mut dropped[parent_idx], true)
+                {
+                    break;
+                }
+                self.drop_extrect_at(parent_idx);
+                current = self.shapes[parent_idx].parent_id;
+            }
+        }
+    }
+
+    /// Drops the extrect cache of the shape at `idx` and its modified copy.
+    fn drop_extrect_at(&mut self, idx: usize) {
+        self.shapes[idx].invalidate_extrect();
+        if let Some(cell) = self.modified_shape_cache.get_mut(&idx) {
+            *cell = OnceCell::new();
         }
     }
 
@@ -265,7 +348,11 @@ impl ShapesPoolImpl {
     /// are applied, otherwise returns the base shape.
     pub fn get(&self, id: &Uuid) -> Option<&Shape> {
         let idx = *self.uuid_to_idx.get(id)?;
+        Some(self.get_at(idx))
+    }
 
+    /// `get` for the shape at `idx` of the pool.
+    fn get_at(&self, idx: usize) -> &Shape {
         let shape = &self.shapes[idx];
 
         // Check if this shape needs modification (has modifiers, structure changes, or is a bool)
@@ -277,7 +364,7 @@ impl ShapesPoolImpl {
         if needs_modification {
             // Check if we have a cached modified version
             if let Some(cell) = self.modified_shape_cache.get(&idx) {
-                Some(cell.get_or_init(|| {
+                cell.get_or_init(|| {
                     // a text whose content scales keeps its layout at rest and
                     // scales as a whole: its font sizes are not changed and its
                     // box does not grow or shrink (see `apply_rigid_transform`)
@@ -318,21 +405,21 @@ impl ShapesPoolImpl {
                         }
                     }
                     modified_shape
-                }))
+                })
             } else {
-                Some(shape)
+                shape
             }
         } else {
             if let Some(cell) = self.modified_shape_cache.get(&idx) {
-                return Some(cell.get_or_init(|| {
+                return cell.get_or_init(|| {
                     if let Some(m) = self.find_nearest_ancestor_modifier(idx) {
                         shape.transformed(Some(&m), None)
                     } else {
                         shape.clone()
                     }
-                }));
+                });
             }
-            Some(shape)
+            shape
         }
     }
 
@@ -614,6 +701,7 @@ impl ShapesPoolImpl {
             structure: HashMap::default(),
             scale_content: HashMap::default(),
             has_tilts: self.has_tilts,
+            tilt_matrices: RefCell::new(None),
         }
     }
 
@@ -706,6 +794,7 @@ impl Clone for ShapesPoolImpl {
             structure: self.structure.clone(),
             scale_content: self.scale_content.clone(),
             has_tilts: self.has_tilts,
+            tilt_matrices: RefCell::new(None),
         }
     }
 }
@@ -748,6 +837,35 @@ mod tests {
             30.0,
             "the modifiers stay"
         );
+    }
+
+    #[test]
+    fn a_render_keeps_the_homographies_until_it_ends() {
+        let mut pool = ShapesPool::new();
+        pool.initialize(2);
+        let [board_id, rect_id] = [(); 2].map(|_| Uuid::new_v4());
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.children = vec![rect_id];
+        }
+        {
+            let rect = pool.add_shape(rect_id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_selrect(100.0, 100.0, 200.0, 200.0);
+            rect.set_parent(board_id);
+            rect.set_tilt(Some(math::tilt::Tilt::new(0.0, 40.0)), false);
+        }
+        pool.mark_tilts();
+
+        assert!(pool.begin_tilts());
+        assert!(!pool.begin_tilts(), "the first to begin ends it");
+        let seen = pool.get(&rect_id).expect("rect").tilt_matrix(&pool);
+        assert!(seen.is_some(), "it tilts");
+        assert_eq!(pool.kept_tilt(&rect_id), Some(seen));
+        pool.end_tilts();
+        assert_eq!(pool.kept_tilt(&rect_id), None, "kept no longer");
     }
 
     #[test]

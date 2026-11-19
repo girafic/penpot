@@ -31,8 +31,10 @@ pub(crate) struct State {
     /// Progressive multi-page PDF export (begin / add-page / finish).
     pub pdf_export: Option<crate::render::pdf::PdfExportSession>,
     /// While a setter changes only how a shape lies in 3D (its tilt, depth,
-    /// camera, light): the images of flat layers keep what they show (see
-    /// `render::planes`).
+    /// camera, light), which moves no layer in or out of another: the images
+    /// of flat layers keep what they show (see `render::planes`), and the
+    /// area a layer covered before is held by that of a layer it is in when
+    /// that one was touched (see `touch_shape`).
     pub keep_planes: bool,
 }
 
@@ -430,10 +432,32 @@ impl State {
         if self.loading || !has_render_state() {
             return;
         }
-        let prev = self
-            .shapes
-            .get(&id)
-            .map(|shape| shape.extrect(&self.shapes, 1.0));
-        get_render_state().mark_touched_with_prev(id, prev);
+        // the area it covered before, none when it was touched since the tiles
+        // were last rebuilt (the first area counts) or, from a 3D setter
+        // (which moves no layer in or out), when a layer it is in was: that
+        // area held it (a camera rig of nested 3D groups worked out a 3D
+        // space of 3400 layers once more for each of its groups it turned)
+        let render_state = get_render_state();
+        let covered = render_state.touched_ids.contains(&id)
+            || (self.keep_planes
+                && std::iter::successors(self.shapes.get(&id).and_then(|s| s.parent_id), |id| {
+                    self.shapes.get(id).and_then(|shape| shape.parent_id)
+                })
+                .take_while(|id| !id.is_nil())
+                .any(|id| render_state.touched_ids.contains(&id)));
+        let prev = if covered {
+            None
+        } else {
+            let started = self.shapes.begin_tilts();
+            let prev = self
+                .shapes
+                .get(&id)
+                .map(|shape| shape.extrect(&self.shapes, 1.0));
+            if started {
+                self.shapes.end_tilts();
+            }
+            prev
+        };
+        render_state.mark_touched_with_prev(id, prev);
     }
 }

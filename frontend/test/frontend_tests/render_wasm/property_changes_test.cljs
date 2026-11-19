@@ -12,6 +12,7 @@
    [app.common.types.modifiers :as ctm]
    [app.common.uuid :as uuid]
    [app.render-wasm.modifiers :as wasm.modifiers]
+   [app.render-wasm.shape :as wasm.shape]
    [cljs.test :as t :include-macros true]))
 
 (def ^:private a (uuid/next))
@@ -70,3 +71,11 @@
   (let [changes (into (frame {a {:opacity 0.2}}) (frame {a {:opacity 0.7}}))
         [changed] (wasm.modifiers/property-changes objects [] changes)]
     (t/is (= 0.7 (get-in changed [a :opacity])))))
+
+(t/deftest a-setter-pushes-its-group-once
+  ;; a frame that moves a camera changes six of its properties and the
+  ;; perspective three: one push each, as each drops the extrects of all
+  ;; that the board holds
+  (t/is (= [:camera-x :perspective :fills :r1 :rotate-x]
+           (wasm.shape/setter-properties [:camera-x :camera-pan :camera-z :perspective :perspective-x
+                                          :fills :r2 :r1 :rotate-y :tilt-pivot]))))

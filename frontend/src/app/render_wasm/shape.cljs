@@ -350,13 +350,35 @@
         ;; Property not in WASM
         nil))))
 
+(def ^:private shared-setters
+  "The properties a setter pushes together (`set-wasm-attr!` sends the
+  whole group for any of them), by the one that stands for the group."
+  (into {}
+        (for [group [[:rotate-x :rotate-y :backface-hidden :tilt-pivot]
+                     [:perspective :perspective-x :perspective-y :orthographic]
+                     [:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll]
+                     [:light :depth-fade :depth-blur :depth-focus]
+                     [:translate-z :preserve-depth]
+                     [:trim-start :trim-end :trim-offset]
+                     [:r1 :r2 :r3 :r4]]
+              property group]
+          [property (first group)])))
+
+(defn setter-properties
+  "`properties`, each group a setter pushes together once (see
+  `shared-setters`): a frame that moves a camera changes six of its
+  properties, and each push of the group drops the extrects of all that the
+  board holds in WASM."
+  [properties]
+  (into [] (comp (map #(get shared-setters % %)) (distinct)) properties))
+
 (defn process-shape!
   [shape properties]
   (let [shape-id (dm/get-prop shape :id)]
     (if (shape-in-current-page? shape-id)
       (do
         (wselect/use-shape shape-id)
-        (->> properties
+        (->> (setter-properties properties)
              (mapcat #(set-wasm-attr! shape %))
              (d/index-by :key :callback)
              (vals)
@@ -371,7 +393,7 @@
   (when (and (api/initialized?) (seq properties)
              (shape-in-current-page? (dm/get-prop shape :id)))
     (wselect/use-shape (dm/get-prop shape :id))
-    (doseq [property properties]
+    (doseq [property (setter-properties properties)]
       (set-wasm-attr! shape property))))
 
 (defn set-shape-properties!
@@ -382,7 +404,7 @@
   [shape properties]
   (when (and (api/initialized?) (some? shape) (seq properties))
     (wselect/use-shape (dm/get-prop shape :id))
-    (doseq [property properties]
+    (doseq [property (setter-properties properties)]
       (set-wasm-attr! shape property))))
 
 (defn process-shape-changes!

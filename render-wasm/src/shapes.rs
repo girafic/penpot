@@ -886,6 +886,16 @@ impl Shape {
     /// space group or an open board (see `is_space_node`), which passes its
     /// own to what it holds.
     pub fn tilt_matrix(&self, shapes_pool: ShapesPoolRef) -> Option<Matrix> {
+        if let Some(kept) = shapes_pool.kept_tilt(&self.id) {
+            return kept;
+        }
+        let matrix = self.own_tilt_matrix(shapes_pool);
+        shapes_pool.keep_tilt(self.id, matrix);
+        matrix
+    }
+
+    /// The homography of `tilt_matrix`, worked out.
+    fn own_tilt_matrix(&self, shapes_pool: ShapesPoolRef) -> Option<Matrix> {
         if self.is_space_node(shapes_pool) {
             return None;
         }
@@ -3137,6 +3147,61 @@ mod tests {
         let (moon, _) = get(&moon_id).space_face(&pool);
         assert_eq!(tilt::in_front(&picture, &moon, eye), Some(true));
         assert_eq!(tilt::in_front(&moon, &picture, eye), Some(false));
+    }
+
+    #[test]
+    fn a_moving_space_drops_the_extrects_of_all_it_holds_once() {
+        // board > space group > flat group > rect, and a rect beside the space
+        let mut pool = ShapesPool::new();
+        pool.initialize(5);
+        let ids = [(); 5].map(|_| Uuid::new_v4());
+        let [board_id, space_id, group_id, inner_id, beside_id] = ids;
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.children = vec![space_id, beside_id];
+        }
+        for (id, parent, children) in [
+            (space_id, board_id, vec![group_id]),
+            (group_id, space_id, vec![inner_id]),
+        ] {
+            let group = pool.add_shape(id);
+            group.set_shape_type(Type::Group(Group::default()));
+            group.set_selrect(100.0, 100.0, 200.0, 200.0);
+            group.set_parent(parent);
+            group.children = children;
+        }
+        for (id, parent) in [(inner_id, group_id), (beside_id, board_id)] {
+            let rect = pool.add_shape(id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_selrect(100.0, 100.0, 200.0, 200.0);
+            rect.set_parent(parent);
+        }
+        pool.get_mut(&space_id)
+            .expect("space")
+            .set_depth(10.0, true);
+        pool.mark_tilts();
+        for id in &ids {
+            let shape = pool.get(id).expect("shape");
+            let _ = shape.extrect(&pool, 1.0);
+        }
+        let cached = |pool: &ShapesPool, id: &Uuid| {
+            pool.get(id)
+                .expect("shape")
+                .extrect_cache
+                .borrow()
+                .is_some()
+        };
+        assert!(ids.iter().all(|id| cached(&pool, id)), "all cached");
+        pool.invalidate_seen_descendants(&space_id, false);
+        for id in [group_id, inner_id] {
+            assert!(!cached(&pool, &id), "a layer of the space");
+        }
+        assert!(
+            cached(&pool, &beside_id),
+            "a layer beside the space keeps its extrect"
+        );
     }
 
     /// A board 0,0 of 400×400 with a camera, holding a rect and a flat group
