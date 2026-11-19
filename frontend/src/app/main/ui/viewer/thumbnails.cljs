@@ -59,7 +59,7 @@
            (let [^js event (dom/event->native-event event)]
              (when-let [dx (wheel-scroll (.-deltaX event) (.-deltaY event))]
                (when-let [^js node (mf/ref-val container)]
-                 (set! (.-scrollLeft node) (+ (.-scrollLeft node) dx)))))))]
+                 (set! (.-scrollLeft node) (+ (.-scrollLeft node) ^number dx)))))))]
 
     (if is-expanded
       [:div {:class (stl/css :thumbnails-content)}
