@@ -646,32 +646,8 @@ impl Shape {
         )
     }
 
-    /// Where this layer and the 3D space groups it is in take the points of
-    /// the page in space, `None` when all stay in the plane, and the
-    /// outermost of them.
-    pub fn space_chain<'a>(
-        &'a self,
-        shapes_pool: ShapesPoolRef<'a>,
-    ) -> (Option<tilt::M44>, &'a Shape) {
-        let mut m = self.model44();
-        let mut top = self;
-        while let Some(parent) = top
-            .parent_id
-            .filter(|id| !id.is_nil())
-            .and_then(|id| shapes_pool.get(&id))
-            .filter(|parent| parent.is_space_node(shapes_pool))
-        {
-            m = match (parent.model44(), m) {
-                (Some(pm), Some(m)) => Some(tilt::mul44(&pm, &m)),
-                (pm, m) => pm.or(m),
-            };
-            top = parent;
-        }
-        (m, top)
-    }
-
     /// The board whose camera sees `self`, the outermost of a space chain
-    /// (see `space_chain`), when it moved: the board it is in right away.
+    /// (see `viewed_chain`), when it moved: the board it is in right away.
     /// The layers of a group that is no 3D space are seen in its plane,
     /// flat, which the camera sees (see `gtl/camera-of`, common).
     fn camera_of<'a>(&self, shapes_pool: ShapesPoolRef<'a>) -> Option<&'a Shape> {
@@ -683,23 +659,61 @@ impl Shape {
             })
     }
 
-    /// `space_chain`, the camera of the board that sees it after (see
-    /// `camera_of`): a layer in the plane leaves it while the camera moves.
+    /// Where this layer and the 3D spaces it is in (see `is_space_node`)
+    /// take the points of the page in space, seen by the camera of the
+    /// board of the outermost of them after (see `camera_of`: a layer in
+    /// the plane leaves it while the camera moves); `None` when all stay in
+    /// the plane, and that outermost layer, the top of its chain. Kept while
+    /// a render runs (see `ShapesPoolImpl::begin_tilts`), each worked out
+    /// from that of the 3D space it is in: the faces of the packs of the
+    /// coffee aisle walked up five spaces several times a frame each (the
+    /// depth sort, the light, the homographies).
     pub fn viewed_chain<'a>(
         &'a self,
         shapes_pool: ShapesPoolRef<'a>,
     ) -> (Option<tilt::M44>, &'a Shape) {
-        let (m, top) = self.space_chain(shapes_pool);
-        match top.camera_of(shapes_pool).and_then(Shape::camera_view) {
-            Some(v) => (
-                Some(match m {
-                    Some(m) => tilt::mul44(&v, &m),
-                    None => v,
-                }),
-                top,
-            ),
-            None => (m, top),
+        if let Some((m, top_id)) = shapes_pool.kept_chain(&self.id) {
+            let top = if top_id == self.id {
+                Some(self)
+            } else {
+                shapes_pool.get(&top_id)
+            };
+            if let Some(top) = top {
+                return (m, top);
+            }
         }
+        let space = self
+            .parent_id
+            .filter(|id| !id.is_nil())
+            .and_then(|id| shapes_pool.get(&id))
+            .filter(|parent| parent.is_space_node(shapes_pool));
+        let (m, top) = match space {
+            // where its space is, then where it is in it
+            Some(space) => {
+                let (sm, top) = space.viewed_chain(shapes_pool);
+                let m = match (sm, self.model44()) {
+                    (Some(sm), Some(m)) => Some(tilt::mul44(&sm, &m)),
+                    (sm, m) => sm.or(m),
+                };
+                (m, top)
+            }
+            // the top of its chain, seen by the camera of its board
+            None => {
+                let m = self.model44();
+                match self.camera_of(shapes_pool).and_then(Shape::camera_view) {
+                    Some(v) => (
+                        Some(match m {
+                            Some(m) => tilt::mul44(&v, &m),
+                            None => v,
+                        }),
+                        self,
+                    ),
+                    None => (m, self),
+                }
+            }
+        };
+        shapes_pool.keep_chain(self.id, (m, top.id));
+        (m, top)
     }
 
     /// The corners of this layer in the 3D space it is in (see
@@ -776,7 +790,7 @@ impl Shape {
 
     /// How the light and the depth cues of its board show this layer when
     /// it leaves the plane, it or a 3D space group it is in (see
-    /// `space_chain`, `tilt::scene_effects`); `None` for a layer in the
+    /// `viewed_chain`, `tilt::scene_effects`); `None` for a layer in the
     /// plane and for a 3D space, which draws nothing in a light of its own:
     /// its layers do.
     pub fn scene_effects(&self, shapes_pool: ShapesPoolRef) -> Option<tilt::SceneEffects> {

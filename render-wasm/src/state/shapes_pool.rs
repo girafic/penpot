@@ -19,6 +19,10 @@ use crate::math::Matrix;
 
 const SHAPES_POOL_ALLOC_MULTIPLIER: f32 = 1.3;
 
+/// Where a shape is in the 3D spaces it is in, and the id of the top of its
+/// chain (see `Shape::viewed_chain`).
+type ViewedChain = (Option<math::tilt::M44>, Uuid);
+
 /// A pool allocator for `Shape` objects that attempts to minimize memory reallocations.
 ///
 /// `ShapesPoolImpl` pre-allocates a contiguous vector of `Shape` instances,
@@ -66,6 +70,9 @@ pub struct ShapesPoolImpl {
     /// The homographies the shapes are drawn through (see
     /// `Shape::tilt_matrix`), kept while a render runs (see `begin_tilts`).
     tilt_matrices: RefCell<Option<HashMap<Uuid, Option<skia::Matrix>>>>,
+    /// Where the shapes are in the 3D spaces they are in and the top of
+    /// their chains (see `Shape::viewed_chain`), kept as `tilt_matrices`.
+    viewed_chains: RefCell<Option<HashMap<Uuid, ViewedChain>>>,
 }
 
 // Type aliases - no longer need lifetimes!
@@ -87,6 +94,7 @@ impl ShapesPoolImpl {
             scale_content: HashMap::default(),
             has_tilts: false,
             tilt_matrices: RefCell::new(None),
+            viewed_chains: RefCell::new(None),
         }
     }
 
@@ -109,12 +117,26 @@ impl ShapesPoolImpl {
         let started = tilts.is_none();
         if started {
             *tilts = Some(HashMap::default());
+            *self.viewed_chains.borrow_mut() = Some(HashMap::default());
         }
         started
     }
 
     pub fn end_tilts(&self) {
         *self.tilt_matrices.borrow_mut() = None;
+        *self.viewed_chains.borrow_mut() = None;
+    }
+
+    /// The chain of `id` kept since `begin_tilts` (see `Shape::viewed_chain`):
+    /// where it is in its 3D space and the id of the top of its chain.
+    pub fn kept_chain(&self, id: &Uuid) -> Option<ViewedChain> {
+        self.viewed_chains.borrow().as_ref()?.get(id).copied()
+    }
+
+    pub fn keep_chain(&self, id: Uuid, chain: ViewedChain) {
+        if let Some(chains) = self.viewed_chains.borrow_mut().as_mut() {
+            chains.insert(id, chain);
+        }
     }
 
     /// The homography of `id` kept since `begin_tilts`: `Some(None)` for one
@@ -590,9 +612,17 @@ impl ShapesPoolImpl {
             .collect();
 
         for (root_idx, matrix) in root_pairs {
+            // what an identity leaves where it is shows as it is (see
+            // `get_at`): no entry for each layer it holds (the groups of a
+            // camera rig, whose 3D setters come with identities, filled 3400
+            // entries a frame), but for the bools, whose paths follow what
+            // they hold
+            let identity = matrix.is_identity();
             for descendant_idx in self.collect_inheriting_descendants(root_idx, &modifiers_with_idx)
             {
-                modifiers_with_idx.insert(descendant_idx, matrix);
+                if !identity || self.shapes[descendant_idx].is_bool() {
+                    modifiers_with_idx.insert(descendant_idx, matrix);
+                }
             }
         }
 
@@ -763,6 +793,7 @@ impl ShapesPoolImpl {
             scale_content: HashMap::default(),
             has_tilts: self.has_tilts,
             tilt_matrices: RefCell::new(None),
+            viewed_chains: RefCell::new(None),
         }
     }
 
@@ -856,6 +887,7 @@ impl Clone for ShapesPoolImpl {
             scale_content: self.scale_content.clone(),
             has_tilts: self.has_tilts,
             tilt_matrices: RefCell::new(None),
+            viewed_chains: RefCell::new(None),
         }
     }
 }
@@ -903,19 +935,25 @@ mod tests {
     #[test]
     fn a_group_left_where_it_is_and_what_it_holds_get_no_copies() {
         let mut pool = ShapesPool::new();
-        pool.initialize(3);
-        let [group_id, rect_id, other_id] = [(); 3].map(|_| Uuid::new_v4());
+        pool.initialize(4);
+        let [group_id, rect_id, bool_id, other_id] = [(); 4].map(|_| Uuid::new_v4());
         {
             let group = pool.add_shape(group_id);
             group.set_shape_type(Type::Group(Default::default()));
             group.set_selrect(20.0, 20.0, 120.0, 120.0);
-            group.children = vec![rect_id];
+            group.children = vec![rect_id, bool_id];
         }
         {
             let rect = pool.add_shape(rect_id);
             rect.set_shape_type(Type::Rect(Rect::default()));
             rect.set_selrect(20.0, 20.0, 120.0, 120.0);
             rect.set_parent(group_id);
+        }
+        {
+            let bool_shape = pool.add_shape(bool_id);
+            bool_shape.set_shape_type(Type::Bool(Default::default()));
+            bool_shape.set_selrect(20.0, 20.0, 120.0, 120.0);
+            bool_shape.set_parent(group_id);
         }
         pool.add_shape(other_id)
             .set_shape_type(Type::Rect(Rect::default()));
@@ -932,8 +970,12 @@ mod tests {
             );
         }
         assert!(
-            pool.get_modifier(&rect_id).is_some(),
-            "what the group holds still counts as moved with it"
+            pool.get_modifier(&rect_id).is_none(),
+            "what the group holds needs no modifier of its own (3400 entries a frame)"
+        );
+        assert!(
+            pool.get_modifier(&bool_id).is_some(),
+            "but a bool, whose path follows what it holds"
         );
 
         // moved, it moves what it holds
