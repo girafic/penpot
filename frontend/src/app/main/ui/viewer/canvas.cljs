@@ -450,7 +450,10 @@
         ;; the zoom it rests at, which the bubbles of the comments group by
         zoom*      (mf/use-state nil)
         zoom       (deref zoom*)
-        comments?  (and (true? comment) (mf/deref ref:comments-shown?))
+        ;; read whether it may comment or not: a hook skipped as that
+        ;; changes (a new role in the team) breaks the view mode
+        shown?     (mf/deref ref:comments-shown?)
+        comments?  (and (true? comment) shown?)
 
         on-rest
         (mf/use-fn
