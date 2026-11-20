@@ -655,3 +655,130 @@
     (t/is (gtl/polygons-meet? plank front) "the plank and the front on it")
     (t/is (not (gtl/polygons-meet? plank top)) "the top meets the plank off the board only")
     (t/is (not (gtl/polygons-meet? upright plank)) "the end lies off the board")))
+
+;; the gizmo of the canvas
+
+(defn- ring-points
+  [gizmo axis]
+  (into [] cat (get-in gizmo [:rings axis])))
+
+(defn- segment-distance
+  [p a b]
+  (let [ax (:x a) ay (:y a) dx (- (:x b) ax) dy (- (:y b) ay)
+        l2 (+ (* dx dx) (* dy dy))
+        t  (if (zero? l2) 0 (mth/clamp (/ (+ (* (- (:x p) ax) dx) (* (- (:y p) ay) dy)) l2) 0 1))]
+    (mth/hypot (- (:x p) (+ ax (* t dx))) (- (:y p) (+ ay (* t dy))))))
+
+(defn- on-ring?
+  "Whether `p` lies on a run of the ring `axis` of `gizmo`, within 0.01 px
+  (an orthographic board sees from far, not from infinitely far)."
+  [gizmo axis p]
+  (some (fn [run]
+          (some (fn [[a b]] (< (segment-distance p a b) 1e-2)) (partition 2 1 run)))
+        (get-in gizmo [:rings axis])))
+
+(defn- edge-midpoints
+  "The middles of the left, right, top and bottom edges of `shape` as they
+  show."
+  [objects shape]
+  (let [[p0 p1 p2 p3] (:points shape)
+        mid (fn [a b] (gpt/point (/ (+ (:x a) (:x b)) 2) (/ (+ (:y a) (:y b)) 2)))]
+    (mapv #(gtl/shown-point objects shape %)
+          [(mid p0 p3) (mid p1 p2) (mid p0 p1) (mid p2 p3)])))
+
+(t/deftest the-gizmo-of-a-flat-layer-faces-the-viewer
+  (let [objs  (objects (board 0 0 400 400) (rect 150 150 100 100))
+        g     (gtl/gizmo objs (get objs rect-id) 50)]
+    (t/is (gpt/close? (gpt/point 200 200) (:pivot g)))
+    (t/is (every? #(mth/close? 50 (mth/hypot (- (:x %) 200) (- (:y %) 200)) 1e-6) (ring-points g :z))
+          "the ring of the turn in the plane is a circle")
+    (t/is (every? :front? (ring-points g :z)))
+    (t/is (every? #(mth/close? 200 (:x %) 1e-6) (ring-points g :x))
+          "seen from the vanishing point, the ring about X is a line")
+    (t/is (some :front? (ring-points g :x)))
+    (t/is (some (complement :front?) (ring-points g :x)) "half of it behind the layer")
+    (t/is (every? #(mth/close? 200 (:y %) 1e-6) (ring-points g :y)))))
+
+(t/deftest the-rings-of-the-gizmo-pass-through-the-middles-of-the-edges
+  ;; seen without perspective (orthographic boards), as the gizmo is drawn: the
+  ;; turns lie on points of the rings (steps of 5.625°), so the middles of the
+  ;; edges fall on them, not between
+  (let [turned  {:rotate-x 22.5 :rotate-y 45 :translate-z 40}
+        check   (fn [objs id]
+                  (let [shape (get objs id)
+                        w2    (/ (-> shape :selrect :width) 2)
+                        h2    (/ (-> shape :selrect :height) 2)
+                        [l r t b] (edge-midpoints objs shape)
+                        gy    (gtl/gizmo objs shape w2)
+                        gx    (gtl/gizmo objs shape h2)]
+                    (t/is (on-ring? gy :y l) "left edge")
+                    (t/is (on-ring? gy :y r) "right edge")
+                    (t/is (on-ring? gx :x t) "top edge")
+                    (t/is (on-ring? gx :x b) "bottom edge")))]
+    (t/testing "in a board"
+      (let [objs (objects (board 0 0 400 400 :orthographic true) (apply rect 120 140 200 100 (mapcat identity turned)))]
+        (check objs rect-id)))
+    (t/testing "turned in the plane"
+      (let [shape (-> (apply rect 120 140 200 100 (mapcat identity turned))
+                      (gsh/transform-shape (ctm/rotation (ctm/empty) (gpt/point 220 190) 30)))
+            objs  (objects (board 0 0 400 400 :orthographic true) shape)]
+        (t/is (mth/close? 30 (:rotation shape) 1e-6))
+        (check objs rect-id)))
+    (t/testing "in a 3D space group"
+      (let [objs (-> (cube-corner :preserve-depth true)
+                     (update board-id assoc :orthographic true)
+                     (update rect-id merge {:rotate-x 22.5 :rotate-y 45}))]
+        (check objs rect-id)))
+    (t/testing "seen by a camera that moved"
+      (let [objs (objects (board 0 0 400 400 :orthographic true :camera-x 30 :camera-pan 20)
+                          (apply rect 120 140 200 100 (mapcat identity turned)))]
+        (check objs rect-id)))))
+
+(t/deftest each-ring-of-the-gizmo-is-one-value
+  (let [at (fn [attrs] (let [objs (objects (board 0 0 400 400) (apply rect 120 140 200 100 (mapcat identity attrs)))]
+                         (gtl/gizmo objs (get objs rect-id) 60)))
+        a  (at {:rotate-x 10 :rotate-y 30})
+        b  (at {:rotate-x 40 :rotate-y 30})
+        c  (at {:rotate-x 10 :rotate-y 70})
+        same? (fn [ga gb axis]
+                (every? true? (map #(and (mth/close? (:x %1) (:x %2) 1e-6) (mth/close? (:y %1) (:y %2) 1e-6))
+                                   (ring-points ga axis) (ring-points gb axis))))]
+    (t/is (same? a b :x) "a turn about X leaves its ring")
+    (t/is (not (same? a b :y)) "and turns the ring about Y")
+    (t/is (same? a c :x) "a turn about Y leaves the ring about X")
+    (t/is (same? a c :y) "and its own")
+    (t/is (same? a c :z))))
+
+(t/deftest a-gizmo-behind-the-viewer-shows-not
+  (let [objs (objects (board 0 0 400 400 :perspective 800) (rect 150 150 100 100 :translate-z 900))]
+    (t/is (nil? (gtl/gizmo objs (get objs rect-id) 50)))))
+
+(t/deftest the-gizmo-turns-about-the-pivot-of-an-animation
+  (let [objs (objects (board 0 0 400 400)
+                      (rect 100 150 200 100 :rotate-y 50
+                            :tilt-pivot {:x 0 :y 0.5 :rest-x 0 :rest-y 0}))
+        g    (gtl/gizmo objs (get objs rect-id) 40)]
+    (t/is (gpt/close? (gpt/point 100 200) (:pivot g)) "the hinge on the left edge")))
+
+(t/deftest a-point-of-the-canvas-goes-back-to-the-layer
+  (let [objs  (objects (board 0 0 400 400) (rect 120 140 200 100 :rotate-x 30 :rotate-y -50 :translate-z 60))
+        shape (get objs rect-id)]
+    (doseq [p [(gpt/point 120 140) (gpt/point 220 190) (gpt/point 300 230)]]
+      (t/is (gpt/close? p (gtl/plane-point objs shape (gtl/shown-point objs shape p)))))
+    (t/is (nil? (gtl/invert [1 2 3 2 4 6 0 0 1])) "a plane folded onto a line")
+    (let [flat (objects (board 0 0 400 400) (rect 120 140 200 100))]
+      (t/is (= (gpt/point 10 20) (gtl/plane-point flat (get flat rect-id) (gpt/point 10 20)))))))
+
+(t/deftest the-gizmo-keeps-its-size-however-the-layer-shows
+  (let [size (fn [objs]
+               (let [g (gtl/gizmo objs (get objs rect-id) 50)
+                     c (:pivot g)]
+                 (reduce max (map #(mth/hypot (- (:x %) (:x c)) (- (:y %) (:y c)))
+                                  (mapcat #(ring-points g %) [:x :y :z])))))]
+    ;; 700 px towards a viewer 800 px away: the layer shows 8 times as big
+    (t/is (mth/close? 50 (size (objects (board 0 0 400 400 :perspective 800)
+                                        (rect 150 150 100 100 :translate-z 700))) 0.01))
+    (t/is (mth/close? 50 (size (objects (board 0 0 400 400 :perspective 800)
+                                        (rect 300 20 80 60 :rotate-x 40 :rotate-y -65 :translate-z -300))) 0.5)
+          "turned and far, off the vanishing point: within 1 %")
+    (t/is (mth/close? 50 (size (objects (board 0 0 400 400) (rect 150 150 100 100))) 0.01) "flat")))

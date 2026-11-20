@@ -1389,6 +1389,32 @@
            (animated? :rotate-x) (conj (set-value-at-playhead motion-id :rotate-x rx))
            (animated? :rotate-y) (conj (set-value-at-playhead motion-id :rotate-y ry))))))))
 
+(defn set-layer-values
+  "Set `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) of the layers
+  of `values` (id → value), as a drag of the 3D gizmo on the canvas does
+  (see `app.main.ui.workspace.viewport.gizmo`): in motion mode
+  (`motion?`) a layer whose value the timeline animates takes it at the
+  playhead; none is no value at all."
+  [values motion? attr]
+  (ptk/reify ::set-layer-values
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [timeline (current-timeline state)
+            animated (if motion?
+                       (into #{} (filter #(seq (cta/property-keyframes timeline % attr))) (keys values))
+                       #{})
+            ids      (into [] (remove animated) (keys values))]
+        (rx/from
+         (cond-> []
+           (seq ids)
+           (conj (dwsh/update-shapes ids #(let [value (get values (:id %))]
+                                            (if (mth/almost-zero? value)
+                                              (dissoc % attr)
+                                              (assoc % attr value)))))
+
+           (seq animated)
+           (into (map #(set-value-at-playhead % attr (get values %))) animated)))))))
+
 (defn move-vanishing-point
   "Move the vanishing point of the board `board-id` to the fractions `[fx
   fy]` of its box (see `app.common.geom.tilt/vanishing-point`): a part of
@@ -1559,12 +1585,13 @@
         (rx/empty)))))
 
 (defn set-track-origin
-  "Set the scale/rotation pivot of `shape-id` (normalized 0–1)."
+  "Set the scale/rotation pivot of `shape-id` (normalized 0–1): a board
+  with no animation yet gets its timeline."
   [shape-id ox oy]
   (ptk/reify ::set-track-origin
     ptk/WatchEvent
     (watch [it state _]
-      (if-let [tl (current-timeline state)]
+      (if-let [tl (current-or-new-timeline state)]
         (let [tl' (cta/set-track-origin tl shape-id ox oy)]
           (rx/of (commit-timeline it state (:board-id tl') tl')
                  (apply-preview)))

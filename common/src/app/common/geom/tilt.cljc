@@ -1182,3 +1182,184 @@
                         (outline-polylines shape))]
       (when (seq lines)
         lines))))
+
+;; the gizmo of the canvas
+
+(defn invert
+  "The homography that undoes `h`, nil when `h` folds the plane onto a
+  line."
+  [h]
+  (let [[a b c d e f g h' i] h
+        dt (det h)]
+    (when-not (mth/almost-zero? dt)
+      (mapv #(/ % dt)
+            [(- (* e i) (* f h')) (- (* c h') (* b i)) (- (* b f) (* c e))
+             (- (* f g) (* d i)) (- (* a i) (* c g)) (- (* c d) (* a f))
+             (- (* d h') (* e g)) (- (* b g) (* a h')) (- (* a e) (* b d))]))))
+
+(defn shown-point
+  "`point` of the plane `shape` of `objects` lies in, flat (page), where it
+  shows (see `projection`), nil when it reaches the viewer."
+  [objects shape point]
+  (if-let [h (shown-projection objects shape)]
+    (project-point h point)
+    point))
+
+(defn plane-point
+  "The point of the flat plane of `shape` of `objects` (page) that shows
+  at `point` (see `shown-point`): the way back from the canvas to the
+  layer, nil where no point of it shows."
+  [objects shape point]
+  (if-let [h (shown-projection objects shape)]
+    (when-let [back (invert h)]
+      (let [x (dm/get-prop point :x)
+            y (dm/get-prop point :y)
+            w (+ (* (nth back 6) x) (* (nth back 7) y) (nth back 8))]
+        (when-not (mth/almost-zero? w)
+          (let [p (gpt/point (/ (+ (* (nth back 0) x) (* (nth back 1) y) (nth back 2)) w)
+                             (/ (+ (* (nth back 3) x) (* (nth back 4) y) (nth back 5)) w))]
+            (when (some? (project-point h p))
+              p)))))
+    point))
+
+(def ^:private gizmo-steps
+  "How many lines a ring of the gizmo is drawn with."
+  64)
+
+(defn- parent-chain
+  "`[m44 top]` as `viewed-chain`, without the tilt and depth of `shape`
+  itself: where the 3D space groups `shape` is in, and the camera that
+  sees them, take the points of the space it lies in; nil when they keep
+  them."
+  [objects shape]
+  (let [[m top] (loop [m   nil
+                       top shape]
+                  (let [parent (get objects (:parent-id top))]
+                    (if (and (some? parent) (not= uuid/zero (:id parent)) (space-node? objects parent))
+                      (recur (if-let [pm (model44 parent)] (if m (mul44 pm m) pm) m) parent)
+                      [m top])))]
+    (if-let [v (some-> (camera-of objects top) camera-view)]
+      [(if m (mul44 v m) v) top]
+      [m top])))
+
+(defn- gizmo-pivot
+  "Where `shape` tilts about, `[x y z]` in its box before it turns (see
+  `box-point`): its middle, or while an animation plays it the pivot of
+  `:tilt-pivot` where it rests (see `tilt44`)."
+  [shape]
+  (if-let [{:keys [x y rest-x rest-y]} (:tilt-pivot shape)]
+    (let [[ox oy] (box-point shape x y)
+          [dx dy dz] (lift shape x y rest-x rest-y)]
+      [(+ ox dx) (+ oy dy) dz])
+    (box-point shape 0.5 0.5)))
+
+(defn- ring-offsets
+  "The points of the ring `axis` of the gizmo, radius `r`, from the pivot
+  in the box of `shape` (see `gizmo`), in the way its value grows: `:z`
+  in the plane (`:rotation`), `:x` across it about the X axis
+  (`:rotate-x`), `:y` across it about the Y axis as the tilt about X
+  leaves it (`:rotate-y`, see `rotation44`)."
+  [shape axis r]
+  (let [rx (rotate-x44 (or (:rotate-x shape) 0))]
+    (mapv (fn [i]
+            (let [a (/ (* 2 mth/PI i) gizmo-steps)
+                  c (* r (mth/cos a))
+                  s (* r (mth/sin a))]
+              (case axis
+                :z [c s 0]
+                :x [0 c s]
+                :y (apply44 rx [c 0 (- s)]))))
+          (range (inc gizmo-steps)))))
+
+(defn- homogeneous
+  "`[x y w]` of the point `[x y z]` through the 4×4 `m` (its rows of x, y
+  and w)."
+  [m [x y z]]
+  [(+ (* (nth m 0) x) (* (nth m 1) y) (* (nth m 2) z) (nth m 3))
+   (+ (* (nth m 4) x) (* (nth m 5) y) (* (nth m 6) z) (nth m 7))
+   (+ (* (nth m 12) x) (* (nth m 13) y) (* (nth m 14) z) (nth m 15))])
+
+(defn- gizmo-sight
+  "How the points of the box of `shape` of `objects` show (see `gizmo`):
+  `{:view :eye :flat :pivot}`, the box to the space of the viewer, the
+  perspective after it, the homography of the flat layers it is in (nil:
+  none) and where it tilts about in its box (see `gizmo-pivot`)."
+  [objects shape]
+  (let [[chain top] (parent-chain objects shape)
+        frame       (mul44 (translate44 0 0 (or (:translate-z shape) 0))
+                           (matrix->m44 (gtr/transform-matrix shape)))
+        persp       (perspective-of objects top)
+        vp          (:vp persp)
+        parent      (get objects (:parent-id shape))]
+    {:view  (if (some? chain) (mul44 chain frame) frame)
+     :eye   (about44 (perspective44 (:distance persp)) [(dm/get-prop vp :x) (dm/get-prop vp :y) 0])
+     :flat  (when (and (some? parent) (not= uuid/zero (:id parent)))
+              (projection objects parent))
+     :pivot (gizmo-pivot shape)}))
+
+(defn- sight-point
+  "The point `[x y z]` of the box seen through `sight` (see
+  `gizmo-sight`), nil when it reaches the viewer."
+  [{:keys [view eye flat]} point]
+  (let [[x y w] (homogeneous eye (apply44 view point))]
+    (when (> w clip-w)
+      (cond-> (gpt/point (/ x w) (/ y w))
+        (some? flat) (->> (project-point flat))))))
+
+(defn- gizmo-axes
+  "How the axes of the box of `shape` of `objects` show at its pivot: the
+  three columns `[x y]` of how far a step along each moves it on the page,
+  divided by the most the view stretches it there (the larger singular
+  value), so that they turn but keep their size: a layer near the viewer,
+  shown bigger, or seen through a flat tilted layer keeps a gizmo of one
+  size (see `gizmo`). Nil when its pivot reaches the viewer."
+  [sight]
+  (let [pivot  (:pivot sight)
+        center (sight-point sight pivot)
+        step   0.5]
+    (when (some? center)
+      (let [cols (mapv (fn [axis]
+                         (if-let [p (sight-point sight (mapv + pivot (mapv #(* step %) axis)))]
+                           [(/ (- (:x p) (:x center)) step) (/ (- (:y p) (:y center)) step)]
+                           [0 0]))
+                       [[1 0 0] [0 1 0] [0 0 1]])
+            ;; J·Jᵀ, 2×2, its larger eigenvalue the square of the stretch
+            a    (reduce + (map #(* (nth % 0) (nth % 0)) cols))
+            d    (reduce + (map #(* (nth % 1) (nth % 1)) cols))
+            bc   (reduce + (map #(* (nth % 0) (nth % 1)) cols))
+            half (/ (+ a d) 2)
+            big  (+ half (mth/sqrt (max 0 (- (* half half) (- (* a d) (* bc bc))))))
+            s    (mth/sqrt big)]
+        (when (> s 1e-9)
+          {:center center
+           :cols   (mapv (fn [[x y]] [(/ x s) (/ y s)]) cols)})))))
+
+(defn gizmo
+  "The 3D gizmo of `shape` of `objects` on the canvas: its rings, radius
+  `r` (px of the page), about where it tilts (see `gizmo-pivot`), turned as
+  its box shows there, with no perspective (see `gizmo-axes`): together
+  the outline of a ball of radius `r` whatever the layer shows like.
+  `{:pivot point :rings {:x runs :y runs :z runs}}`, nil when the pivot
+  reaches the viewer. One ring a value, as the renderer turns a layer (CSS
+  `rotate(z) rotateX(x) rotateY(y)`): the ring `:z` lies in the plane of
+  its parent space, `:x` stands across it on the X axis of the layer turned
+  in the plane, `:y` on its Y axis as the tilt about X leaves it; a drag
+  along a ring changes its value only. Each ring is a vector of runs of
+  points `{:x :y :z :front?}` in the way its value grows, `:z` how much
+  nearer the viewer than the pivot the point is, `:front?` when it is no
+  farther."
+  [objects shape r]
+  (let [{:keys [view pivot] :as sight} (gizmo-sight objects shape)]
+    (when-let [{:keys [center cols]} (gizmo-axes sight)]
+      (let [[[x0 y0] [x1 y1] [x2 y2]] cols
+            pivot-z (nth (apply44 view pivot) 2)
+            point   (fn [[ox oy oz]]
+                      (let [z (- (nth (apply44 view (mapv + pivot [ox oy oz])) 2) pivot-z)]
+                        {:x (+ (:x center) (* x0 ox) (* x1 oy) (* x2 oz))
+                         :y (+ (:y center) (* y0 ox) (* y1 oy) (* y2 oz))
+                         :z z
+                         :front? (>= z -1e-6)}))]
+        {:pivot center
+         :rings (into {}
+                      (map (fn [axis] [axis [(mapv point (ring-offsets shape axis r))]]))
+                      [:x :y :z])}))))

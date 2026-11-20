@@ -40,6 +40,7 @@
    [app.main.ui.workspace.viewport.debug :as wvd]
    [app.main.ui.workspace.viewport.drawarea :as drawarea]
    [app.main.ui.workspace.viewport.frame-grid :as frame-grid]
+   [app.main.ui.workspace.viewport.gizmo :refer [gizmo*]]
    [app.main.ui.workspace.viewport.gradients :as gradients]
    [app.main.ui.workspace.viewport.grid-layout-editor :as grid-layout]
    [app.main.ui.workspace.viewport.guides :as guides]
@@ -55,7 +56,6 @@
    [app.main.ui.workspace.viewport.selection :as selection]
    [app.main.ui.workspace.viewport.snap-distances :as snap-distances]
    [app.main.ui.workspace.viewport.snap-points :as snap-points]
-   [app.main.ui.workspace.viewport.tilt-handles :refer [tilt-handles*]]
    [app.main.ui.workspace.viewport.top-bar :refer [edition-bars*
                                                    view-only-bar*]]
    [app.main.ui.workspace.viewport.touch :as vtouch]
@@ -1096,20 +1096,20 @@
                               :zoom zoom
                               :editing? (some? transform)}])
 
-          ;; the 3D rotation of the selected layer and the vanishing point
-          ;; it is seen with, but while it is moved or edited, or in a file
-          ;; that can only be read
-          (when (and (= 1 (count selected))
+          ;; the 3D gizmo of the selected layers and the vanishing point
+          ;; they are seen with, but while they are moved or edited, or in
+          ;; a file that can only be read
+          (when (and (seq selected-shapes)
                      (not read-only?)
                      (nil? transform)
                      (nil? edition)
                      (not drawing-tool)
                      (not @space?))
-            (when-let [shape (get objects-modified (first selected))]
-              [:> tilt-handles* {:shape shape
-                                 :objects objects-modified
-                                 :zoom zoom
-                                 :motion? (contains? layout :animation-timeline)}]))
+            [:> gizmo* {:shapes selected-shapes
+                        :objects objects-modified
+                        :zoom zoom
+                        :motion? (contains? layout :animation-timeline)
+                        :always? (contains? layout :gizmo)}])
 
           (when show-prototypes?
             [:> interactions/interactions*

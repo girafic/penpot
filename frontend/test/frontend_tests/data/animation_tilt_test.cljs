@@ -85,6 +85,20 @@
              (await (emitted (dwa/move-vanishing-point (thi/id :board-a) true [0.25 0.75]) state)))
           "its animated X at the playhead, Y on the board")))
 
+(t/deftest ^:async a-drag-of-the-gizmo-sets-each-layer-or-its-animation
+  (let [state (workspace-state (tilt-file))
+        card  (thi/id :card)
+        other (thi/id :other)]
+    (t/is (= [::dwsh/update-shapes]
+             (await (emitted (dwa/set-layer-values {card 30 other 60} false :rotate-y) state)))
+          "outside motion mode both layers take theirs")
+    (t/is (= [::dwsh/update-shapes ::dwa/set-value-at-playhead]
+             (await (emitted (dwa/set-layer-values {card 30 other 60} true :rotate-y) state)))
+          "in motion mode the animated turn of the card at the playhead")
+    (t/is (= [::dwsh/update-shapes]
+             (await (emitted (dwa/set-layer-values {card 30 other 60} true :rotate-x) state)))
+          "a turn the timeline does not play: on the layers")))
+
 (defn- lit-file
   "Board A lit from the top left (or as `light` says), casting the
   shadows of its layers, with a card whose shadow falls straight down and
