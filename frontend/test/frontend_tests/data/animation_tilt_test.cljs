@@ -23,6 +23,7 @@
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.async :as async]
+   [frontend-tests.helpers.state :as fths]
    [potok.v2.core :as ptk]))
 
 (t/use-fixtures :each
@@ -98,6 +99,22 @@
     (t/is (= [::dwsh/update-shapes]
              (await (emitted (dwa/set-layer-values {card 30 other 60} true :rotate-x) state)))
           "a turn the timeline does not play: on the layers")))
+
+(t/deftest the-tilt-origin-of-layers-is-set-and-cleared
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          card  (thi/id :card)
+          other (thi/id :other)]
+      (fths/run-store
+       store done
+       [(dwa/set-tilt-origin [card other] 0 0.5)
+        (dwa/set-tilt-origin [other] 0.5 0.5)]
+       (fn [state]
+         (let [objects (:objects (thf/current-page (fths/get-file-from-state state)))]
+           (t/is (= {:x 0 :y 0.5} (get-in objects [card :tilt-origin])) "the hinge on the left edge")
+           (t/is (not (contains? (get objects other) :tilt-origin)) "the middle is none")))))))
 
 (defn- lit-file
   "Board A lit from the top left (or as `light` says), casting the

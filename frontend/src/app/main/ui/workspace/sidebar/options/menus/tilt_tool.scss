@@ -123,11 +123,14 @@
   }
 }
 
+// the pivot the card turns about
 .tilt-dot {
+  position: absolute;
   width: deprecated.$s-8;
   height: deprecated.$s-8;
   border-radius: 50%;
   background-color: var(--color-accent-primary);
+  transform: translate(-50%, -50%);
 }
 
 .tilt-footer {
@@ -165,6 +168,59 @@
 
 .tilt-isometric {
   inline-size: 100%;
+}
+
+// The pivot: a 3×3 grid of the edges and the middle, then X and Y in %
+.tilt-origin {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: deprecated.$s-4;
+}
+
+.tilt-origin-label {
+  @include deprecated.body-small-typography;
+
+  padding-inline-end: deprecated.$s-4;
+  color: var(--color-foreground-secondary);
+}
+
+.tilt-origin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, px2rem(10));
+  gap: px2rem(2);
+  padding: deprecated.$s-4;
+  border-radius: deprecated.$br-8;
+  background: var(--input-background-color);
+}
+
+.tilt-origin-cell {
+  @include deprecated.flex-center;
+
+  block-size: px2rem(10);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+
+  &::after {
+    content: "";
+    display: block;
+    inline-size: px2rem(4);
+    block-size: px2rem(4);
+    border-radius: 50%;
+    background: var(--color-foreground-secondary);
+  }
+
+  &:hover::after {
+    background: var(--color-foreground-primary);
+  }
+
+  &.selected::after {
+    inline-size: px2rem(6);
+    block-size: px2rem(6);
+    background: var(--color-accent-primary);
+  }
 }
 
 // as wide as their text, unlike the labels of other inputs

@@ -1415,6 +1415,21 @@
            (seq animated)
            (into (map #(set-value-at-playhead % attr (get values %))) animated)))))))
 
+(defn set-tilt-origin
+  "Set the point the 3D rotation of the layers `ids` turns them about at
+  rest to the fractions `fx`, `fy` of their boxes (see
+  `gtl/tilt-origin`): their middle is none. Animations keep their own
+  pivot (see `set-track-origin`)."
+  [ids fx fy]
+  (ptk/reify ::set-tilt-origin
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (let [middle? (and (mth/close? fx 0.5) (mth/close? fy 0.5))]
+        (rx/of (dwsh/update-shapes (vec ids)
+                                   #(if middle?
+                                      (dissoc % :tilt-origin)
+                                      (assoc % :tilt-origin {:x fx :y fy}))))))))
+
 (defn move-vanishing-point
   "Move the vanishing point of the board `board-id` to the fractions `[fx
   fy]` of its box (see `app.common.geom.tilt/vanishing-point`): a part of

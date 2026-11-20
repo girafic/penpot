@@ -10342,6 +10342,10 @@ msgid "workspace.viewport.gizmo.pivot"
 msgstr "Pivot of the animations: drag to move it, with Shift to an edge or the middle"
 
 #: src/app/main/ui/workspace/viewport/gizmo.cljs
+msgid "workspace.viewport.gizmo.tilt-origin"
+msgstr "3D pivot: drag to move it, with Shift to an edge or the middle"
+
+#: src/app/main/ui/workspace/viewport/gizmo.cljs
 msgid "workspace.viewport.vanishing-point"
 msgstr "Vanishing point of the board: drag to move it"
 
@@ -10564,6 +10568,18 @@ msgstr "Isometric"
 #: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
 msgid "workspace.options.tilt-tool.isometric.hint"
 msgstr "Turn the layer as an isometric drawing shows it; make its board orthographic to see it without perspective"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.tilt-tool.origin"
+msgstr "Pivot"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.tilt-tool.origin-x"
+msgstr "Pivot from the left, % of the width"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.tilt-tool.origin-y"
+msgstr "Pivot from the top, % of the height"
 
 #: src/app/main/ui/workspace/sidebar/options/menus/typography.cljs:461
 msgid "workspace.options.search-font"

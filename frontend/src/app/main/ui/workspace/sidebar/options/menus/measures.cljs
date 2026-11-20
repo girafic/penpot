@@ -57,7 +57,7 @@
    :x :y
    :ox :oy
    :rotation
-   :rotate-x :rotate-y :backface-hidden :translate-z :preserve-depth
+   :rotate-x :rotate-y :backface-hidden :tilt-origin :translate-z :preserve-depth
    :perspective :perspective-x :perspective-y :orthographic
    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
    :light :depth-fade :depth-blur :depth-focus
@@ -175,6 +175,8 @@
                      (get n-values :rotate-y))
          (identical? (get o-values :backface-hidden)
                      (get n-values :backface-hidden))
+         (identical? (get o-values :tilt-origin)
+                     (get n-values :tilt-origin))
          (identical? (get o-values :translate-z)
                      (get n-values :translate-z))
          (identical? (get o-values :preserve-depth)
@@ -699,6 +701,13 @@
                                                 (assoc % :backface-hidden true)
                                                 (dissoc % :backface-hidden))))))
 
+        ;; the pivot the 3D rotation turns the layers about at rest
+        on-origin-change
+        (mf/use-fn
+         (mf/deps ids)
+         (fn [fx fy]
+           (st/emit! (dwa/set-tilt-origin ids fx fy))))
+
         ;; DEPTH: how far a layer comes towards the viewer, and whether a
         ;; group or board is a 3D space (see `gtl/three-d-space?`)
         on-depth-change
@@ -1199,6 +1208,7 @@
                           :rotation (get values :rotation)
                           :translate-z (get values :translate-z)
                           :backface-hidden (:backface-hidden values)
+                          :tilt-origin (get values :tilt-origin)
                           :preserve-depth (when (seq space-ids) (get values :preserve-depth))
                           :space? (seq space-ids)
                           :on-tilt on-tilt-drag
@@ -1207,7 +1217,8 @@
                           :on-axis-change on-tilt-change
                           :on-rotation-change on-rotation-change
                           :on-backface-change on-backface-change
-                          :on-preserve-change on-preserve-change}]]))
+                          :on-preserve-change on-preserve-change
+                          :on-origin-change on-origin-change}]]))
 
      (when (options :tilt)
        (let [z (get values :translate-z)]

@@ -41,16 +41,16 @@
   (let [board {:id :board}
         flat  {:id :card}
         tilt  {:id :card :rotate-y 30}]
-    (t/is (= #{:rings :vanishing-point} (gizmo/shown-parts [tilt] board false false)))
+    (t/is (= #{:rings :pivot :vanishing-point} (gizmo/shown-parts [tilt] board false false)))
     (t/is (= #{:vanishing-point} (gizmo/shown-parts [flat] board false false))
           "a flat layer only with the gizmo always on")
-    (t/is (= #{:rings :vanishing-point} (gizmo/shown-parts [flat] board true false)))
+    (t/is (= #{:rings :pivot :vanishing-point} (gizmo/shown-parts [flat] board true false)))
     (t/is (= #{:vanishing-point} (gizmo/shown-parts [(assoc tilt :blocked true)] board true false))
           "a locked layer keeps its turn")
-    (t/is (= #{:rings} (gizmo/shown-parts [tilt] (assoc board :blocked true) false false))
+    (t/is (= #{:rings :pivot} (gizmo/shown-parts [tilt] (assoc board :blocked true) false false))
           "a locked board keeps its vanishing point")
-    (t/is (= #{:rings} (gizmo/shown-parts [tilt] nil false false)) "no board that sees it in 3D")
-    (t/is (= #{:rings :pivot} (gizmo/shown-parts [tilt] nil false true)) "the pivot in motion mode")
+    (t/is (= #{:rings :pivot} (gizmo/shown-parts [tilt] nil false false)) "no board that sees it in 3D")
+    (t/is (= #{:rings :pivot} (gizmo/shown-parts [tilt] nil false true)) "the pivot of its animations")
     (t/is (= #{:rings} (gizmo/shown-parts [tilt flat] nil false true)) "of one layer only")
     (t/is (= #{:rings} (gizmo/shown-parts [flat tilt] nil false false))
           "several layers, one of them in 3D")))
@@ -141,3 +141,13 @@
     (t/is (= [0.25 0.75] (gizmo/pivot-fractions objects card (at 0.25 0.75) false)))
     (t/is (= [0 0.5] (gizmo/pivot-fractions objects card (at 0.1 0.4) true)) "with Shift an edge or the middle")
     (t/is (= [1 0] (gizmo/pivot-fractions objects card (at 1.4 -0.2) false)) "inside its box")))
+
+(t/deftest the-tilt-origin-shows-where-the-layer-turns-about
+  (let [objects (scene :rotate-x 20 :rotate-y 30 :tilt-origin {:x 0 :y 0.5})
+        card    (get objects card-id)
+        hinge   (gizmo/tilt-origin-point card)
+        shown   (gtl/shown-point objects (gizmo/untilted card) hinge)]
+    (t/is (gpt/close? (gpt/point 100 200) hinge) "the middle of its left edge")
+    (t/is (gpt/close? shown (gtl/shown-point objects card hinge)) "where the tilted layer shows it")
+    (t/is (= [0 0.5] (gizmo/pivot-fractions objects (gizmo/untilted card) shown false))
+          "a drag of it goes back to its place on the layer")))

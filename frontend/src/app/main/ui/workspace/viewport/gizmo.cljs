@@ -9,8 +9,9 @@
   three rings about the pivot of the selected layers, each turning them
   about one axis as it is dragged along it (red `:rotate-x`, green
   `:rotate-y`, blue `:rotation`, the turn in the plane), an arrow that
-  moves them in depth (`:translate-z`), in motion mode the pivot the
-  animations turn the layer about, and the vanishing point of its board.
+  moves them in depth (`:translate-z`), the pivot of a layer (the point
+  its 3D rotation turns it about, `:tilt-origin`; in motion mode the one
+  its animations turn it about) and the vanishing point of its board.
   With Shift in steps (15°, 10 px; the pivot to the edges and the
   middle). A drag is one undo step; in motion mode an animated value
   takes the one at the playhead. Several layers turn by the same amount,
@@ -76,15 +77,16 @@
   "What of the gizmo shows for the selected `shapes` (as they show) and
   the board the first of them is seen with, `board` (see `seen-board`):
   `:rings` (and the arrow of the depth) unless they are all locked, when
-  one leaves the plane or `always?` (the layout flag `:gizmo`); in motion
-  mode (`motion?`) `:pivot` too for one layer; `:vanishing-point` when
-  there is such a board and it is not locked."
-  [shapes board always? motion?]
+  one leaves the plane or `always?` (the layout flag `:gizmo`); `:pivot`
+  too for one layer (in motion mode, `motion?`, the pivot of its
+  animations); `:vanishing-point` when there is such a board and it is
+  not locked."
+  [shapes board always? _motion?]
   (let [free  (remove :blocked shapes)
         rings (and (seq free) (or always? (some gtl/three-d? free)))]
     (cond-> #{}
       rings                                         (conj :rings)
-      (and rings motion? (= 1 (count shapes)))      (conj :pivot)
+      (and rings (= 1 (count shapes)))              (conj :pivot)
       (and (some? board) (not (:blocked board)))    (conj :vanishing-point))))
 
 (defn edge-on?
@@ -224,6 +226,19 @@
                             (if snap? (/ (mth/round (* v 2)) 2) (mth/precision v 3))))]
           [(fit (/ (- (:x p) (:x sr)) (:width sr)))
            (fit (/ (- (:y p) (:y sr)) (:height sr)))])))))
+
+(defn untilted
+  "`shape` without its own 3D rotation: the plane its tilt origin stays in
+  (see `gtl/tilt-origin`), whatever it turns by."
+  [shape]
+  (dissoc shape :rotate-x :rotate-y :tilt-pivot))
+
+(defn tilt-origin-point
+  "The point `shape` turns about in 3D at rest (see `gtl/tilt-origin`),
+  flat (page)."
+  [shape]
+  (let [[fx fy] (gtl/tilt-origin shape)]
+    (cta/origin-point shape {:x fx :y fy})))
 
 (defn rotation-events
   "The events that turn the layers of `values` (id → turn in the plane,
@@ -467,10 +482,12 @@
       [:title (tr "workspace.viewport.gizmo.depth")]]]))
 
 (mf/defc pivot-dot*
-  "The pivot the animations turn the layer about, at `point`, that moves
-  as it is dragged (see `dwa/set-track-origin`)."
+  "The pivot of the layer at `point`, that moves as it is dragged: the one
+  its 3D rotation turns it about (see `dwa/set-tilt-origin`), or with
+  `motion?` the one its animations turn it about (see
+  `dwa/set-track-origin`)."
   {::mf/private true}
-  [{:keys [point zoom handlers]}]
+  [{:keys [point zoom handlers motion?]}]
   [:circle {:cx (:x point)
             :cy (:y point)
             :r (/ (* 5 (touch/grab-scale)) zoom)
@@ -484,7 +501,9 @@
             :on-pointer-move (:on-pointer-move handlers)
             :on-pointer-up (:on-pointer-up handlers)
             :on-lost-pointer-capture (:on-lost-pointer-capture handlers)}
-   [:title (tr "workspace.viewport.gizmo.pivot")]])
+   [:title (if motion?
+             (tr "workspace.viewport.gizmo.pivot")
+             (tr "workspace.viewport.gizmo.tilt-origin"))]])
 
 (mf/defc vanishing-point*
   "The vanishing point of `board` as a crosshair that moves it as it is
@@ -544,12 +563,16 @@
         stage    (mf/deref ref:active-board)
         pivot?   (and (contains? parts :pivot)
                       (some? primary)
-                      (some? stage)
-                      (= stage (cfh/get-shape-id-root-frame objects (:id primary))))
-        origin   (mf/with-memo [objects primary timeline pivot?]
+                      (or (not motion?)
+                          (and (some? stage)
+                               (= stage (cfh/get-shape-id-root-frame objects (:id primary))))))
+        ;; its tilt origin stays where it shows in its plane untilted
+        origin   (mf/with-memo [objects primary timeline pivot? motion?]
                    (when (and pivot? (some? primary))
-                     (let [o (cta/track-origin (cta/get-track timeline (:id primary)))]
-                       (gtl/shown-point objects primary (cta/origin-point primary o)))))
+                     (if motion?
+                       (let [o (cta/track-origin (cta/get-track timeline (:id primary)))]
+                         (gtl/shown-point objects primary (cta/origin-point primary o)))
+                       (gtl/shown-point objects (untilted primary) (tilt-origin-point primary)))))
 
         active*  (mf/use-state nil)
         active   (deref active*)
@@ -609,10 +632,13 @@
                      (st/emit! (dwa/set-layer-values values motion? :translate-z))))
 
                  :pivot
-                 (when-let [[fx fy] (pivot-fractions (:objects drag) (:shape drag) point snap?)]
-                   (when (not= [fx fy] (:origin drag))
-                     (mf/set-ref-val! drag-ref (assoc drag :origin [fx fy]))
-                     (st/emit! (dwa/set-track-origin first-id fx fy))))
+                 (let [shape (cond-> (:shape drag) (not motion?) untilted)]
+                   (when-let [[fx fy] (pivot-fractions (:objects drag) shape point snap?)]
+                     (when (not= [fx fy] (:origin drag))
+                       (mf/set-ref-val! drag-ref (assoc drag :origin [fx fy]))
+                       (st/emit! (if motion?
+                                   (dwa/set-track-origin first-id fx fy)
+                                   (dwa/set-tilt-origin [first-id] fx fy))))))
 
                  :vanishing-point
                  (let [board (:board drag)
@@ -663,4 +689,4 @@
                           :handlers handlers}]])
 
      (when (some? origin)
-       [:> pivot-dot* {:point origin :zoom zoom :handlers handlers}])]))
+       [:> pivot-dot* {:point origin :zoom zoom :handlers handlers :motion? motion?}])]))

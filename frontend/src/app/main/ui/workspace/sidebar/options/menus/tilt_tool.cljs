@@ -10,11 +10,14 @@
   as it is dragged, across about their vertical axis (Y), up and down
   about their horizontal one (X), with Shift in steps of 15°; under it
   the fields of the turn about each axis (Z is the turn in the plane),
-  the depth, the back face and, of groups and boards, the 3D space."
+  the depth, the pivot the layers turn about in 3D, the back face and, of
+  groups and boards, the 3D space."
   (:require-macros [app.main.style :as stl])
   (:require
+   [app.common.data :as d]
    [app.common.data.macros :as dm]
    [app.common.math :as mth]
+   [app.common.types.animation :as cta]
    [app.main.ui.components.numeric-input :as deprecated-input]
    [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
@@ -97,7 +100,17 @@
      :class (stl/css :tilt-field-input)
      :value (if (= :multiple value) value (or value 0))}]
    [:span {:class (stl/css :tilt-field-unit)} unit]
-   [:> keyframe-diamond* {:properties [keyframes]}]])
+   (when (some? keyframes)
+     [:> keyframe-diamond* {:properties [keyframes]}])])
+
+(defn origin-fractions
+  "The pivot `[fx fy]` of the selection from its `tilt-origin` (see
+  `gtl/tilt-origin`): the middle without one, nil when the layers differ."
+  [tilt-origin]
+  (cond
+    (= :multiple tilt-origin) nil
+    (map? tilt-origin)        [(or (:x tilt-origin) 0.5) (or (:y tilt-origin) 0.5)]
+    :else                     [0.5 0.5]))
 
 (mf/defc tilt-tool*
   "The button of the tool and, open, its pad. `rotate-x`, `rotate-y`,
@@ -107,10 +120,12 @@
   drag gives, `on-drag-start` and `on-drag-end` bracket a drag (one undo
   step), `on-axis-change` an attribute and its value from a field,
   `on-rotation-change` the turn in the plane, `on-backface-change` and
-  `on-preserve-change` the switches."
+  `on-preserve-change` the switches; `tilt-origin` is the pivot of the
+  selection (see `origin-fractions`), `on-origin-change` takes the
+  fractions `fx`, `fy` of a new one."
   [{:keys [rotate-x rotate-y rotation translate-z backface-hidden preserve-depth space?
-           on-tilt on-drag-start on-drag-end on-axis-change on-rotation-change
-           on-backface-change on-preserve-change]}]
+           tilt-origin on-tilt on-drag-start on-drag-end on-axis-change on-rotation-change
+           on-backface-change on-preserve-change on-origin-change]}]
   (let [place*   (mf/use-state nil)
         place    (deref place*)
         open?    (some? place)
@@ -120,6 +135,8 @@
 
         rx       (number-or-zero rotate-x)
         ry       (number-or-zero rotate-y)
+        origin   (origin-fractions tilt-origin)
+        [ox oy]  (or origin [0.5 0.5])
 
         close
         (mf/use-fn
@@ -199,6 +216,30 @@
          (fn [event]
            (on-preserve-change (-> event dom/get-target dom/checked?))))
 
+        on-origin-cell
+        (mf/use-fn
+         (mf/deps on-origin-change)
+         (fn [event]
+           (let [target (dom/get-current-target event)
+                 fx     (d/parse-double (dom/get-data target "ox"))
+                 fy     (d/parse-double (dom/get-data target "oy"))]
+             (when (and (some? fx) (some? fy))
+               (on-origin-change fx fy)))))
+
+        on-origin-x
+        (mf/use-fn
+         (mf/deps on-origin-change oy)
+         (fn [value]
+           (when (number? value)
+             (on-origin-change (/ (mth/clamp value 0 100) 100) oy))))
+
+        on-origin-y
+        (mf/use-fn
+         (mf/deps on-origin-change ox)
+         (fn [value]
+           (when (number? value)
+             (on-origin-change ox (/ (mth/clamp value 0 100) 100)))))
+
         on-x     (mf/use-fn (mf/deps on-axis-change) #(on-axis-change :rotate-x %))
         on-y     (mf/use-fn (mf/deps on-axis-change) #(on-axis-change :rotate-y %))
         on-depth (mf/use-fn (mf/deps on-axis-change) #(on-axis-change :translate-z %))]
@@ -252,8 +293,11 @@
           [:div {:class (stl/css :tilt-ghost)}]
           [:div {:class (stl/css-case :tilt-card true
                                       :hides-back (true? backface-hidden))
-                 :style #js {:transform (dm/str "rotateX(" rx "deg) rotateY(" ry "deg)")}}
-           [:span {:class (stl/css :tilt-dot)}]]]
+                 :style #js {:transform (dm/str "rotateX(" rx "deg) rotateY(" ry "deg)")
+                             :transformOrigin (dm/str (* 100 ox) "% " (* 100 oy) "%")}}
+           [:span {:class (stl/css :tilt-dot)
+                   :style #js {:left (dm/str (* 100 ox) "%")
+                               :top (dm/str (* 100 oy) "%")}}]]]
 
          [:div {:class (stl/css :tilt-footer)}
           [:div {:class (stl/css :tilt-fields)}
@@ -274,6 +318,31 @@
                             :wide true
                             :keyframes :translate-z
                             :on-change on-depth}]]
+          [:div {:class (stl/css :tilt-origin)}
+           [:span {:class (stl/css :tilt-origin-label)} (tr "workspace.options.tilt-tool.origin")]
+           [:div {:class (stl/css :tilt-origin-grid)
+                  :role "group"
+                  :aria-label (tr "workspace.options.tilt-tool.origin")}
+            (for [[cx cy] cta/origin-cells]
+              (let [selected? (and (some? origin) (mth/close? cx ox) (mth/close? cy oy))]
+                [:button {:key (dm/str cx "-" cy)
+                          :type "button"
+                          :class (stl/css-case :tilt-origin-cell true
+                                               :selected selected?)
+                          :data-ox (dm/str cx)
+                          :data-oy (dm/str cy)
+                          :data-testid "tilt-origin-cell"
+                          :aria-label (tr "workspace.options.tilt-tool.origin")
+                          :aria-pressed selected?
+                          :on-click on-origin-cell}]))]
+           [:> axis-field* {:label "X" :unit "%"
+                            :value (if (some? origin) (mth/precision (* 100 ox) 1) :multiple)
+                            :title (tr "workspace.options.tilt-tool.origin-x")
+                            :on-change on-origin-x}]
+           [:> axis-field* {:label "Y" :unit "%"
+                            :value (if (some? origin) (mth/precision (* 100 oy) 1) :multiple)
+                            :title (tr "workspace.options.tilt-tool.origin-y")
+                            :on-change on-origin-y}]]
           [:> button* {:variant "secondary"
                        :class (stl/css :tilt-isometric)
                        :title (tr "workspace.options.tilt-tool.isometric.hint")
