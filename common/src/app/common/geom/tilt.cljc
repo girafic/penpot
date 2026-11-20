@@ -345,22 +345,30 @@
   (let [sr (:selrect shape)]
     [(+ (:x sr) (* (:width sr) fx)) (+ (:y sr) (* (:height sr) fy)) 0]))
 
+(defn tilt-origin
+  "The point `shape` tilts about at rest, `[fx fy]` fractions of its box
+  before it turns (`:tilt-origin`): its middle without one."
+  [shape]
+  (let [origin (:tilt-origin shape)]
+    [(or (:x origin) 0.5) (or (:y origin) 0.5)]))
+
 (defn lift
   "How far the point at the fractions `fx`, `fy` of the box of `shape`
   (before it turns) moves, `[dx dy dz]` (dz towards the viewer), when it
-  tilts by `rest-x`, `rest-y` around the middle: the place an animation
-  turns it from, around that point, so that its values at rest show it
-  as it rests."
+  tilts by `rest-x`, `rest-y` around its origin (see `tilt-origin`): the
+  place an animation turns it from, around that point, so that its
+  values at rest show it as it rests."
   [shape fx fy rest-x rest-y]
-  (let [o      (box-point shape fx fy)
-        center (box-point shape 0.5 0.5)
-        moved  (apply44 (about44 (rotation44 rest-x rest-y) center) o)]
+  (let [o       (box-point shape fx fy)
+        [ox oy] (tilt-origin shape)
+        moved   (apply44 (about44 (rotation44 rest-x rest-y) (box-point shape ox oy)) o)]
     (mapv - moved o)))
 
 (defn- tilt44
-  "The tilt of `shape` in the space of its box: around its middle, or,
-  while an animation plays it (`:tilt-pivot`, fractions of its box and
-  the tilt it rests at), around its pivot placed where it rests."
+  "The tilt of `shape` in the space of its box: around its origin (see
+  `tilt-origin`), or, while an animation plays it (`:tilt-pivot`,
+  fractions of its box and the tilt it rests at), around its pivot placed
+  where it rests."
   [shape]
   (let [rotation (rotation44 (:rotate-x shape) (:rotate-y shape))]
     (if-let [{:keys [x y rest-x rest-y]} (:tilt-pivot shape)]
@@ -368,7 +376,8 @@
             [dx dy dz] (lift shape x y rest-x rest-y)]
         (mul44 (translate44 (+ (nth o 0) dx) (+ (nth o 1) dy) dz)
                (mul44 rotation (translate44 (- (nth o 0)) (- (nth o 1)) 0))))
-      (about44 rotation (box-point shape 0.5 0.5)))))
+      (let [[ox oy] (tilt-origin shape)]
+        (about44 rotation (box-point shape ox oy))))))
 
 (defn- model44
   "Where `shape` takes the points of the page in space: its tilt (in its
@@ -1244,14 +1253,15 @@
 
 (defn- gizmo-pivot
   "Where `shape` tilts about, `[x y z]` in its box before it turns (see
-  `box-point`): its middle, or while an animation plays it the pivot of
-  `:tilt-pivot` where it rests (see `tilt44`)."
+  `box-point`): its origin (see `tilt-origin`), or while an animation
+  plays it the pivot of `:tilt-pivot` where it rests (see `tilt44`)."
   [shape]
   (if-let [{:keys [x y rest-x rest-y]} (:tilt-pivot shape)]
     (let [[ox oy] (box-point shape x y)
           [dx dy dz] (lift shape x y rest-x rest-y)]
       [(+ ox dx) (+ oy dy) dz])
-    (box-point shape 0.5 0.5)))
+    (let [[ox oy] (tilt-origin shape)]
+      (box-point shape ox oy))))
 
 (defn- ring-offsets
   "The points of the ring `axis` of the gizmo, radius `r`, from the pivot

@@ -1179,6 +1179,28 @@
                 :else
                 (commit-tilt! self :backface-hidden value false)))}
 
+           :tiltOrigin
+           {:this true
+            :get #(when-let [{:keys [x y]} (-> % u/proxy->shape :tilt-origin)]
+                    #js {:x x :y y})
+            :set
+            (fn [self value]
+              (let [x (some-> value (obj/get "x"))
+                    y (some-> value (obj/get "y"))]
+                (cond
+                  (and (some? value) (not (and (sm/valid-safe-number? x) (sm/valid-safe-number? y))))
+                  (u/not-valid plugin-id :tiltOrigin value)
+
+                  (not (r/check-permission plugin-id "content:write"))
+                  (u/not-valid plugin-id :tiltOrigin "Plugin doesn't have 'content:write' permission")
+
+                  (not (u/page-active? page-id))
+                  (u/not-valid plugin-id :tiltOrigin "Cannot modify a page that is not currently active")
+
+                  :else
+                  (let [origin (when (some? value) {:x x :y y})]
+                    (commit-tilt! self :tilt-origin origin nil)))))}
+
            ;; Strokes and fills
            :fills
            {:this true

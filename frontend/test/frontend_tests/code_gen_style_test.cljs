@@ -222,6 +222,26 @@
                                              :perspective-origin))
           "its vanishing point"))))
 
+(deftest a-tilted-layer-turns-about-its-origin
+  (testing "off its middle by a move there and back"
+    (let [pid  (uuid/next)
+          cid  (uuid/next)
+          c    (child cid pid
+                      :frame-id pid
+                      :selrect (grc/make-rect 50 50 100 60)
+                      :points (pts 50 50 100 60)
+                      :rotate-y 45
+                      :tilt-origin {:x 0 :y 0.5})
+          b    (frame pid :shapes [cid] :perspective 800)
+          objs (objects b c)]
+      (is (= "translate(-50px, 0px) rotateX(0deg) rotateY(45deg) translate(50px, 0px)"
+             (css/get-css-value objs c :transform)))
+      (is (= "rotateX(0deg) rotateY(45deg)"
+             (css/get-css-value (assoc objs cid (assoc c :tilt-origin {:x 0.5 :y 0.5}))
+                                (assoc c :tilt-origin {:x 0.5 :y 0.5})
+                                :transform))
+          "at its middle as without one"))))
+
 (deftest an-orthographic-board-writes-no-perspective
   (testing "its tilted layers seen without perspective, as CSS without one"
     (let [pid  (uuid/next)

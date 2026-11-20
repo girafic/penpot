@@ -257,16 +257,23 @@
 (defn- tilt-transform
   "The depth and 3D rotation of `shape` (see `app.common.geom.tilt`) as
   CSS, after its turn in the plane: towards the viewer, then in its own
-  axes, around its middle."
+  axes, around its origin (see `gtl/tilt-origin`), off its middle (the
+  `transform-origin` of the CSS) by a move there and back."
   [shape]
   (when (gtl/three-d? shape)
-    (->> [(when (gtl/lifted? shape)
-            (dm/str "translateZ(" (fmt/format-number (:translate-z shape)) "px)"))
-          (when (gtl/tilted? shape)
-            (dm/str "rotateX(" (fmt/format-number (or (:rotate-x shape) 0)) "deg) "
-                    "rotateY(" (fmt/format-number (or (:rotate-y shape) 0)) "deg)"))]
-         (remove nil?)
-         (str/join " "))))
+    (let [[fx fy] (gtl/tilt-origin shape)
+          dx      (mth/precision (* (- fx 0.5) (dm/get-in shape [:selrect :width] 0)) 2)
+          dy      (mth/precision (* (- fy 0.5) (dm/get-in shape [:selrect :height] 0)) 2)
+          off?    (not (and (mth/almost-zero? dx) (mth/almost-zero? dy)))
+          move    (fn [x y] (dm/str "translate(" (fmt/format-number x) "px, " (fmt/format-number y) "px)"))]
+      (->> [(when (gtl/lifted? shape)
+              (dm/str "translateZ(" (fmt/format-number (:translate-z shape)) "px)"))
+            (when (gtl/tilted? shape)
+              (cond->> (dm/str "rotateX(" (fmt/format-number (or (:rotate-x shape) 0)) "deg) "
+                               "rotateY(" (fmt/format-number (or (:rotate-y shape) 0)) "deg)")
+                off? (#(dm/str (move dx dy) " " % " " (move (- dx) (- dy))))))]
+           (remove nil?)
+           (str/join " ")))))
 
 (defn- get-transform
   [shape objects]

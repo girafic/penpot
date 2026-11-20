@@ -667,7 +667,8 @@ pub extern "C" fn set_shape_opacity(opacity: f32) -> Result<()> {
 /// Tilt the current shape out of the plane (Penpot Motion, see
 /// `math::tilt`): `rx`, `ry` degrees about its own axes, around the point at
 /// the fractions `px`, `py` of its box placed where the tilt `rest_rx`,
-/// `rest_ry` takes it (the middle and the tilt itself at rest).
+/// `rest_ry` about its origin `ox`, `oy` (fractions of its box) takes it
+/// (the origin and the tilt itself at rest).
 #[no_mangle]
 #[wasm_error]
 #[allow(clippy::too_many_arguments)]
@@ -678,6 +679,8 @@ pub extern "C" fn set_shape_tilt(
     py: f32,
     rest_rx: f32,
     rest_ry: f32,
+    ox: f32,
+    oy: f32,
     backface_hidden: bool,
 ) -> Result<()> {
     let tilt = math::tilt::Tilt {
@@ -685,6 +688,7 @@ pub extern "C" fn set_shape_tilt(
         rotate_y: ry,
         pivot: (px, py),
         rest: (rest_rx, rest_ry),
+        origin: (ox, oy),
     };
     let mut space = false;
     // how it lies in 3D: what it shows stays (see `State::keep_planes`)

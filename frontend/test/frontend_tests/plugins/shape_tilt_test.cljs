@@ -52,6 +52,25 @@
         (t/is (not (contains? (stored store context rect) :backface-hidden)))
         (t/is (nil? (.-perspective board)) "the default")))))
 
+(t/deftest the-origin-of-the-tilt-reads-and-writes
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [store       (ths/setup-store (cthf/sample-file :file1 :page-label :page1))
+            ^js context (api/create-context plugin-id)
+            _           (set! st/state store)
+            ^js board   (.createBoard context)
+            ^js rect    (.createRectangle context)]
+        (.appendChild board rect)
+        (t/is (nil? (.-tiltOrigin rect)) "its middle")
+        (set! (.-tiltOrigin rect) #js {:x 0 :y 0.5})
+        (t/is (= {:x 0 :y 0.5} (:tilt-origin (stored store context rect))))
+        (t/is (= 0 (.. rect -tiltOrigin -x)))
+        (t/is (= 0.5 (.. rect -tiltOrigin -y)))
+        (set! (.-tiltOrigin rect) #js {:x "left" :y 0.5})
+        (t/is (= {:x 0 :y 0.5} (:tilt-origin (stored store context rect))) "a wrong one changes nothing")
+        (set! (.-tiltOrigin rect) nil)
+        (t/is (not (contains? (stored store context rect) :tilt-origin)) "back to its middle")))))
+
 (t/deftest the-depth-and-the-3d-space-read-and-write
   (thw/with-wasm-mocks*
     (fn []

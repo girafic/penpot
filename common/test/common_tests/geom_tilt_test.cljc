@@ -298,6 +298,38 @@
       (t/is (mth/close? 0 dy 1e-6))
       (t/is (mth/close? 50 dz 1e-6)))))
 
+(t/deftest a-layer-tilts-about-its-origin
+  (let [door  [[100 150]
+               [224.7635291567927 156.64272059187087]
+               [224.7635291567927 243.35727940812916]
+               [100 250]]
+        hinge {:x 0 :y 0.5}]
+    (t/testing "a door at rest turns around its hinge"
+      (t/is (close-corners? door (corners (objects (board 0 0 400 400)
+                                                   (rect 100 150 200 100 :rotate-y 50 :tilt-origin hinge))
+                                          rect-id))))
+
+    (t/testing "the middle is the origin without one"
+      (t/is (close-corners? (corners (objects (board 0 0 400 400) (rect 100 150 200 100 :rotate-y 50)) rect-id)
+                            (corners (objects (board 0 0 400 400)
+                                              (rect 100 150 200 100 :rotate-y 50 :tilt-origin {:x 0.5 :y 0.5}))
+                                     rect-id))))
+
+    (t/testing "an animation turning it about another pivot starts from where it rests"
+      (doseq [pivot [{:x 0.5 :y 0.5} {:x 1 :y 0} {:x 0 :y 0.5}]]
+        (t/is (close-corners? door (corners (objects (board 0 0 400 400)
+                                                     (rect 100 150 200 100 :rotate-y 50 :tilt-origin hinge
+                                                           :tilt-pivot (assoc pivot :rest-x 0 :rest-y 50)))
+                                            rect-id))
+              (str "pivot " pivot))))
+
+    (t/testing "its origin does not move as it tilts"
+      (t/is (= [0.0 0.0 0.0] (mapv #(mth/precision % 9) (gtl/lift (rect 100 150 200 100 :tilt-origin hinge) 0 0.5 20 50)))))
+
+    (t/testing "the gizmo turns about it"
+      (let [objs (objects (board 0 0 400 400) (rect 100 150 200 100 :rotate-y 50 :tilt-origin hinge))]
+        (t/is (gpt/close? (gpt/point 100 200) (:pivot (gtl/gizmo objs (get objs rect-id) 40))))))))
+
 (t/deftest back-faces
   (let [at-vp (fn [ry & {:as attrs}]
                 (let [objs (objects (board 0 0 400 400)
@@ -436,6 +468,9 @@
     (t/is (cts/valid-shape? (assoc frame :perspective 800)))
     (t/is (cts/valid-shape? (assoc frame :perspective-x 0.25 :perspective-y 1.5)))
     (t/is (cts/valid-shape? (assoc shape :translate-z -40)))
+    (t/is (cts/valid-shape? (assoc shape :tilt-origin {:x 0 :y 0.5})))
+    (t/is (not (cts/valid-shape? (assoc shape :tilt-origin {:x 0}))))
+    (t/is (not (cts/valid-shape? (assoc shape :tilt-origin {:x "0" :y 0.5}))))
     (t/is (cts/valid-shape? (assoc frame :preserve-depth true)))
     (t/is (not (cts/valid-shape? (assoc frame :preserve-depth "yes"))))
     (t/is (not (cts/valid-shape? (assoc frame :perspective-x "0.5"))))

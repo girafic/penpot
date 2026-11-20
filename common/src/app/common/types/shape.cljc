@@ -291,6 +291,10 @@
    [:rotate-x {:optional true} ::sm/safe-number]
    [:rotate-y {:optional true} ::sm/safe-number]
    [:backface-hidden {:optional true} :boolean]
+   ;; The point the 3D rotation turns the layer about, fractions of its
+   ;; box before it turns (see `gtl/tilt-origin`). Absent is the middle.
+   [:tilt-origin {:optional true}
+    [:map [:x ::sm/safe-number] [:y ::sm/safe-number]]]
    ;; How far, px, the layer comes towards the viewer, in the space of its
    ;; parent (see `app.common.geom.tilt`). Absent is in the plane.
    [:translate-z {:optional true} ::sm/safe-number]
@@ -640,7 +644,7 @@
     :remote-synced :shape-ref :touched :blocked :collapsed :locked
     :hidden :masked-group :mask-mode :fills :proportion :proportion-lock :constraints-h
     :constraints-v :fixed-scroll :sticky-scroll :sticky-edge :sticky-offset :r1 :r2 :r3 :r4 :rotation :rotate-x :rotate-y :backface-hidden
-    :translate-z :preserve-depth
+    :tilt-origin :translate-z :preserve-depth
     :opacity :grids :exports
     :strokes :blend-mode :interactions :shadow :blur :background-blur :grow-type :applied-tokens
     :plugin-data})

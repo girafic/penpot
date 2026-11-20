@@ -235,15 +235,16 @@
 
 (defn set-shape-tilt
   "Tilt the current shape as `shape` does: its `:rotate-x`, `:rotate-y`
-  and `:backface-hidden`, around its middle, or, while an animation plays
-  it, around the pivot of `:tilt-pivot` placed where it rests (see
-  `app.common.geom.tilt`)."
+  and `:backface-hidden`, around its origin (`:tilt-origin`), or, while an
+  animation plays it, around the pivot of `:tilt-pivot` placed where it
+  rests (see `app.common.geom.tilt`)."
   [shape]
   (let [rx (or (:rotate-x shape) 0)
         ry (or (:rotate-y shape) 0)
+        [ox oy] (gtl/tilt-origin shape)
         {:keys [x y rest-x rest-y]} (:tilt-pivot shape)]
     (h/call wasm/internal-module "_set_shape_tilt"
-            rx ry (or x 0.5) (or y 0.5) (or rest-x rx) (or rest-y ry)
+            rx ry (or x ox) (or y oy) (or rest-x rx) (or rest-y ry) ox oy
             (true? (:backface-hidden shape)))))
 
 (defn set-shape-depth

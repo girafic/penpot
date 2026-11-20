@@ -189,7 +189,7 @@
         (api/set-shape-trim (:trim-start shape) (:trim-end shape) (:trim-offset shape))
 
         ;; the 3D rotation (Penpot Motion, see `app.common.geom.tilt`)
-        (:rotate-x :rotate-y :backface-hidden :tilt-pivot)
+        (:rotate-x :rotate-y :backface-hidden :tilt-pivot :tilt-origin)
         (api/set-shape-tilt shape)
 
         (:perspective :perspective-x :perspective-y :orthographic)
@@ -354,7 +354,7 @@
   "The properties a setter pushes together (`set-wasm-attr!` sends the
   whole group for any of them), by the one that stands for the group."
   (into {}
-        (for [group [[:rotate-x :rotate-y :backface-hidden :tilt-pivot]
+        (for [group [[:rotate-x :rotate-y :backface-hidden :tilt-pivot :tilt-origin]
                      [:perspective :perspective-x :perspective-y :orthographic]
                      [:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll]
                      [:light :depth-fade :depth-blur :depth-focus]

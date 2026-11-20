@@ -966,7 +966,14 @@
                      (cta/add-keyframe sid {:time 0 :property :x :value 0})
                      (cta/add-keyframe sid {:time 1000 :property :x :value 100}))
             css  (acss/timeline->css move {sid (assoc shape :rotate-x 20)})]
-        (t/is (str/includes? css "rotate(0deg) rotateX(20deg) rotateY(0deg) scale(1, 1);"))))))
+        (t/is (str/includes? css "rotate(0deg) rotateX(20deg) rotateY(0deg) scale(1, 1);"))
+        (t/testing "about its tilt origin"
+          (let [hinged (assoc shape :rotate-y 30 :tilt-origin {:x 0 :y 0.5})]
+            ;; its middle, 50 px right of the hinge, goes 25 px back
+            (t/is (str/includes? (acss/timeline->css move {sid hinged})
+                                 "translate3d(-6.699px, 0px, -25px) rotateX(0deg) rotateY(30deg)"))
+            (t/is (not (str/includes? (acss/timeline->css door {sid hinged}) "translate3d("))
+                  "an animation turning it about the same point needs no lift")))))))
 
 (t/deftest frame-values-are-what-css-plays
   (let [shape  (cts/setup-shape {:type :rect :x 10 :y 20 :width 100 :height 50})

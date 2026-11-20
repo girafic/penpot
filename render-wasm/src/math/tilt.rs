@@ -40,15 +40,17 @@ pub const ORTHOGRAPHIC_DISTANCE: f32 = 1e7;
 /// behind) does not show.
 const MIN_W: f64 = 0.01;
 
-/// The tilt of a layer, degrees, and the pivot it turns around: the middle
-/// of its box at rest; while an animation plays it, the fractions of its box
-/// of its pivot and the tilt it rests at (see `lift`).
+/// The tilt of a layer, degrees, and the pivot it turns around: its origin
+/// at rest (fractions of its box, the middle without one); while an
+/// animation plays it, the fractions of its box of its pivot and the tilt it
+/// rests at about its origin (see `lift`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tilt {
     pub rotate_x: f32,
     pub rotate_y: f32,
     pub pivot: (f32, f32),
     pub rest: (f32, f32),
+    pub origin: (f32, f32),
 }
 
 impl Tilt {
@@ -60,6 +62,7 @@ impl Tilt {
             rotate_y,
             pivot: (0.5, 0.5),
             rest: (rotate_x, rotate_y),
+            origin: (0.5, 0.5),
         }
     }
 
@@ -197,13 +200,14 @@ fn box_point(selrect: &Rect, fx: f64, fy: f64) -> [f64; 3] {
 
 /// How far the point at the fractions `fx`, `fy` of `selrect` moves,
 /// `[dx dy dz]` (dz towards the viewer), when the box tilts by `rest`
-/// around its middle: the place an animation turns it from, around that
-/// point, so that its values at rest show it as it rests.
-pub fn lift(selrect: &Rect, fx: f32, fy: f32, rest: (f32, f32)) -> [f64; 3] {
+/// around its `origin` (fractions of the box): the place an animation turns
+/// it from, around that point, so that its values at rest show it as it
+/// rests.
+pub fn lift(selrect: &Rect, fx: f32, fy: f32, rest: (f32, f32), origin: (f32, f32)) -> [f64; 3] {
     let o = box_point(selrect, fx as f64, fy as f64);
-    let center = box_point(selrect, 0.5, 0.5);
+    let about = box_point(selrect, origin.0 as f64, origin.1 as f64);
     let moved = apply44(
-        &about44(&rotation44(rest.0 as f64, rest.1 as f64), center),
+        &about44(&rotation44(rest.0 as f64, rest.1 as f64), about),
         o,
     );
     [moved[0] - o[0], moved[1] - o[1], moved[2] - o[2]]
@@ -214,7 +218,7 @@ fn tilt44(selrect: &Rect, tilt: &Tilt) -> M44 {
     let rotation = rotation44(tilt.rotate_x as f64, tilt.rotate_y as f64);
     let (fx, fy) = tilt.pivot;
     let o = box_point(selrect, fx as f64, fy as f64);
-    let [dx, dy, dz] = lift(selrect, fx, fy, tilt.rest);
+    let [dx, dy, dz] = lift(selrect, fx, fy, tilt.rest, tilt.origin);
     mul44(
         &translate44(o[0] + dx, o[1] + dy, dz),
         &mul44(&rotation, &translate44(-o[0], -o[1], 0.0)),
@@ -1285,6 +1289,7 @@ mod tests {
             rotate_y: 50.0,
             pivot: (0.0, 0.5),
             rest: (0.0, 0.0),
+            origin: (0.5, 0.5),
         };
         let h = tilt_matrix(
             &selrect,
@@ -1320,6 +1325,7 @@ mod tests {
                 rotate_y: 30.0,
                 pivot,
                 rest: (0.0, 30.0),
+                origin: (0.5, 0.5),
             };
             let h = tilt_matrix(
                 &selrect,
@@ -1330,6 +1336,36 @@ mod tests {
             )
             .unwrap();
             assert_corners(&rest, &corners(&h, 100.0, 150.0, 200.0, 100.0));
+        }
+    }
+
+    #[test]
+    fn a_layer_tilts_about_its_origin() {
+        let selrect = Rect::from_xywh(100.0, 150.0, 200.0, 100.0);
+        let door = [
+            (100.0, 150.0),
+            (224.7635291567927, 156.64272059187087),
+            (224.7635291567927, 243.35727940812916),
+            (100.0, 250.0),
+        ];
+        // at rest about its hinge, and played about any pivot from there
+        for pivot in [(0.0, 0.5), (0.5, 0.5), (1.0, 0.0)] {
+            let tilt = Tilt {
+                rotate_x: 0.0,
+                rotate_y: 50.0,
+                pivot,
+                rest: (0.0, 50.0),
+                origin: (0.0, 0.5),
+            };
+            let h = tilt_matrix(
+                &selrect,
+                &Matrix::default(),
+                &tilt,
+                1000.0,
+                Point::new(200.0, 200.0),
+            )
+            .unwrap();
+            assert_corners(&door, &corners(&h, 100.0, 150.0, 200.0, 100.0));
         }
     }
 

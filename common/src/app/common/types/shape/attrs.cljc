@@ -20,6 +20,7 @@
             :rotate-x
             :rotate-y
             :backface-hidden
+            :tilt-origin
             :translate-z
             :perspective
             :perspective-x
@@ -113,6 +114,7 @@
             :rotate-x
             :rotate-y
             :backface-hidden
+            :tilt-origin
             :translate-z
             :preserve-depth
             :selrect
@@ -160,6 +162,7 @@
            :rotate-x
            :rotate-y
            :backface-hidden
+           :tilt-origin
            :translate-z
            :r1 :r2 :r3 :r4
            :selrect
@@ -227,6 +230,7 @@
              :rotate-x
              :rotate-y
              :backface-hidden
+             :tilt-origin
              :translate-z
              :selrect
              :points
@@ -293,6 +297,7 @@
            :rotate-x
            :rotate-y
            :backface-hidden
+           :tilt-origin
            :translate-z
            :selrect
            :points
@@ -359,6 +364,7 @@
            :rotate-x
            :rotate-y
            :backface-hidden
+           :tilt-origin
            :translate-z
            :selrect
            :points
@@ -449,6 +455,7 @@
             :rotate-x
             :rotate-y
             :backface-hidden
+            :tilt-origin
             :translate-z
             :r1 :r2 :r3 :r4
             :selrect
@@ -494,6 +501,7 @@
               :rotate-x
               :rotate-y
               :backface-hidden
+              :tilt-origin
               :translate-z
               :r1 :r2 :r3 :r4
               :selrect
@@ -561,6 +569,7 @@
            :rotate-x
            :rotate-y
            :backface-hidden
+           :tilt-origin
            :translate-z
            :r1 :r2 :r3 :r4
            :selrect

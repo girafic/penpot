@@ -7436,6 +7436,21 @@ export interface ShapeBase extends PluginData {
   backfaceHidden: boolean;
 
   /**
+   * The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+   * about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+   * is the middle of its left edge, a hinge. `null` is its middle, the
+   * default. Animations turn it about their own pivot, starting from
+   * where it rests. Penpot Motion.
+   *
+   * @example
+   * ```js
+   * card.tiltOrigin = { x: 0, y: 0.5 };
+   * card.rotateY = 60;
+   * ```
+   */
+  tiltOrigin: { x: number; y: number } | null;
+
+  /**
    * The fills applied to the shape.
    */
   fills: Fill[] | 'mixed';
