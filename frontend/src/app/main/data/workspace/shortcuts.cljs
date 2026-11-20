@@ -563,6 +563,13 @@
                           :subsections [:main-menu]
                           :fn #(st/emit! (toggle-layout-flag :rulers))}
 
+   :toggle-gizmo         {:tooltip (ds/shift "R")
+                          :label (fn [] (tr "shortcuts.toggle-gizmo"))
+                          :command "shift+r"
+                          :section [:workspace]
+                          :subsections [:main-menu]
+                          :fn #(st/emit! (toggle-layout-flag :gizmo))}
+
    :select-all           {:tooltip (ds/meta "A")
                           :label (fn [] (tr "shortcuts.select-all"))
                           :command (ds/c-mod "a")

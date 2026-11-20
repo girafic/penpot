@@ -404,6 +404,19 @@
          (tr "workspace.header.menu.show-rules"))]
       [:> shortcuts* {:id :toggle-rulers}]]
 
+     [:> dropdown-menu-item* {:class (stl/css :base-menu-item :submenu-item)
+                              :on-click    toggle-flag
+                              :on-key-down (fn [event]
+                                             (when (kbd/enter? event)
+                                               (toggle-flag event)))
+                              :data-testid "gizmo"
+                              :id          "file-menu-gizmo"}
+      [:span {:class (stl/css :item-name)}
+       (if (contains? layout :gizmo)
+         (tr "workspace.header.menu.hide-gizmo")
+         (tr "workspace.header.menu.show-gizmo"))]
+      [:> shortcuts* {:id :toggle-gizmo}]]
+
 
      [:> dropdown-menu-item* {:class (stl/css :base-menu-item :submenu-item)
                               :on-click    toggle-flag

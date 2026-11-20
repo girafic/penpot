@@ -147,7 +147,8 @@
    :colorpalette :app.main.data.workspace/show-colorpalette?
    :textpalette :app.main.data.workspace/show-textpalette?
    :rulers :app.main.data.workspace/show-rulers?
-   :display-comments :app.main.data.workspace/show-comments?})
+   :display-comments :app.main.data.workspace/show-comments?
+   :gizmo :app.main.data.workspace/show-gizmo?})
 
 (defn load-layout-flags
   "Given the current layout flags, and updates them with the data

@@ -5479,6 +5479,10 @@ msgstr "Go to viewer interactions section"
 msgid "shortcuts.open-viewer"
 msgstr "Go to viewer interactions section"
 
+#: src/app/main/data/workspace/shortcuts.cljs
+msgid "shortcuts.toggle-gizmo"
+msgstr "Show / Hide the 3D handles of flat layers"
+
 msgid "shortcuts.toggle-prototype-preview"
 msgstr "Preview the prototype"
 
@@ -6995,12 +6999,20 @@ msgstr "Hide board names"
 msgid "workspace.header.menu.hide-comments"
 msgstr "Hide comments"
 
+#: src/app/main/ui/workspace/main_menu.cljs
+msgid "workspace.header.menu.hide-gizmo"
+msgstr "Hide 3D handles of flat layers"
+
 #: src/app/main/ui/workspace/main_menu.cljs:401
 msgid "workspace.header.menu.hide-guides"
 msgstr "Hide guides"
 
 msgid "workspace.header.menu.hide-timeline"
 msgstr "Hide animation timeline"
+
+#: src/app/main/ui/workspace/main_menu.cljs
+msgid "workspace.header.menu.show-gizmo"
+msgstr "Show 3D handles of flat layers"
 
 msgid "workspace.header.menu.show-timeline"
 msgstr "Show animation timeline"
