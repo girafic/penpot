@@ -11,6 +11,7 @@
 @use "ds/z-index.scss" as *;
 @use "refactor/common-refactor.scss" as deprecated;
 @use "ds/typography.scss" as t;
+@use "./sidebar/common/range-slider.scss" as rs;
 
 $track-label-width: 300px;
 
@@ -527,68 +528,12 @@ $header-height: $ruler-height + $row-height;
   }
 }
 
-// In the accent colour, with a ring of the background that keeps it apart
-// from the filled track, so it shows in both themes.
-@mixin zoom-thumb {
-  box-sizing: border-box;
-  inline-size: 14px;
-  block-size: 14px;
-  border: 2px solid var(--color-background-primary);
-  border-radius: 50%;
-  background-color: var(--color-accent-primary);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
-}
-
-@mixin zoom-thumb-halo {
-  box-shadow:
-    0 0 0 3px var(--color-accent-primary-muted),
-    0 1px 3px rgb(0 0 0 / 0.25);
-}
-
-// The global input reset (`appearance: none`) hides the native track, so
-// draw it: filled with the accent colour up to the thumb.
+// The zoom, the height of the rows and the volume of a clip (see
+// `range-slider`).
 .zoom-slider {
-  --zoom-fill: 0%;
+  @include rs.range-slider(--zoom-fill);
 
-  appearance: none;
   inline-size: 120px;
-  block-size: 4px;
-  margin: 0;
-  border-radius: 2px;
-  background: linear-gradient(
-    to right,
-    var(--color-accent-primary) var(--zoom-fill),
-    var(--color-background-quaternary) var(--zoom-fill)
-  );
-  cursor: pointer;
-
-  &::-webkit-slider-thumb {
-    @include zoom-thumb;
-
-    appearance: none;
-  }
-
-  &::-moz-range-thumb {
-    @include zoom-thumb;
-  }
-
-  &:hover::-webkit-slider-thumb,
-  &:focus-visible::-webkit-slider-thumb {
-    @include zoom-thumb-halo;
-  }
-
-  &:hover::-moz-range-thumb,
-  &:focus-visible::-moz-range-thumb {
-    @include zoom-thumb-halo;
-  }
-
-  &:focus-visible {
-    outline: none;
-  }
-
-  &::-moz-range-track {
-    background: transparent;
-  }
 }
 
 // shorter in a narrow window (see `.toolbar`)

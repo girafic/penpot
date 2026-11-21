@@ -420,6 +420,63 @@
                             (- (+ vy (or (:camera-y board) 0)))
                             (- (+ d (or (:camera-z board) 0))))]))))
 
+(declare space-chain)
+
+(defn nearest-depth
+  "How far the layers `board` of `objects` sees (see `camera-board`) come
+  towards its viewer at most, px, as they rest: the corners of each
+  through its tilt and depth and those of the 3D space groups it is in
+  (see `space-chain`), the camera aside; 0 while they stay in its plane."
+  [objects board]
+  (let [bid (:id board)]
+    (loop [ids     (seq (:shapes board))
+           nearest 0]
+      (if-let [shape (some->> (first ids) (get objects))]
+        (let [ids     (concat (:shapes shape) (rest ids))
+              m       (when (= bid (:id (camera-board objects shape)))
+                        (first (space-chain objects shape)))
+              nearest (if (some? m)
+                        (reduce (fn [z p]
+                                  (max z (nth (apply44 m [(dm/get-prop p :x) (dm/get-prop p :y) 0]) 2)))
+                                nearest
+                                (:points shape))
+                        nearest)]
+          (recur (seq ids) nearest))
+        (if (seq ids)
+          (recur (next ids) nearest)
+          nearest)))))
+
+(defn perspective-range
+  "How near and how far the viewer of `board` of `objects` (its
+  `:perspective`) makes sense, `{:min :max}` px, as a slider offers it:
+  near, a little in front of its nearest layer (see `nearest-depth`),
+  where nothing reaches the viewer; far, ten times its larger side,
+  where its layers barely show perspective. Within `min-perspective` and
+  `max-perspective`, the far end 4 times the near one at least."
+  [objects board]
+  (let [{:keys [width height]} (:selrect board)
+        side (max (or width 0) (or height 0) 1)
+        near (mth/clamp (+ (nearest-depth objects board) (max 50 (* 0.1 side)))
+                        min-perspective max-perspective)
+        far  (min max-perspective (max (* 4 near) (* 10 side)))]
+    {:min (mth/round near) :max (mth/round far)}))
+
+(defn perspective->share
+  "Where the perspective `distance` lies between the ends of `range` (see
+  `perspective-range`), 0 to 1: by ratio, as the eye sees a change of
+  it, so the near end, where it shows most, has the room."
+  [{lo :min hi :max} distance]
+  (if (<= hi lo)
+    0
+    (/ (mth/log10 (/ (mth/clamp distance lo hi) lo))
+       (mth/log10 (/ hi lo)))))
+
+(defn share->perspective
+  "The perspective at `share` (0 to 1) of `range` (see
+  `perspective->share`), px, whole."
+  [{lo :min hi :max} share]
+  (mth/round (* lo (mth/pow (/ hi lo) (mth/clamp share 0 1)))))
+
 (defn- rotation44
   [rx ry]
   (mul44 (rotate-x44 (or rx 0)) (rotate-y44 (or ry 0))))

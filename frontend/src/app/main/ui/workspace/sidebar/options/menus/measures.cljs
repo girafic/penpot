@@ -39,7 +39,7 @@
    [app.main.ui.icons :as deprecated-icon]
    [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.border-radius :refer  [border-radius-menu*]]
-   [app.main.ui.workspace.sidebar.options.menus.camera :refer [camera-menu*]]
+   [app.main.ui.workspace.sidebar.options.menus.camera :refer [camera-menu* perspective-slider*]]
    [app.main.ui.workspace.sidebar.options.menus.input-wrapper-tokens :refer [numeric-input-wrapper*]]
    [app.main.ui.workspace.sidebar.options.menus.motion :refer [animations-menu* follow-menu* keyframe-diamond* links-menu* outline-row* path-menu* reach-menu* use-section-open wiggle-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.scene :refer [scene-menu*]]
@@ -1400,6 +1400,14 @@
                 :value (when (number? (:perspective values)) (:perspective values))}]
               (when camera-keys?
                 [:> keyframe-diamond* {:properties [:perspective]}])])
+
+           ;; the same, near to far, on a slider whose ends follow the boards
+           [:> perspective-slider* {:ids board-ids
+                                    :value (:perspective values)
+                                    :disabled orthographic?
+                                    :token (get applied-tokens :perspective)
+                                    :on-change on-perspective-change
+                                    :on-detach on-detach-token}]
 
            ;; the vanishing point, in percent of the board
            (for [[attr label icon on-change] [[:perspective-x (tr "workspace.options.vanishing-point-x") "X" on-vanishing-x-change]

@@ -10120,6 +10120,10 @@ msgstr "Hide the back face"
 msgid "workspace.options.perspective"
 msgstr "Perspective"
 
+#: src/app/main/ui/workspace/sidebar/options/menus/camera.cljs
+msgid "workspace.options.perspective.slider"
+msgstr "Perspective, near to far: %s px to %s px"
+
 msgid "workspace.preview.title"
 msgstr "Preview"
 

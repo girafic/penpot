@@ -868,3 +868,37 @@
                                         (rect 300 20 80 60 :rotate-x 40 :rotate-y -65 :translate-z -300))) 0.5)
           "turned and far, off the vanishing point: within 1 %")
     (t/is (mth/close? 50 (size (objects (board 0 0 400 400) (rect 150 150 100 100))) 0.01) "flat")))
+
+;; the slider of the perspective
+
+(t/deftest the-perspective-slider-follows-the-board
+  (t/testing "flat layers: near a tenth of the board, far ten boards"
+    (let [objs (objects (board 0 0 1080 720 :shapes [rect-id]) (rect 100 150 200 100))]
+      (t/is (= 0 (gtl/nearest-depth objs (get objs board-id))))
+      (t/is (= {:min 108 :max 10800} (gtl/perspective-range objs (get objs board-id))))))
+
+  (t/testing "a layer towards the viewer: the near end in front of it"
+    (let [objs  (objects (board 0 0 1080 720 :shapes [rect-id]) (rect 100 150 200 100 :translate-z 300))
+          range (gtl/perspective-range objs (get objs board-id))]
+      (t/is (mth/close? 300 (gtl/nearest-depth objs (get objs board-id))))
+      (t/is (= 408 (:min range)))))
+
+  (t/testing "a tilted layer: its nearest corner"
+    (let [objs (objects (board 0 0 400 400 :shapes [rect-id]) (rect 100 150 200 100 :rotate-y 60))]
+      ;; its left edge comes 100 · sin 60° towards the viewer
+      (t/is (mth/close? 86.6025 (gtl/nearest-depth objs (get objs board-id)) 1e-3))))
+
+  (t/testing "a small board: within the limits, the far end four times the near one"
+    (let [objs (objects (board 0 0 20 20))]
+      (t/is (= {:min 100 :max 400} (gtl/perspective-range objs (get objs board-id)))))))
+
+(t/deftest the-perspective-slider-goes-by-ratio
+  (let [range {:min 100 :max 10000}]
+    (t/is (mth/close? 0 (gtl/perspective->share range 100)))
+    (t/is (mth/close? 0.5 (gtl/perspective->share range 1000)) "the middle of 100 and 10000")
+    (t/is (mth/close? 1 (gtl/perspective->share range 50000)) "beyond the far end, at it")
+    (t/is (mth/close? 0 (gtl/perspective->share range 20)))
+    (t/is (= 1000 (gtl/share->perspective range 0.5)))
+    (t/is (= 100 (gtl/share->perspective range -1)))
+    (doseq [d [100 237 1000 4321 10000]]
+      (t/is (mth/close? d (gtl/share->perspective range (gtl/perspective->share range d)) 1) "there and back"))))

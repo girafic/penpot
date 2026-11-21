@@ -6,6 +6,7 @@
 
 @use "ds/typography.scss" as t;
 @use "ds/_utils.scss" as *;
+@use "../../../sidebar/common/range-slider.scss" as rs;
 
 // The camera of a board (Penpot Motion): rows of the grid of its 3D view,
 // its name on a row of its own, its fields two by two under it, as the
@@ -37,4 +38,24 @@
 .camera-pan,
 .camera-roll {
   grid-column: 2;
+}
+
+// The slider of the perspective, under its field and as wide
+.perspective-slider-row {
+  grid-column: 1 / span 2;
+  display: flex;
+  align-items: center;
+  min-block-size: px2rem(24);
+}
+
+.perspective-slider {
+  @include rs.range-slider;
+
+  inline-size: 100%;
+
+  // an orthographic board sees without perspective
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
 }

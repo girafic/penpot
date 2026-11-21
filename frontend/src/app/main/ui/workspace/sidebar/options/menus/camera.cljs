@@ -10,13 +10,20 @@
   the Design tab."
   (:require-macros [app.main.style :as stl])
   (:require
+   [app.common.data.macros :as dm]
+   [app.common.geom.tilt :as gtl]
+   [app.common.math :as mth]
    [app.common.types.animation :as cta]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.shapes :as dwsh]
+   [app.main.data.workspace.undo :as dwu]
+   [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
    [app.main.ui.workspace.sidebar.options.menus.motion-field :refer [labelled-number*]]
+   [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
+   [goog.events :as events]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
 
@@ -83,3 +90,70 @@
                           :value (get values attr)
                           :keyframes? (some? motion-id)
                           :on-change on-change}])]))
+
+(def ^:private slider-steps
+  "How many steps the perspective slider has from its near end to its far
+  one."
+  1000)
+
+(defn- boards-range
+  "How near and how far the viewer of the boards `ids` of `objects` makes
+  sense (see `gtl/perspective-range`): the nearest of their near ends that
+  keeps every one clear of its layers, the farthest far end."
+  [objects ids]
+  (let [ranges (keep #(some->> (get objects %) (gtl/perspective-range objects)) ids)]
+    (when (seq ranges)
+      (let [near (reduce max (map :min ranges))]
+        {:min near
+         :max (max (reduce max (map :max ranges)) (* 2 near))}))))
+
+(mf/defc perspective-slider*
+  "The perspective of the boards `ids` (`value`, their `:perspective`, a
+  number or `:multiple`) on a slider whose ends follow them (see
+  `gtl/perspective-range`): near, its viewer just clear of their layers,
+  on the left; far, where they barely show perspective, on the right. It
+  moves by ratio, as the eye sees the change. A drag is one undo step;
+  the value goes through `on-change` as the field's does, and a `token`
+  on the perspective is detached first (`on-detach`)."
+  [{:keys [ids value disabled token on-change on-detach]}]
+  (let [range-ref (mf/with-memo [ids]
+                    (l/derived #(boards-range % ids) refs/workspace-page-objects =))
+        range     (mf/deref range-ref)
+        distance  (if (number? value) value gtl/default-perspective)
+        position  (if (some? range)
+                    (dm/str (* slider-steps (gtl/perspective->share range distance)))
+                    "0")
+
+        on-pointer-down
+        (mf/use-fn
+         (fn [_]
+           (let [undo-id (js/Symbol)]
+             (st/emit! (dwu/start-undo-transaction undo-id))
+             (events/listenOnce js/window "pointerup"
+                                #(st/emit! (dwu/commit-undo-transaction undo-id))))))
+
+        on-input
+        (mf/use-fn
+         (mf/deps range token on-change on-detach)
+         (fn [event]
+           (when (some? range)
+             (let [share (/ (js/parseFloat (dom/get-target-val event)) slider-steps)]
+               ;; one token on all of them (`:multiple` where they differ)
+               (when (string? token)
+                 (on-detach token :perspective))
+               (on-change (gtl/share->perspective range share))))))]
+    (when (some? range)
+      [:div {:class (stl/css :perspective-slider-row)}
+       [:input {:type "range"
+                :class (stl/css :perspective-slider)
+                :min 0
+                :max slider-steps
+                :step 1
+                :value position
+                :disabled disabled
+                :style #js {"--range-fill" (dm/str (/ (js/parseFloat position) (/ slider-steps 100)) "%")}
+                :title (tr "workspace.options.perspective.slider" (:min range) (:max range))
+                :aria-label (tr "workspace.options.perspective.slider" (:min range) (:max range))
+                :aria-valuetext (dm/str (mth/round distance) " px")
+                :on-pointer-down on-pointer-down
+                :on-change on-input}]])))
