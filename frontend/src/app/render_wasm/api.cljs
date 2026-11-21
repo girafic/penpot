@@ -3054,47 +3054,62 @@
       (when-let [snapshot wasm/canvas-snapshot]
         (reset! transition-image* snapshot)))))
 
-(defn- read-raster-result
-  "Decode `[len][width][height][bytes]` from a `_render_shape_*` raster call."
-  [offset]
-  (let [heap (mem/get-heap-u8)
-        heapu32 (mem/get-heap-u32)
-        length (aget heapu32 (mem/->offset-32 offset))
-        result (dr/read-image-bytes heap (+ offset 12) length)]
-    (mem/free)
-    result))
+(defn- raster-call
+  "Call the raster function `fname` of WASM (`_render_shape_pixels`,
+  `_render_shape_raster`) for `shape-id` at `scale` as `format`, and read
+  what it gives, `[len][width][height][bytes]`, by `read` (of the heap of
+  bytes, the heap of words, the offset of the result and the index of its
+  first word) before the heap is freed."
+  [fname shape-id scale format read]
+  (when (initialized?)
+    (let [buffer (uuid/get-u32 shape-id)
+          offset (h/call wasm/internal-module fname
+                         (aget buffer 0)
+                         (aget buffer 1)
+                         (aget buffer 2)
+                         (aget buffer 3)
+                         scale
+                         (sr/translate-raster-format format))
+          result (read (mem/get-heap-u8) (mem/get-heap-u32) offset (mem/->offset-32 offset))]
+      (mem/free)
+      result)))
+
+(defn read-raster-bytes
+  "The bytes of a raster result (see `raster-call`): a copy out of the
+  heap of WASM, which the next call may move."
+  [heap heapu32 offset base]
+  (dr/read-image-bytes heap (+ offset 12) (aget heapu32 base)))
+
+(defn read-raster-pixels
+  "A raster result of RGBA (see `raster-call`) as `{:data :width
+  :height}`, `:data` a `Uint8ClampedArray` copied out of the heap."
+  [heap heapu32 offset base]
+  (let [bytes (dr/read-image-bytes heap (+ offset 12) (aget heapu32 base))]
+    {:data   (js/Uint8ClampedArray. (.-buffer ^js bytes))
+     :width  (aget heapu32 (+ base 1))
+     :height (aget heapu32 (+ base 2))}))
+
+(defn read-raster-framebuffer
+  "A raster result of a framebuffer (see `raster-call`): `{:fbo :width
+  :height}`, the GL name in place of the bytes."
+  [_heap heapu32 _offset base]
+  {:fbo    (aget heapu32 (+ base 3))
+   :width  (aget heapu32 (+ base 1))
+   :height (aget heapu32 (+ base 2))})
 
 (defn render-shape-pixels
   "Renders a shape subtree to encoded image bytes on the GPU export surface.
   `format` is :png, :jpeg or :webp; jpeg is flattened onto white on the Rust
   side, since it has no alpha channel."
   [shape-id scale format]
-  (when (initialized?)
-    (let [buffer (uuid/get-u32 shape-id)
-          offset (h/call wasm/internal-module "_render_shape_pixels"
-                         (aget buffer 0)
-                         (aget buffer 1)
-                         (aget buffer 2)
-                         (aget buffer 3)
-                         scale
-                         (sr/translate-raster-format format))]
-      (read-raster-result offset))))
+  (raster-call "_render_shape_pixels" shape-id scale format read-raster-bytes))
 
 (defn render-shape-raster
   "Same output as `render-shape-pixels`, but on a CPU Skia surface (no
   GPU/WebGL). Used when the export exceeds the GPU max texture size — the
   same path the headless exporter uses for wasm rasters."
   [shape-id scale format]
-  (when (initialized?)
-    (let [buffer (uuid/get-u32 shape-id)
-          offset (h/call wasm/internal-module "_render_shape_raster"
-                         (aget buffer 0)
-                         (aget buffer 1)
-                         (aget buffer 2)
-                         (aget buffer 3)
-                         scale
-                         (sr/translate-raster-format format))]
-      (read-raster-result offset))))
+  (raster-call "_render_shape_raster" shape-id scale format read-raster-bytes))
 
 (defn render-shape-rgba
   "The pixels of a shape subtree as `render-shape-pixels` renders it,
@@ -3102,26 +3117,7 @@
   `{:data :width :height}`, `:data` a `Uint8ClampedArray` of RGBA, 8 bits
   a channel, not premultiplied, row by row, as an `ImageData` holds them."
   [shape-id scale]
-  (when (initialized?)
-    (let [buffer  (uuid/get-u32 shape-id)
-          offset  (h/call wasm/internal-module "_render_shape_pixels"
-                          (aget buffer 0)
-                          (aget buffer 1)
-                          (aget buffer 2)
-                          (aget buffer 3)
-                          scale
-                          (sr/translate-raster-format :rgba))
-          heapu32 (mem/get-heap-u32)
-          base    (mem/->offset-32 offset)
-          length  (aget heapu32 base)
-          width   (aget heapu32 (+ base 1))
-          height  (aget heapu32 (+ base 2))
-          ;; a copy, out of the heap of WASM, which the next call may move
-          bytes   (dr/read-image-bytes (mem/get-heap-u8) (+ offset 12) length)]
-      (mem/free)
-      {:data (js/Uint8ClampedArray. (.-buffer ^js bytes))
-       :width width
-       :height height})))
+  (raster-call "_render_shape_pixels" shape-id scale :rgba read-raster-pixels))
 
 (defn render-shape-framebuffer
   "Render a shape subtree as `render-shape-pixels` does and read nothing
@@ -3130,22 +3126,7 @@
   one), for `readback/start-read` to read once the GPU drew it, the
   next frame of an export drawing meanwhile."
   [shape-id scale]
-  (when (initialized?)
-    (let [buffer  (uuid/get-u32 shape-id)
-          offset  (h/call wasm/internal-module "_render_shape_pixels"
-                          (aget buffer 0)
-                          (aget buffer 1)
-                          (aget buffer 2)
-                          (aget buffer 3)
-                          scale
-                          (sr/translate-raster-format :framebuffer))
-          heapu32 (mem/get-heap-u32)
-          base    (mem/->offset-32 offset)
-          result  {:fbo    (aget heapu32 (+ base 3))
-                   :width  (aget heapu32 (+ base 1))
-                   :height (aget heapu32 (+ base 2))}]
-      (mem/free)
-      result)))
+  (raster-call "_render_shape_pixels" shape-id scale :framebuffer read-raster-framebuffer))
 
 (defn get-shape-extrect
   [shape-id]
