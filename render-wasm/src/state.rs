@@ -464,13 +464,12 @@ impl State {
         // area held it (a camera rig of nested 3D groups worked out a 3D
         // space of 3400 layers once more for each of its groups it turned)
         let render_state = get_render_state();
-        let covered = render_state.touched_ids.contains(&id)
-            || (self.keep_planes
-                && std::iter::successors(self.shapes.get(&id).and_then(|s| s.parent_id), |id| {
-                    self.shapes.get(id).and_then(|shape| shape.parent_id)
-                })
-                .take_while(|id| !id.is_nil())
-                .any(|id| render_state.touched_ids.contains(&id)));
+        let covered = touch_covered(
+            &render_state.touched_ids,
+            self.keep_planes,
+            &id,
+            &self.shapes,
+        );
         let prev = if covered {
             None
         } else {
@@ -486,6 +485,26 @@ impl State {
         };
         render_state.mark_touched_with_prev(id, prev);
     }
+}
+
+/// Whether the area the shape `id` covered before its change is counted
+/// already, of the `touched` ones since the tiles were last rebuilt (see
+/// `State::touch_shape`): when it was touched itself (the first area
+/// counts) or, from a 3D setter (`placement`, which moves no layer in or
+/// out of another), when a layer it is in was, whose area held it.
+fn touch_covered(
+    touched: &std::collections::HashSet<Uuid>,
+    placement: bool,
+    id: &Uuid,
+    tree: crate::state::ShapesPoolRef,
+) -> bool {
+    touched.contains(id)
+        || (placement
+            && std::iter::successors(tree.get(id).and_then(|s| s.parent_id), |id| {
+                tree.get(id).and_then(|shape| shape.parent_id)
+            })
+            .take_while(|id| !id.is_nil())
+            .any(|id| touched.contains(&id)))
 }
 
 /// Whether a shape whose parent is `current` takes the one the page gives
@@ -504,6 +523,38 @@ fn takes_parent(interactive: bool, current: Option<Uuid>) -> bool {
 mod tests {
     use super::*;
     use crate::shapes::{Fill, Frame, Group, Rect, SolidColor, Type};
+
+    #[test]
+    fn the_area_a_layer_covered_counts_once_a_layer_it_is_in_counted_it() {
+        let mut pool = ShapesPool::new();
+        pool.initialize(2);
+        let [group_id, rect_id] = [(); 2].map(|_| Uuid::new_v4());
+        pool.add_shape(group_id)
+            .set_shape_type(Type::Group(Group::default()));
+        pool.get_mut(&group_id).expect("group").children = vec![rect_id];
+        let rect = pool.add_shape(rect_id);
+        rect.set_shape_type(Type::Rect(Rect::default()));
+        rect.set_parent(group_id);
+
+        let group_touched = std::collections::HashSet::from([group_id]);
+        assert!(
+            touch_covered(&group_touched, true, &rect_id, &pool),
+            "a 3D setter: the area of its group held it"
+        );
+        assert!(
+            !touch_covered(&group_touched, false, &rect_id, &pool),
+            "any other change: it may have moved out of it"
+        );
+        let rect_touched = std::collections::HashSet::from([rect_id]);
+        assert!(
+            touch_covered(&rect_touched, false, &rect_id, &pool),
+            "the first area counts"
+        );
+        assert!(
+            !touch_covered(&rect_touched, true, &group_id, &pool),
+            "not the other way"
+        );
+    }
 
     #[test]
     fn a_fill_that_closes_a_board_open_in_a_3d_space_moves_what_it_holds() {
@@ -561,7 +612,6 @@ mod tests {
             "its layer lies elsewhere now"
         );
     }
-
 
     #[test]
     fn a_shape_with_no_parent_takes_one_while_a_transform_runs() {

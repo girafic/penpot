@@ -166,6 +166,20 @@ impl PlaneCache {
         }
     }
 
+    /// Starts a frame (see `start_frame`) that `posed` shows posed (a
+    /// playback, a drag) or at rest: some new images, none of what the
+    /// modifiers of `moved` move inside, and none at all at rest (the
+    /// preview of an animation ended, what they show changed meanwhile).
+    pub fn start_posed_frame(&mut self, posed: bool, moved: &[Uuid], tree: ShapesPoolRef) {
+        if !posed {
+            self.clear();
+        }
+        self.start_frame();
+        for id in moved {
+            self.drop_above(id, tree);
+        }
+    }
+
     pub fn clear(&mut self) {
         self.planes.clear();
         self.pixels = 0.0;
@@ -266,6 +280,64 @@ mod tests {
         .expect("tilted");
         let scale = needed_scale(&tilted, &bounds, 1.0).expect("shows");
         assert!(scale > 1.0, "its near side grows: {scale}");
+    }
+
+    /// A board holding a group holding a rect, and a rect beside it.
+    fn nested() -> (crate::state::ShapesPool, [Uuid; 4]) {
+        use crate::shapes::{Frame, Group, Rect, Type};
+        let mut pool = crate::state::ShapesPool::new();
+        pool.initialize(4);
+        let ids = [(); 4].map(|_| Uuid::new_v4());
+        let [board_id, group_id, rect_id, other_id] = ids;
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.children = vec![group_id, other_id];
+        }
+        {
+            let group = pool.add_shape(group_id);
+            group.set_shape_type(Type::Group(Group::default()));
+            group.set_parent(board_id);
+            group.children = vec![rect_id];
+        }
+        for (id, parent) in [(rect_id, group_id), (other_id, board_id)] {
+            let rect = pool.add_shape(id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_parent(parent);
+        }
+        (pool, ids)
+    }
+
+    #[test]
+    fn a_change_drops_the_images_of_the_layers_it_is_in() {
+        let (pool, [_, group_id, rect_id, other_id]) = nested();
+        let mut cache = PlaneCache::default();
+        cache.insert(group_id, plane(8));
+        cache.insert(other_id, plane(8));
+        cache.drop_above(&rect_id, &pool);
+        assert!(cache.get(&group_id).is_none(), "the group shows the rect");
+        assert!(cache.get(&other_id).is_some(), "the layer beside it stays");
+        assert_eq!(cache.pixels, 64.0);
+    }
+
+    #[test]
+    fn a_frame_at_rest_keeps_no_image_and_a_posed_one_those_not_moved() {
+        let (pool, [_, group_id, rect_id, other_id]) = nested();
+        let mut cache = PlaneCache::default();
+        cache.insert(group_id, plane(8));
+        cache.insert(other_id, plane(8));
+        cache.start_posed_frame(true, &[rect_id], &pool);
+        assert!(
+            cache.get(&group_id).is_none(),
+            "a modifier moves the rect in it"
+        );
+        assert!(
+            cache.get(&other_id).is_some(),
+            "the rest stays between frames"
+        );
+        cache.start_posed_frame(false, &[], &pool);
+        assert!(cache.get(&other_id).is_none(), "none at rest");
+        assert_eq!(cache.pixels, 0.0);
     }
 
     fn plane(side: i32) -> Plane {

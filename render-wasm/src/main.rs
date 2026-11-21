@@ -81,18 +81,12 @@ pub extern "C" fn render(timestamp: i32, flags: u8) -> Result<FrameType> {
 fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<FrameType> {
     {
         let render_state = get_render_state();
-        // the images of flat layers (see `render::planes`): some new ones this
-        // frame, none of what a modifier moves inside, and none at all once
-        // nothing is posed any more (the preview of an animation ended)
-        if !render_state.options.is_interactive_transform()
-            && state.shapes.modifier_ids().is_empty()
-        {
-            render_state.planes.clear();
-        }
-        render_state.planes.start_frame();
-        for id in state.shapes.modifier_ids() {
-            render_state.planes.drop_above(id, &state.shapes);
-        }
+        // the images of flat layers (see `render::planes`)
+        let posed = render_state.options.is_interactive_transform()
+            || !state.shapes.modifier_ids().is_empty();
+        render_state
+            .planes
+            .start_posed_frame(posed, state.shapes.modifier_ids(), &state.shapes);
         state.rebuild_touched_tiles();
         // Drain the throttled modifier-tile invalidation accumulated
         // since the previous rAF. set_modifiers skips this work during
