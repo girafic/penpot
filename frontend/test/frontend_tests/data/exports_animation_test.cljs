@@ -1841,6 +1841,32 @@
           (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))
 
+(t/deftest a-board-is-put-back-when-its-first-frame-throws
+  ;; the first frame renders as the export starts: a throw there left the
+  ;; board clipped in WASM
+  (t/async
+    done
+    (let [scene   (export-scene 100)
+          bid     (:bid scene)
+          board   (assoc (get-in scene [:page :objects bid]) :show-content true)
+          scene   (assoc-in scene [:page :objects bid] board)
+          applied (atom [])
+          bridge  (assoc (:bridge scene)
+                         :apply-shape-properties (fn [shape props] (swap! applied conj [(:show-content shape) props]))
+                         :render-shape-rgba (fn [_ _] (throw (ex-info "the GPU is gone" {}))))
+          {:keys [promise]}
+          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+                          {:format :gif :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (not= :ok (:status result)) "the export fails")))
+          (.catch (fn [_] nil))
+          (.finally (fn []
+                      (t/is (= [false [:show-content :selrect]] (first (filter #(= [:show-content :selrect] (second %)) @applied)))
+                            "clipped for the frames")
+                      (t/is (= [true [:show-content :selrect]] (last @applied)) "and put back")
+                      (done)))))))
+
 (t/deftest an-export-reads-each-frame-off-the-gpu-as-the-next-draws
   ;; a frame waits for the GPU no more than the next one takes to draw
   (t/async

@@ -1633,7 +1633,10 @@
       (do
         ;; with the selrect, which drops the box WASM keeps of the board
         (apply-properties (assoc board :show-content false) [:show-content :selrect])
-        (-> (f)
+        ;; `f` in a `then`: one that throws at once (its first frame
+        ;; renders as it is called) puts the board back too
+        (-> (js/Promise.resolve nil)
+            (.then (fn [_] (f)))
             (.finally (fn []
                         (apply-properties board [:show-content :selrect])
                         nil))))
