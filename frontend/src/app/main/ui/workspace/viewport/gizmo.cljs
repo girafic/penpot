@@ -345,25 +345,48 @@
   [on-start on-move on-end pick on-hover]
   (let [drag-ref (mf/use-ref nil)
 
+        ;; the end of a drag, once, whoever hears it first: the part it
+        ;; grabbed, the window (the part can go from under the pointer: a
+        ;; ring of a layer turned flat), a move with no button down, or
+        ;; the gizmo going
+        on-pointer-up
+        (mf/use-fn
+         (mf/deps on-end)
+         (fn [_]
+           (when-let [{:keys [undo-id unlisten]} (mf/ref-val drag-ref)]
+             (mf/set-ref-val! drag-ref nil)
+             (unlisten)
+             (on-end)
+             (st/emit! (dwu/commit-undo-transaction undo-id)))))
+
         on-pointer-down
         (mf/use-fn
-         (mf/deps on-start pick)
+         (mf/deps on-start pick on-pointer-up)
          (fn [event]
            (when (zero? (.-button event))
              (dom/stop-propagation event)
              (dom/prevent-default event)
              (let [target  (dom/get-current-target event)
-                   undo-id (js/Symbol)]
+                   undo-id (js/Symbol)
+                   ended   (fn [_] (on-pointer-up nil))]
                (.setPointerCapture target (.-pointerId event))
-               (mf/set-ref-val! drag-ref {:undo-id undo-id})
+               (.addEventListener js/window "pointerup" ended)
+               (.addEventListener js/window "pointercancel" ended)
+               (mf/set-ref-val! drag-ref
+                                {:undo-id undo-id
+                                 :unlisten (fn []
+                                             (.removeEventListener js/window "pointerup" ended)
+                                             (.removeEventListener js/window "pointercancel" ended))})
                (st/emit! (dwu/start-undo-transaction undo-id))
                (let [point (event->page event)]
                  (on-start (pick (keyword (dom/get-data target "part")) point) point))))))
 
         on-pointer-move
         (mf/use-fn
-         (mf/deps on-move pick on-hover)
+         (mf/deps on-move pick on-hover on-pointer-up)
          (fn [event]
+           (when (and (some? (mf/ref-val drag-ref)) (zero? (.-buttons event)))
+             (on-pointer-up nil))
            (if (some? (mf/ref-val drag-ref))
              (on-move (event->page event) (kbd/shift? event))
              (let [target (dom/get-current-target event)]
@@ -374,16 +397,13 @@
          (mf/deps on-hover)
          (fn [_]
            (when (nil? (mf/ref-val drag-ref))
-             (on-hover nil))))
+             (on-hover nil))))]
 
-        on-pointer-up
-        (mf/use-fn
-         (mf/deps on-end)
-         (fn [_]
-           (when-let [{:keys [undo-id]} (mf/ref-val drag-ref)]
-             (mf/set-ref-val! drag-ref nil)
-             (on-end)
-             (st/emit! (dwu/commit-undo-transaction undo-id)))))]
+    ;; a drag the gizmo leaves (its layers unselected) ends, its undo step
+    ;; closed (`on-end` holds no state that changes)
+    (mf/with-effect []
+      #(on-pointer-up nil))
+
     {:on-pointer-down on-pointer-down
      :on-pointer-move on-pointer-move
      :on-pointer-leave on-pointer-leave
@@ -543,7 +563,10 @@
         board    (mf/with-memo [objects shapes]
                    (some->> (first shapes) (seen-board objects)))
         parts    (shown-parts shapes board always? motion?)
-        rings?   (contains? parts :rings)
+        active*  (mf/use-state nil)
+        active   (deref active*)
+        ;; a ring or the arrow stays while it turns the layers, through flat
+        rings?   (or (contains? parts :rings) (contains? #{:x :y :z :depth} active))
         radius   (shown-radius)
         geometry (mf/with-memo [objects primary zoom rings? radius]
                    (when (and rings? (some? primary))
@@ -573,8 +596,6 @@
                        (gtl/shown-point objects primary (cta/pivot-point timeline primary))
                        (gtl/shown-point objects (untilted primary) (tilt-origin-point primary)))))
 
-        active*  (mf/use-state nil)
-        active   (deref active*)
         hover*   (mf/use-state nil)
         hover    (deref hover*)
         drag-ref (mf/use-ref nil)

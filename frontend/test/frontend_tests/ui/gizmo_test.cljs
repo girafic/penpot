@@ -17,9 +17,15 @@
    [app.common.uuid :as uuid]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.transforms :as dwt]
+   [app.main.data.workspace.undo :as dwu]
+   [app.main.store :as st]
    [app.main.ui.workspace.viewport.gizmo :as gizmo]
    [cljs.test :as t :include-macros true]
-   [potok.v2.core :as ptk]))
+   [cuerdas.core :as str]
+   [frontend-tests.helpers.dom :as thd]
+   [frontend-tests.helpers.mock :as mock]
+   [potok.v2.core :as ptk]
+   [rumext.v2 :as mf]))
 
 (def ^:private board-id (uuid/custom 2 1))
 (def ^:private card-id (uuid/custom 2 2))
@@ -151,3 +157,54 @@
     (t/is (gpt/close? shown (gtl/shown-point objects card hinge)) "where the tilted layer shows it")
     (t/is (= [0 0.5] (gizmo/pivot-fractions objects (gizmo/untilted card) shown false))
           "a drag of it goes back to its place on the layer")))
+
+(defn- pointer!
+  "Dispatch the pointer event `type` at `x`, `y` with `buttons` down on
+  `node` (React reads its type, jsdom has no `PointerEvent`)."
+  [window node type x y buttons]
+  (thd/act #(.dispatchEvent node (new (.-MouseEvent window) type
+                                      #js {:bubbles true :clientX x :clientY y
+                                           :button 0 :buttons buttons}))))
+
+(t/deftest a-ring-stays-while-it-turns-a-layer-flat-and-its-drag-ends-once
+  ;; a ring took the pointer and went as its layer turned flat (at 0): the
+  ;; drag never ended, its undo step stayed open and a later hover turned
+  ;; the layer
+  (let [emitted (atom [])
+        types   #(mapv ptk/type @emitted)
+        count-of (fn [type] (count (filter #(= type %) (types))))]
+    (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events) nil))]
+      (thd/with-dom
+        (fn [{:keys [root document window]}]
+          (set! (.. window -Element -prototype -setPointerCapture) (fn [_]))
+          (set! (.. window -SVGElement -prototype -getScreenCTM) (fn [] nil))
+          (let [render (fn [objects]
+                         (thd/render! root (mf/html [:svg
+                                                     [:> gizmo/gizmo* {:shapes [(get objects card-id)]
+                                                                       :objects objects
+                                                                       :zoom 1
+                                                                       :motion? false
+                                                                       :always? false}]])))
+                ring   #(.querySelector document "polyline[data-part=\"x\"]")
+                _      (render (scene :rotate-x 15))
+                [x y]  (->> (str/split (.getAttribute (ring) "points") #"[ ,]+")
+                            (remove str/blank?)
+                            (take 2)
+                            (map js/parseFloat))]
+            (pointer! window (ring) "pointerdown" x y 1)
+            (t/is (= 1 (count-of ::dwu/start-undo-transaction)))
+            ;; the drag turned the layer flat
+            (render (scene))
+            (t/is (some? (ring)) "the ring stays while it turns the layer")
+            (.dispatchEvent window (new (.-MouseEvent window) "pointerup" #js {:bubbles true}))
+            (t/is (= 1 (count-of ::dwu/commit-undo-transaction)) "its undo step closes")
+            (render (scene))
+            (t/is (nil? (ring)) "then it goes, the layer flat")
+            ;; turned again, a pointer over the ring with no button down
+            (render (scene :rotate-x 15))
+            (reset! emitted [])
+            (pointer! window (ring) "pointermove" (+ x 5) (+ y 5) 0)
+            (t/is (empty? (types)) "turns nothing")
+            (pointer! window (ring) "lostpointercapture" x y 0)
+            (t/is (zero? (count-of ::dwu/commit-undo-transaction)) "and no drag ends twice")))))))
+
