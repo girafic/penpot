@@ -43,6 +43,7 @@
    [app.main.store :as st]
    [app.render-wasm.api :as wasm.api]
    [app.render-wasm.api.fonts :as wasm.fonts]
+   [app.render-wasm.api.readback :as readback]
    [app.render-wasm.gesture :as wasm-gesture]
    [app.render-wasm.modifiers :as wasm.modifiers]
    [app.render-wasm.shape :as wasm.shape]
@@ -70,6 +71,12 @@
    :set-shape-hidden wasm.api/set-shape-hidden
    :render-shape-pixels wasm.api/render-shape-pixels
    :render-shape-rgba wasm.api/render-shape-rgba
+   ;; a frame read off the GPU while the next one draws (see `shot-source`)
+   :render-shape-framebuffer wasm.api/render-shape-framebuffer
+   :start-read readback/start-read
+   :read-ready? readback/ready?
+   :finish-read readback/finish-read
+   :cancel-read readback/cancel-read
    :get-shape-extrect wasm.api/get-shape-extrect
    :shape-to-path wasm.api/shape-to-path
    :text-unit-outlines wasm.api/text-unit-outlines
@@ -138,14 +145,16 @@
 (defn render-shape-at-time
   "Apply the timeline pose at `time` silently, on the way back of
   ping-pong with `back?` (see `ctaf/timeline->modif-tree`), rasterize
-  `shape-id`, then leave WASM on that pose: a PNG, or with `pixels?` its
-  pixels (see `wasm.api/render-shape-rgba`). The caller restores the
-  playhead."
-  [objects timeline shape-id time {:keys [bridge scale back? pixels?] :or {bridge (default-bridge) scale 1}}]
+  `shape-id`, then leave WASM on that pose: a PNG, with `pixels?` its
+  pixels (see `wasm.api/render-shape-rgba`), with `framebuffer?` where
+  they lie on the GPU, unread (see `wasm.api/render-shape-framebuffer`).
+  The caller restores the playhead."
+  [objects timeline shape-id time {:keys [bridge scale back? pixels? framebuffer?] :or {bridge (default-bridge) scale 1}}]
   (apply-pose! objects (ctaf/timeline->modif-tree timeline objects time :back? back?) {:bridge bridge})
-  (if pixels?
-    ((:render-shape-rgba bridge) shape-id scale)
-    ((:render-shape-pixels bridge) shape-id scale :png)))
+  (cond
+    framebuffer? ((:render-shape-framebuffer bridge) shape-id scale)
+    pixels?      ((:render-shape-rgba bridge) shape-id scale)
+    :else        ((:render-shape-pixels bridge) shape-id scale :png)))
 
 (defn shoot-shape-at-rest
   "Rasterize `shape-id` in rest pose, hiding `hide-ids` for the shot:
@@ -1667,6 +1676,9 @@
   The pictures come as pixels from WASM (`:render-shape-rgba` of the
   bridge), with no PNG to encode there and decode here; as PNGs through
   `decode` where the bridge has no pixels or a `decode` is given (tests).
+  Where the bridge reads them off the GPU (`:render-shape-framebuffer`,
+  see `readback`), the next frame draws there while one is read and
+  encoded: a frame of a big 3D scene waited 85 ms for the GPU.
 
   The first picture tells whether a frame has a pixel that is not fully
   opaque (`:transparent?`), unless `alpha?` says so. With
@@ -1675,21 +1687,71 @@
   (see `raster-export`)."
   [{:keys [objects timeline board-id shots bridge on-frame decode scale alpha? check-alpha?]}]
   (let [pixels? (and (nil? decode) (some? (:render-shape-rgba bridge)))
+        gpu?    (and pixels? (some? (:render-shape-framebuffer bridge)) (some? (:start-read bridge)))
         decode  (or decode decode-png)
         scale   (or scale 1)
         extrect (:get-shape-extrect bridge)
         selrect (:selrect (get objects board-id))
+        n       (count shots)
         ;; the box of the picture before, for one without its own
         last-rect (atom nil)
-        shoot   (fn [i]
+        ;; a frame drawn on the GPU ahead, unread: `{:i :read :rect}`
+        ahead   (atom nil)
+        draw    (fn [i]
                   (let [[t back?] (nth shots i)
-                        shot      (render-shape-at-time objects timeline board-id t
-                                                        {:bridge bridge :scale scale :back? back? :pixels? pixels?})
-                        picture   (if pixels? (js/Promise.resolve shot) (decode shot))
-                        ;; where the picture is, as posed
-                        rect      (when extrect (extrect board-id))]
+                        target    (render-shape-at-time objects timeline board-id t
+                                                        {:bridge bridge :scale scale :back? back?
+                                                         :framebuffer? true})]
+                    {:i    i
+                     :read (some-> target ((:start-read bridge)))
+                     ;; where the picture is, as posed
+                     :rect (when extrect (extrect board-id))}))
+        ;; the pixels of a frame drawn by `draw`, once the GPU drew them;
+        ;; the pixels as they are without a read (no framebuffer)
+        drawn   (fn [i {:keys [read rect]}]
+                  (if (nil? read)
+                    (let [[t back?] (nth shots i)]
+                      (js/Promise.resolve
+                       [(render-shape-at-time objects timeline board-id t
+                                              {:bridge bridge :scale scale :back? back? :pixels? true})
+                        (when extrect (extrect board-id))]))
+                    (js/Promise.
+                     (fn [resolve reject]
+                       (let [started (js/Date.now)]
+                         (letfn [(poll []
+                                   (try
+                                     ;; a browser tells the fence passed between its tasks
+                                     (if (or ((:read-ready? bridge) read)
+                                             (> (- (js/Date.now) started) 2000))
+                                       (resolve [((:finish-read bridge) read) rect])
+                                       (.then (yield-to-ui) poll))
+                                     (catch :default cause
+                                       (reject cause))))]
+                           (poll)))))))
+        ;; frame `i` as pixels: drawn ahead or now, the next one drawn on
+        ;; the GPU while this one is read and encoded
+        take-gpu (fn [i]
+                   (let [pending @ahead
+                         taken   (if (= i (:i pending))
+                                   pending
+                                   (do (some-> pending :read ((:cancel-read bridge)))
+                                       (draw i)))]
+                     (reset! ahead (when (< (inc i) n) (draw (inc i))))
+                     (drawn i taken)))
+        shoot   (fn [i]
+                  (let [picture (cond
+                                  gpu?    (take-gpu i)
+                                  pixels? (let [[t back?] (nth shots i)
+                                                shot      (render-shape-at-time objects timeline board-id t
+                                                                                {:bridge bridge :scale scale :back? back? :pixels? true})]
+                                            (js/Promise.resolve [shot (when extrect (extrect board-id))]))
+                                  :else   (let [[t back?] (nth shots i)
+                                                shot      (render-shape-at-time objects timeline board-id t
+                                                                                {:bridge bridge :scale scale :back? back?})
+                                                rect      (when extrect (extrect board-id))]
+                                            (.then (decode shot) (fn [image] [image rect]))))]
                     (-> picture
-                        (.then (fn [image]
+                        (.then (fn [[image rect]]
                                  (when on-frame
                                    (on-frame image rect scale))
                                  (let [rect (or rect @last-rect)]

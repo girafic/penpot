@@ -1841,6 +1841,38 @@
           (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))
 
+(t/deftest an-export-reads-each-frame-off-the-gpu-as-the-next-draws
+  ;; a frame waits for the GPU no more than the next one takes to draw
+  (t/async
+    done
+    (let [scene  (export-scene 100)
+          calls  (:calls scene)
+          drawn  (atom 0)
+          frame  (fn [n] {:data (.fill (js/Uint8ClampedArray. 16) n) :width 2 :height 2})
+          bridge (assoc (:bridge scene)
+                        :render-shape-rgba (fn [_ _] (frame 255))
+                        :render-shape-framebuffer (fn [_ _]
+                                                    (let [n (swap! drawn inc)]
+                                                      (swap! calls conj [:draw n])
+                                                      {:fbo n :width 2 :height 2}))
+                        :start-read (fn [{:keys [fbo]}] {:fbo fbo})
+                        :read-ready? (constantly true)
+                        :finish-read (fn [{:keys [fbo]}]
+                                       (swap! calls conj [:read fbo])
+                                       (frame 255))
+                        :cancel-read (fn [{:keys [fbo]}] (swap! calls conj [:cancel fbo])))
+          {:keys [promise]}
+          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+                          {:format :gif :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= :ok (:status result)))
+                   (t/is (= [[:draw 1] [:draw 2] [:read 1] [:draw 3] [:read 2] [:draw 4] [:read 3] [:read 4]]
+                            (filterv #(and (vector? %) (#{:draw :read :cancel} (first %))) @calls))
+                         "each frame drawn before the one before is read, none drawn twice")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
 (t/deftest the-shots-of-a-raster-export
   (let [{:keys [bid cid]} (test-objects)
         tl    (-> (cta/make-timeline {:board-id bid :duration 1000 :playback :ping-pong})

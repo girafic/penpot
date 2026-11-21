@@ -23,7 +23,10 @@ const MAX_WEBP_SIDE: i32 = 16383;
 /// reads them from here instead of hardcoding the codes. `Rgba` is no
 /// encoding: the pixels as they are (see [`RasterFormat::image_bytes`]),
 /// for a caller that wants pixels (the frames of a video) and would decode
-/// whatever it got.
+/// whatever it got. `Framebuffer` reads nothing: the picture stays on the
+/// GPU, in the framebuffer `render_shape_pixels` names, for the page to
+/// read without waiting for the GPU to draw it (the frames of an export,
+/// the next drawn while one is encoded).
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ToJs)]
 pub enum RasterFormat {
@@ -31,6 +34,7 @@ pub enum RasterFormat {
     Jpeg = 1,
     Webp = 2,
     Rgba = 3,
+    Framebuffer = 4,
 }
 
 impl RasterFormat {
@@ -41,19 +45,21 @@ impl RasterFormat {
             1 => Ok(Self::Jpeg),
             2 => Ok(Self::Webp),
             3 => Ok(Self::Rgba),
+            4 => Ok(Self::Framebuffer),
             _ => Err(Error::CriticalError(format!(
                 "Unknown raster format: {value}"
             ))),
         }
     }
 
-    /// The encoder of this format; `None` for `Rgba`, which encodes nothing.
+    /// The encoder of this format; `None` for `Rgba` and `Framebuffer`,
+    /// which encode nothing.
     pub fn encoded(self) -> Option<skia::EncodedImageFormat> {
         match self {
             Self::Png => Some(skia::EncodedImageFormat::PNG),
             Self::Jpeg => Some(skia::EncodedImageFormat::JPEG),
             Self::Webp => Some(skia::EncodedImageFormat::WEBP),
-            Self::Rgba => None,
+            Self::Rgba | Self::Framebuffer => None,
         }
     }
 
@@ -121,7 +127,7 @@ impl RasterFormat {
 
     pub fn fits_raster(self, width: i32, height: i32) -> bool {
         let max_side = match self {
-            Self::Png | Self::Rgba => MAX_PNG_SIDE,
+            Self::Png | Self::Rgba | Self::Framebuffer => MAX_PNG_SIDE,
             Self::Jpeg => MAX_JPEG_SIDE,
             Self::Webp => MAX_WEBP_SIDE,
         };
@@ -170,4 +176,23 @@ pub fn render_to_raster(
         .ok_or_else(|| Error::CriticalError(format!("{format:?} encode failed")))?;
 
     Ok((data, width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RasterFormat;
+
+    /// The page reads a framebuffer itself: no code of it encodes nor reads
+    /// back, and it fits as the pixels do.
+    #[test]
+    fn a_framebuffer_is_read_by_the_page() {
+        let format = RasterFormat::from_u32(4).expect("a format");
+        assert_eq!(format, RasterFormat::Framebuffer);
+        assert!(format.encoded().is_none());
+        assert_eq!(
+            format.fits_raster(4096, 4096),
+            RasterFormat::Rgba.fits_raster(4096, 4096)
+        );
+        assert!(RasterFormat::from_u32(5).is_err());
+    }
 }

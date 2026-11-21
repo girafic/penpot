@@ -3379,11 +3379,16 @@ impl RenderState {
 
         self.surfaces.flush_and_submit(target_surface);
 
-        let image = self.surfaces.snapshot(target_surface);
-        let data = format
-            .image_bytes(&image, &mut get_gpu_state().context)
-            .unwrap_or_else(|| panic!("{format:?} encode failed"));
-        let skia::ISize { width, height } = image.dimensions();
+        let (data, width, height) = if format == raster::RasterFormat::Framebuffer {
+            self.export_framebuffer(target_surface)
+        } else {
+            let image = self.surfaces.snapshot(target_surface);
+            let data = format
+                .image_bytes(&image, &mut get_gpu_state().context)
+                .unwrap_or_else(|| panic!("{format:?} encode failed"));
+            let skia::ISize { width, height } = image.dimensions();
+            (data, width, height)
+        };
 
         // Restore the workspace render state.
         self.focus_mode = saved_focus_mode;
@@ -3415,6 +3420,22 @@ impl RenderState {
         }
 
         Ok((data, width, height))
+    }
+
+    /// The framebuffer the picture of `target_surface` lies in, for the
+    /// page to read itself (`RasterFormat::Framebuffer`): its GL name, 4
+    /// bytes little-endian (0 without one), and the size of the surface.
+    /// It holds its rows bottom first, premultiplied.
+    fn export_framebuffer(&mut self, target_surface: SurfaceId) -> (Vec<u8>, i32, i32) {
+        let surface = self.surfaces.get_mut(target_surface);
+        let (width, height) = (surface.width(), surface.height());
+        let fbo = skia::gpu::surfaces::get_backend_render_target(
+            surface,
+            skia::surface::BackendHandleAccess::FlushRead,
+        )
+        .and_then(|target| target.gl_framebuffer_info())
+        .map_or(0, |info| info.fboid);
+        (fbo.to_le_bytes().to_vec(), width, height)
     }
 
     /// Anchor the progressive render budget to wall-clock now when the

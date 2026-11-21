@@ -3123,6 +3123,30 @@
        :width width
        :height height})))
 
+(defn render-shape-framebuffer
+  "Render a shape subtree as `render-shape-pixels` does and read nothing
+  back: `{:fbo :width :height}`, the GL name of the framebuffer of WASM
+  the picture lies in (its rows bottom first, premultiplied; 0 without
+  one), for `readback/start-read` to read once the GPU drew it, the
+  next frame of an export drawing meanwhile."
+  [shape-id scale]
+  (when (initialized?)
+    (let [buffer  (uuid/get-u32 shape-id)
+          offset  (h/call wasm/internal-module "_render_shape_pixels"
+                          (aget buffer 0)
+                          (aget buffer 1)
+                          (aget buffer 2)
+                          (aget buffer 3)
+                          scale
+                          (sr/translate-raster-format :framebuffer))
+          heapu32 (mem/get-heap-u32)
+          base    (mem/->offset-32 offset)
+          result  {:fbo    (aget heapu32 (+ base 3))
+                   :width  (aget heapu32 (+ base 1))
+                   :height (aget heapu32 (+ base 2))}]
+      (mem/free)
+      result)))
+
 (defn get-shape-extrect
   [shape-id]
   (when (initialized?)
