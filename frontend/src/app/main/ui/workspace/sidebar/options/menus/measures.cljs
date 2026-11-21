@@ -43,7 +43,7 @@
    [app.main.ui.workspace.sidebar.options.menus.input-wrapper-tokens :refer [numeric-input-wrapper*]]
    [app.main.ui.workspace.sidebar.options.menus.motion :refer [animations-menu* follow-menu* keyframe-diamond* links-menu* outline-row* path-menu* reach-menu* use-section-open wiggle-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.scene :refer [scene-menu*]]
-   [app.main.ui.workspace.sidebar.options.menus.tilt-tool :refer [tilt-tool*]]
+   [app.main.ui.workspace.sidebar.options.menus.tilt-tool :refer [flat-space-note* tilt-tool*]]
    [app.util.dom :as dom]
    [app.util.i18n :as i18n :refer [tr]]
    [clojure.set :as set]
@@ -57,7 +57,7 @@
    :x :y
    :ox :oy
    :rotation
-   :rotate-x :rotate-y :backface-hidden :tilt-origin :translate-z :preserve-depth
+   :rotate-x :rotate-y :backface-hidden :tilt-origin :tilt-hidden :translate-z :preserve-depth
    :perspective :perspective-x :perspective-y :orthographic
    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll
    :light :depth-fade :depth-blur :depth-focus
@@ -177,6 +177,8 @@
                      (get n-values :backface-hidden))
          (identical? (get o-values :tilt-origin)
                      (get n-values :tilt-origin))
+         (identical? (get o-values :tilt-hidden)
+                     (get n-values :tilt-hidden))
          (identical? (get o-values :translate-z)
                      (get n-values :translate-z))
          (identical? (get o-values :preserve-depth)
@@ -680,9 +682,7 @@
                (if (and (some? motion-id)
                         (seq (cta/property-keyframes (deref ref:timeline) motion-id attr)))
                  (st/emit! (dwa/set-value-at-playhead motion-id attr value))
-                 (st/emit! (dwsh/update-shapes ids #(if (mth/almost-zero? value)
-                                                      (dissoc % attr)
-                                                      (assoc % attr value))))))
+                 (st/emit! (dwa/set-tilt-values ids attr value))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{attr}
                                                      :shape-ids ids})))))
@@ -730,6 +730,35 @@
          (mf/deps on-preserve-change)
          (fn [event]
            (on-preserve-change (-> event dom/get-target dom/checked?))))
+
+        ;; what makes the 3D spaces show flat, taken away
+        on-unflatten
+        (mf/use-fn
+         (mf/deps space-ids)
+         #(st/emit! (dwa/unflatten-spaces space-ids)))
+
+        ;; The 3D of the layers shown flat, their tilt and depth kept (see
+        ;; `gtl/hide-tilt`): the eye hides it while some layer shows it,
+        ;; else shows it again; the fields show the kept values dimmed.
+        shows-3d?
+        (some #(let [v (get values %)] (or (= :multiple v) (and (number? v) (not (mth/almost-zero? v)))))
+              gtl/hideable-attrs)
+
+        kept-3d
+        (get values :tilt-hidden)
+
+        kept-3d?
+        (and (some? kept-3d) (not shows-3d?))
+
+        shown-3d
+        (fn [attr]
+          (let [value (get values attr)]
+            (if (and (nil? value) (map? kept-3d)) (get kept-3d attr) value)))
+
+        on-hide-3d
+        (mf/use-fn
+         (mf/deps ids shows-3d?)
+         #(st/emit! (dwa/hide-tilt ids (boolean shows-3d?))))
 
         ;; The drag of the 3D tool: one undo step, both axes at once
         tilt-undo-ref
@@ -1163,8 +1192,8 @@
                                    :applied-tokens applied-tokens}])])
 
      (when (options :tilt)
-       (let [rx (get values :rotate-x)
-             ry (get values :rotate-y)]
+       (let [rx (shown-3d :rotate-x)
+             ry (shown-3d :rotate-y)]
          [:div {:class (stl/css :tilt)}
           (for [[attr value label icon on-change] [[:rotate-x rx (tr "workspace.options.rotate-x") "X°" on-rotate-x-change]
                                                    [:rotate-y ry (tr "workspace.options.rotate-y") "Y°" on-rotate-y-change]]]
@@ -1173,7 +1202,8 @@
               [:div {:key (name attr)
                      :class (stl/css-case :rotate-axis-tokens (nil? motion-id)
                                           :rotate-axis (some? motion-id)
-                                          :with-keyframe (some? motion-id))}
+                                          :with-keyframe (some? motion-id)
+                                          :kept-3d kept-3d?)}
                [:> numeric-input-wrapper*
                 {:on-change on-change
                  :on-detach on-detach-token
@@ -1190,7 +1220,8 @@
                  [:> keyframe-diamond* {:properties [attr]}])]
               [:div {:key (name attr)
                      :class (stl/css-case :rotate-axis true
-                                          :with-keyframe (some? motion-id))
+                                          :with-keyframe (some? motion-id)
+                                          :kept-3d kept-3d?)
                      :title label}
                [:span {:class (stl/css :icon-text)} icon]
                [:> deprecated-input/numeric-input*
@@ -1206,7 +1237,7 @@
           [:> tilt-tool* {:rotate-x rx
                           :rotate-y ry
                           :rotation (get values :rotation)
-                          :translate-z (get values :translate-z)
+                          :translate-z (shown-3d :translate-z)
                           :backface-hidden (:backface-hidden values)
                           :tilt-origin (get values :tilt-origin)
                           :preserve-depth (when (seq space-ids) (get values :preserve-depth))
@@ -1218,15 +1249,18 @@
                           :on-rotation-change on-rotation-change
                           :on-backface-change on-backface-change
                           :on-preserve-change on-preserve-change
-                          :on-origin-change on-origin-change}]]))
+                          :on-origin-change on-origin-change
+                          :space-ids space-ids
+                          :on-unflatten on-unflatten}]]))
 
      (when (options :tilt)
-       (let [z (get values :translate-z)]
+       (let [z (shown-3d :translate-z)]
          [:div {:class (stl/css :depth)}
           (if token-numeric-inputs
             [:div {:class (stl/css-case :rotate-axis-tokens (nil? motion-id)
                                         :rotate-axis (some? motion-id)
-                                        :with-keyframe (some? motion-id))}
+                                        :with-keyframe (some? motion-id)
+                                        :kept-3d kept-3d?)}
              [:> numeric-input-wrapper*
               {:on-change on-depth-change
                :on-detach on-detach-token
@@ -1240,7 +1274,8 @@
              (when motion-id
                [:> keyframe-diamond* {:properties [:translate-z]}])]
             [:div {:class (stl/css-case :rotate-axis true
-                                        :with-keyframe (some? motion-id))
+                                        :with-keyframe (some? motion-id)
+                                        :kept-3d kept-3d?)
                    :title (tr "workspace.options.depth")}
              [:span {:class (stl/css :icon-text)} "Z"]
              [:> deprecated-input/numeric-input*
@@ -1258,7 +1293,23 @@
              [:> checkbox* {:id "preserve-3d"
                             :label (tr "workspace.options.preserve-3d")
                             :checked (true? (get values :preserve-depth))
-                            :on-change on-preserve-check}]])]))
+                            :on-change on-preserve-check}]])
+          (when (or shows-3d? (some? kept-3d))
+            (let [label (if shows-3d?
+                          (tr "workspace.options.tilt-hidden.hide")
+                          (tr "workspace.options.tilt-hidden.show"))]
+              ;; placed by a wrapper: the tooltip wraps the button itself
+              [:div {:class (stl/css :hide-3d)}
+               [:> icon-button* {:variant "ghost"
+                                 :icon (if shows-3d? i/shown i/hide)
+                                 :aria-label label
+                                 :aria-pressed (not shows-3d?)
+                                 :data-testid "hide-3d"
+                                 :on-click on-hide-3d}]]))
+          (when (seq space-ids)
+            [:> flat-space-note* {:ids space-ids
+                                  :class (stl/css :flat-note-row)
+                                  :on-fix on-unflatten}])]))
 
      (when (or (options :clip-content) (options :show-in-viewer))
        [:div {:class (stl/css :clip-show)}

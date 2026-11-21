@@ -248,3 +248,23 @@
   min-inline-size: 0;
   font-variant-numeric: tabular-nums;
 }
+
+// What makes a 3D space show flat, and the button that takes it away
+.flat-note {
+  @include deprecated.body-small-typography;
+
+  display: flex;
+  align-items: center;
+  gap: deprecated.$s-8;
+  min-inline-size: 0;
+  color: var(--color-foreground-secondary);
+}
+
+.flat-note-text {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.flat-note-fix {
+  flex: none;
+}

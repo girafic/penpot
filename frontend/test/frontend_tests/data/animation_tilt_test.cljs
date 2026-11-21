@@ -116,6 +116,68 @@
            (t/is (= {:x 0 :y 0.5} (get-in objects [card :tilt-origin])) "the hinge on the left edge")
            (t/is (not (contains? (get objects other) :tilt-origin)) "the middle is none")))))))
 
+(t/deftest the-3d-of-layers-hides-and-shows-again
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          card  (thi/id :card)
+          other (thi/id :other)]
+      (fths/run-store
+       store done
+       [(dwsh/update-shapes [card other] #(assoc % :rotate-x 20 :rotate-y 30 :translate-z 40))
+        (dwa/hide-tilt [card other] true)
+        (dwa/hide-tilt [other] false)
+        (dwa/set-tilt-values [other] :rotate-x 45)]
+       (fn [state]
+         (let [objects (:objects (thf/current-page (fths/get-file-from-state state)))
+               hidden  (get objects card)
+               edited  (get objects other)]
+           (t/is (= {:rotate-x 20 :rotate-y 30 :translate-z 40} (:tilt-hidden hidden)))
+           (t/is (not (gtl/three-d? hidden)) "it shows flat")
+           (t/is (not (gtl/tilt-hidden? edited)) "shown again")
+           (t/is (= [45 30 40] [(:rotate-x edited) (:rotate-y edited) (:translate-z edited)]))))))))
+
+(t/deftest an-edit-of-a-hidden-3d-shows-it-again
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          other (thi/id :other)]
+      (fths/run-store
+       store done
+       [(dwsh/update-shapes [other] #(assoc % :rotate-x 20 :translate-z 40))
+        (dwa/hide-tilt [other] true)
+        (dwa/tilt-layers [other] nil [0 15])]
+       (fn [state]
+         (let [shape (get-in (thf/current-page (fths/get-file-from-state state)) [:objects other])]
+           (t/is (not (gtl/tilt-hidden? shape)))
+           (t/is (= [nil 15 40] [(:rotate-x shape) (:rotate-y shape) (:translate-z shape)])
+                 "the drag sets the tilt, the depth comes back")))))))
+
+(t/deftest what-flattens-a-3d-space-goes
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          board (thi/id :board-a)]
+      (fths/run-store
+       store done
+       [(dwsh/update-shapes [board] #(assoc % :preserve-depth true :opacity 0.5 :blend-mode :multiply
+                                            :show-content false))
+        (dwa/unflatten-spaces [board])]
+       (fn [state]
+         (let [shape (get-in (thf/current-page (fths/get-file-from-state state)) [:objects board])]
+           (t/is (gtl/three-d-space? shape))
+           (t/is (= [1 :normal true] [(:opacity shape) (:blend-mode shape) (:show-content shape)]))))))))
+
+(t/deftest the-note-lists-what-flattens-the-spaces-once
+  (t/is (= [:clip :opacity :blur]
+           (tilt-tool/flat-reasons [{:type :frame :preserve-depth true :opacity 0.5}
+                                    {:type :group :preserve-depth true :opacity 0.2
+                                     :blur {:value 3 :hidden false}}
+                                    {:type :group :opacity 0.2}]))))
+
 (defn- lit-file
   "Board A lit from the top left (or as `light` says), casting the
   shadows of its layers, with a card whose shadow falls straight down and

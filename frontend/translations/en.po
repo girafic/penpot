@@ -10189,6 +10189,50 @@ msgstr "Preserve 3D"
 msgid "workspace.options.preserve-3d.hint"
 msgstr "What it holds keeps its depth and tilt in one space, drawn back to front. An opacity, a blur, a shadow or a clip flattens it."
 
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat"
+msgstr "Shows flat: %s"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.clip"
+msgstr "clip content"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.mask"
+msgstr "mask"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.opacity"
+msgstr "opacity"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.shadow"
+msgstr "shadow"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.blur"
+msgstr "blur"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.flat.blend"
+msgstr "blend mode"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.fix"
+msgstr "Fix"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.preserve-3d.fix.hint"
+msgstr "Make it a 3D space: all of its content shown, full opacity, shadows and blur hidden (kept), normal blend mode"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/measures.cljs
+msgid "workspace.options.tilt-hidden.hide"
+msgstr "Hide 3D: show the layer flat and keep its tilt and depth"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/measures.cljs
+msgid "workspace.options.tilt-hidden.show"
+msgstr "Show 3D again"
+
 #: src/app/main/ui/workspace/sidebar/options/menus/measures.cljs
 msgid "workspace.options.orthographic"
 msgstr "Orthographic"

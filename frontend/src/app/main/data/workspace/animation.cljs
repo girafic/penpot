@@ -1370,7 +1370,8 @@
   `app.common.geom.tilt`), as a drag of the 3D tool or of the handles on
   the canvas does: an axis the timeline animates for `motion-id` (the
   layer the motion mode shows, nil outside it) takes the value at the
-  playhead; flat is no tilt at all."
+  playhead; flat is no tilt at all. A hidden 3D shows again (see
+  `gtl/hide-tilt`)."
   [ids motion-id [rx ry]]
   (ptk/reify ::tilt-layers
     ptk/WatchEvent
@@ -1380,12 +1381,11 @@
                         (and (some? motion-id)
                              (seq (cta/property-keyframes timeline motion-id attr))))
             tilt      (fn [shape attr value]
-                        (cond
-                          (animated? attr)         shape
-                          (mth/almost-zero? value) (dissoc shape attr)
-                          :else                    (assoc shape attr value)))]
+                        (if (animated? attr)
+                          shape
+                          (gtl/set-tilt-value shape attr value)))]
         (rx/from
-         (cond-> [(dwsh/update-shapes ids #(-> % (tilt :rotate-x rx) (tilt :rotate-y ry)))]
+         (cond-> [(dwsh/update-shapes ids #(-> (gtl/show-tilt %) (tilt :rotate-x rx) (tilt :rotate-y ry)))]
            (animated? :rotate-x) (conj (set-value-at-playhead motion-id :rotate-x rx))
            (animated? :rotate-y) (conj (set-value-at-playhead motion-id :rotate-y ry))))))))
 
@@ -1394,7 +1394,8 @@
   of `values` (id → value), as a drag of the 3D gizmo on the canvas does
   (see `app.main.ui.workspace.viewport.gizmo`): in motion mode
   (`motion?`) a layer whose value the timeline animates takes it at the
-  playhead; none is no value at all."
+  playhead; none is no value at all. A hidden 3D shows again (see
+  `gtl/hide-tilt`)."
   [values motion? attr]
   (ptk/reify ::set-layer-values
     ptk/WatchEvent
@@ -1407,10 +1408,7 @@
         (rx/from
          (cond-> []
            (seq ids)
-           (conj (dwsh/update-shapes ids #(let [value (get values (:id %))]
-                                            (if (mth/almost-zero? value)
-                                              (dissoc % attr)
-                                              (assoc % attr value)))))
+           (conj (dwsh/update-shapes ids #(gtl/set-tilt-value % attr (get values (:id %)))))
 
            (seq animated)
            (into (map #(set-value-at-playhead % attr (get values %))) animated)))))))
@@ -1429,6 +1427,34 @@
                                    #(if middle?
                                       (dissoc % :tilt-origin)
                                       (assoc % :tilt-origin {:x fx :y fy}))))))))
+
+(defn set-tilt-values
+  "Set `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) of the layers
+  `ids` to `value`, as a field of the design tab does: none at 0; a hidden
+  3D shows again (see `gtl/hide-tilt`)."
+  [ids attr value]
+  (ptk/reify ::set-tilt-values
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (dwsh/update-shapes (vec ids) #(gtl/set-tilt-value % attr value))))))
+
+(defn hide-tilt
+  "Show the layers `ids` flat and keep their tilt and depth to come back
+  (`hide?`), or bring them back (see `gtl/hide-tilt`): one undo step."
+  [ids hide?]
+  (ptk/reify ::hide-tilt
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (dwsh/update-shapes (vec ids) (if hide? gtl/hide-tilt gtl/show-tilt))))))
+
+(defn unflatten-spaces
+  "Take away from the groups and boards `ids` set to be 3D spaces what
+  flattens them and can go (see `gtl/unflatten`): one undo step."
+  [ids]
+  (ptk/reify ::unflatten-spaces
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (dwsh/update-shapes (vec ids) gtl/unflatten)))))
 
 (defn move-vanishing-point
   "Move the vanishing point of the board `board-id` to the fractions `[fx

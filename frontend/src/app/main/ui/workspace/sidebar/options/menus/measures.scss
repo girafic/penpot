@@ -376,12 +376,28 @@
 .preserve-depth {
   @include deprecated.body-small-typography;
 
-  grid-column: 2 / -1;
+  grid-column: 2;
   display: flex;
   align-items: center;
   min-inline-size: 0;
   min-block-size: px2rem(32);
   color: var(--color-foreground-secondary);
+}
+
+// The eye that hides the 3D of the layers, at the end of the depth row
+.hide-3d {
+  grid-column: 3;
+  display: flex;
+}
+
+// The tilt and depth a hidden 3D keeps, dimmed in their fields
+.kept-3d {
+  opacity: 0.5;
+}
+
+// What makes a 3D space show flat, across the row
+.flat-note-row {
+  grid-column: 1 / -1;
 }
 
 // Whether a board sees its tilted layers without perspective.

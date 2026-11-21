@@ -11,13 +11,15 @@
   about their horizontal one (X), with Shift in steps of 15°; under it
   the fields of the turn about each axis (Z is the turn in the plane),
   the depth, the pivot the layers turn about in 3D, the back face and, of
-  groups and boards, the 3D space."
+  groups and boards, the 3D space, with what makes it show flat."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data :as d]
    [app.common.data.macros :as dm]
+   [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
+   [app.main.refs :as refs]
    [app.main.ui.components.numeric-input :as deprecated-input]
    [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
@@ -27,6 +29,8 @@
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
+   [cuerdas.core :as str]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
 
 (def ^:private degrees-per-px
@@ -112,6 +116,44 @@
     (map? tilt-origin)        [(or (:x tilt-origin) 0.5) (or (:y tilt-origin) 0.5)]
     :else                     [0.5 0.5]))
 
+(defn flat-reasons
+  "What flattens the groups and boards among `shapes` set to be 3D spaces
+  (see `gtl/flatteners`), each once, in its order."
+  [shapes]
+  (into [] (comp (mapcat gtl/flatteners) (distinct)) shapes))
+
+(defn- flattener-label
+  [kind]
+  (case kind
+    :clip    (tr "workspace.options.preserve-3d.flat.clip")
+    :mask    (tr "workspace.options.preserve-3d.flat.mask")
+    :opacity (tr "workspace.options.preserve-3d.flat.opacity")
+    :shadow  (tr "workspace.options.preserve-3d.flat.shadow")
+    :blur    (tr "workspace.options.preserve-3d.flat.blur")
+    :blend   (tr "workspace.options.preserve-3d.flat.blend")))
+
+(mf/defc flat-space-note*
+  "Under the switch of the 3D space of the groups and boards `ids`: what
+  makes those set to be one show flat (see `flat-reasons`), and a button
+  that takes it away (`on-fix`) unless a mask alone does; nothing when
+  nothing does. `class` places it."
+  [{:keys [ids on-fix class]}]
+  (let [reasons-ref (mf/with-memo [ids]
+                      (l/derived #(flat-reasons (keep (d/getf %) ids)) refs/workspace-page-objects =))
+        reasons     (mf/deref reasons-ref)]
+    (when (seq reasons)
+      [:div {:class (dm/str (stl/css :flat-note) " " class)
+             :role "status"
+             :data-testid "flat-space-note"}
+       [:span {:class (stl/css :flat-note-text)}
+        (tr "workspace.options.preserve-3d.flat" (str/join ", " (map flattener-label reasons)))]
+       (when (some #(not= :mask %) reasons)
+         [:> button* {:variant "secondary"
+                      :class (stl/css :flat-note-fix)
+                      :title (tr "workspace.options.preserve-3d.fix.hint")
+                      :on-click on-fix}
+          (tr "workspace.options.preserve-3d.fix")])])))
+
 (mf/defc tilt-tool*
   "The button of the tool and, open, its pad. `rotate-x`, `rotate-y`,
   `rotation`, `translate-z`, `backface-hidden` and `preserve-depth` are the
@@ -122,10 +164,12 @@
   `on-rotation-change` the turn in the plane, `on-backface-change` and
   `on-preserve-change` the switches; `tilt-origin` is the pivot of the
   selection (see `origin-fractions`), `on-origin-change` takes the
-  fractions `fx`, `fy` of a new one."
+  fractions `fx`, `fy` of a new one; `space-ids` are its groups and
+  boards, `on-unflatten` takes away what makes them show flat (see
+  `flat-space-note*`)."
   [{:keys [rotate-x rotate-y rotation translate-z backface-hidden preserve-depth space?
            tilt-origin on-tilt on-drag-start on-drag-end on-axis-change on-rotation-change
-           on-backface-change on-preserve-change on-origin-change]}]
+           on-backface-change on-preserve-change on-origin-change space-ids on-unflatten]}]
   (let [place*   (mf/use-state nil)
         place    (deref place*)
         open?    (some? place)
@@ -357,4 +401,6 @@
                            :label (tr "workspace.options.preserve-3d")
                            :title (tr "workspace.options.preserve-3d.hint")
                            :checked (true? preserve-depth)
-                           :on-change on-preserve}])]]])]))
+                           :on-change on-preserve}])
+          (when space?
+            [:> flat-space-note* {:ids space-ids :on-fix on-unflatten}])]]])]))
