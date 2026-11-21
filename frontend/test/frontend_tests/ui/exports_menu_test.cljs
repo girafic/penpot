@@ -48,11 +48,11 @@
     (t/is (:disabled? (uea/export-button-state nil "MP4" true))))
   (t/testing "in place"
     (t/is (= {:label ["workspace.options.export.exporting" 3] :action :cancel :disabled? false}
-             (uea/export-button-state {:in-progress true :phase :capture :current 3 :total 90 :percent 3}
+             (uea/export-button-state {:in-progress true :phase :frames :current 3 :total 90 :percent 3}
                                       "MP4" true))
           "how far it is, while it takes the frames")
     (t/is (= {:label ["workspace.options.export.exporting" 85] :action :cancel :disabled? false}
-             (uea/export-button-state {:in-progress true :phase :encode :current 2 :total 90 :percent 85}
+             (uea/export-button-state {:in-progress true :phase :frames :current 77 :total 90 :percent 85}
                                       "MP4" true))
           "then how far it is"))
   (t/testing "in a tab"

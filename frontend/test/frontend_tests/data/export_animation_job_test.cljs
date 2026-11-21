@@ -92,8 +92,8 @@
 (t/deftest the-messages-of-a-job
   (let [message {:type :done :name "Hero" :size 1234 :notes [[:fitted 4092 2302]]}]
     (t/is (= message (job/decode-message (job/encode-message message)))))
-  (t/is (= {:type :progress :phase :capture :current 3 :total 9 :percent 27}
-           (job/decode-message (job/encode-message {:type :progress :phase :capture :current 3 :total 9 :percent 27}))))
+  (t/is (= {:type :progress :phase :frames :current 3 :total 9 :percent 27}
+           (job/decode-message (job/encode-message {:type :progress :phase :frames :current 3 :total 9 :percent 27}))))
   (t/testing "what is no message of a job is ignored"
     (t/is (nil? (job/decode-message (job/encode-message {:type :launch}))))
     (t/is (nil? (job/decode-message "not transit")))
@@ -113,9 +113,9 @@
         (t/is (true? (:opened? heard)))
         (t/is (false? (:offer? heard)))))
     (t/testing "how far it is, frozen and resumed"
-      (let [heard (job/heard progress {:type :progress :phase :capture :current 3 :total 9 :percent 27
+      (let [heard (job/heard progress {:type :progress :phase :frames :current 3 :total 9 :percent 27
                                        :other "not kept"})]
-        (t/is (= [:capture 3 9 27] ((juxt :phase :current :total :percent) heard)))
+        (t/is (= [:frames 3 9 27] ((juxt :phase :current :total :percent) heard)))
         (t/is (nil? (:other heard))))
       (t/is (true? (:paused? (job/heard progress {:type :paused}))))
       (t/is (false? (:paused? (job/heard (assoc progress :paused? true) {:type :resumed})))))

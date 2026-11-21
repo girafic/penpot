@@ -974,7 +974,7 @@
   (let [board  {:x 0 :y 0 :width 4 :height 3}
         frames [(frame 4 3 10) (frame 4 5 20) (frame 5 3 30) (frame 2 2 40)]
         rects  [{:x 0 :y 0} {:x 0 :y -2} {:x -1 :y 0} {:x 1 :y 1}]
-        out    (dea/crop-frames frames rects board 1)]
+        out    (mapv #(dea/crop-frame %1 %2 board 1) frames rects)]
     (t/is (= #{[4 3]} (into #{} (map (juxt :width :height)) out)) "the size of the board")
     (t/is (identical? (first frames) (first out)) "a picture of the board as it is")
     (t/is (= [20 20] [(pixel (nth out 1) 0 0) (pixel (nth out 1) 3 2)]) "what is above it cut")
@@ -983,14 +983,9 @@
                           (pixel (nth out 3) 2 2) (pixel (nth out 3) 3 2)])
           "where the picture does not reach, transparent"))
   (t/testing "at a scale"
-    (let [[out] (dea/crop-frames [(frame 4 4 7)] [{:x 0 :y -0.5}] {:x 0 :y 0 :width 2 :height 1} 2)]
+    (let [out (dea/crop-frame (frame 4 4 7) {:x 0 :y -0.5} {:x 0 :y 0 :width 2 :height 1} 2)]
       (t/is (= [4 2] ((juxt :width :height) out)))
-      (t/is (= [7 7] [(pixel out 0 0) (pixel out 3 1)]))))
-  (t/testing "without boxes or the board: the frames as they are"
-    (let [frames [(frame 2 2 1) (frame 3 1 2)]]
-      (t/is (identical? frames (dea/crop-frames frames [nil nil] {:x 0 :y 0 :width 2 :height 2} 1)))
-      (t/is (identical? frames (dea/crop-frames frames [{:x 0 :y 0} {:x 0 :y 0}] nil 1)))
-      (t/is (= [] (dea/crop-frames [] [] {:x 0 :y 0 :width 2 :height 2} 1))))))
+      (t/is (= [7 7] [(pixel out 0 0) (pixel out 3 1)])))))
 
 (t/deftest estimated-size-is-positive-for-raster
   (t/is (pos? (daf/estimated-size :mp4 100 80 :high 1000 30)))
@@ -1174,7 +1169,7 @@
       (mock/with-mocks
         {dea/run-export (fn [{:keys [board-id on-progress preview?]} params]
                           (swap! calls conj [board-id (:scale params) (:format params) preview?])
-                          (on-progress {:phase :capture :current 1 :total 2})
+                          (on-progress {:phase :frames :current 1 :total 2})
                           {:promise (js/Promise.resolve
                                      (if (= board-id c)
                                        {:status :nothing}
@@ -1189,7 +1184,7 @@
               (.then (fn [result]
                        (t/is (= [[a 2 :gif false] [b 1 :gif false] [c 0.5 :gif false]] @calls)
                              "one after another, each at its scale, with nothing to preview in a ZIP")
-                       (t/is (= [13 47 80] (mapv dea/progress-percent @progress)) "each board its share")
+                       (t/is (= [17 50 83] (mapv dea/progress-percent @progress)) "each board its share")
                        (t/is (= ["Deck" ".zip" "application/zip"] ((juxt :name :ext :mtype) result)))
                        (t/is (= ["Hero.gif" "Hero-2.gif"] (:files result))
                              "what plays nothing left out, a name that comes again numbered")
@@ -1741,7 +1736,7 @@
                    (t/is (= [:ok ".gif" "image/gif"] ((juxt :status :ext :mtype) result)))
                    (t/is (string? (:name result)) "named after the board")
                    (t/is (pos? (.-size (:blob result))))
-                   (t/is (= [:capture :encode] (distinct (map :phase @progress))) "the frames, then their encoding")
+                   (t/is (= [:frames] (distinct (map :phase @progress))) "each frame taken and encoded")
                    (t/is (= 100 (dea/progress-percent (last @progress))) "100 % at the end only")
                    (t/is (every? #(< (dea/progress-percent %) 100) (butlast @progress)))
                    (t/is (some #{[:pixels (:bid scene)]} @(:calls scene)) "through the bridge")
@@ -1786,6 +1781,83 @@
           (.catch (fn [cause]
                     (t/is (= :export-cancelled (:type (ex-data cause))))
                     (t/is (= 1 (count (filter vector? @(:calls scene)))) "one frame taken")))
+          (.finally (finish done))))))
+
+(t/deftest the-shots-of-a-raster-export
+  (let [{:keys [bid cid]} (test-objects)
+        tl    (-> (cta/make-timeline {:board-id bid :duration 1000 :playback :ping-pong})
+                  (cta/add-keyframe cid {:time 0 :property :x :value 10})
+                  (cta/add-keyframe cid {:time 1000 :property :x :value 50}))
+        times [0 500 1000]]
+    (t/is (= [[0 false] [500 false] [1000 false]]
+             (dea/export-shots (assoc tl :playback :loop) times true))
+          "once through")
+    (t/is (= [[0 false] [500 false] [1000 false] [500 false] [0 false]]
+             (dea/export-shots tl times false))
+          "ping-pong: the frames there taken again backwards, as they were")
+    (t/is (= [[0 false] [500 false] [1000 false] [500 false]]
+             (dea/export-shots tl times true))
+          "a loop shows the first next")
+    (t/is (= [[0 false] [500 false] [1000 false] [500 true] [0 true]]
+             (dea/export-shots (cta/set-follow tl (uuid/next) {:leader cid :delay 200}) times false))
+          "where a layer follows another, the way back as it lags")))
+
+(defn- noting-gif
+  "A gifenc encoder that notes each frame it writes in `log`."
+  [log]
+  (fn []
+    #js {:writeFrame (fn [& _] (swap! log conj :write))
+         :finish (fn [])
+         :bytes (fn [] (js/Uint8Array. #js [71 73 70]))}))
+
+(t/deftest an-export-holds-one-frame-at-a-time
+  (t/async
+    done
+    (let [scene (export-scene 300)
+          log   (atom [])
+          {:keys [promise]}
+          (dea/run-export (export-ctx scene
+                                      :gif-encoder (noting-gif log)
+                                      :decode (fn [_]
+                                                (swap! log conj :decode)
+                                                (js/Promise.resolve {:data (js/Uint8ClampedArray. 16)
+                                                                     :width 2 :height 2})))
+                          {:format :gif :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= :ok (:status result)))
+                   (t/is (= 10 (count (filter #{:write} @log))) "300 ms at 30 fps, both ends")
+                   (t/is (= 10 (count (filter #{:decode} @log))) "each frame taken once")
+                   (t/is (every? #(<= % 1)
+                                 (reductions + (map {:decode 1 :write -1} @log)))
+                         "a frame taken once the one before is encoded")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
+(t/deftest a-frame-transparent-later-takes-the-frames-again-transparent
+  (t/async
+    done
+    (let [scene  (export-scene 100)
+          seen   (atom {})
+          taken  (atom 0)
+          {:keys [promise]}
+          (dea/run-export (merge (export-ctx scene
+                                             :decode (fn [_]
+                                                       (let [i (dec (swap! taken inc))]
+                                                         ;; the third frame is the first clear one
+                                                         (js/Promise.resolve
+                                                          {:data (.fill (js/Uint8ClampedArray. 16) (if (= i 2) 0 255))
+                                                           :width 2 :height 2}))))
+                                 (recording-gif seen))
+                          {:format :gif :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= :ok (:status result)))
+                   (t/is (= [nil nil] (take 2 (:quantize @seen))) "opaque, as the first frame")
+                   (t/is (= ["rgba4444" "rgba4444" "rgba4444" "rgba4444"] (drop 2 (:quantize @seen)))
+                         "then each of the 4 frames again, transparent")
+                   (t/is (= 7 @taken) "3 frames until the clear one, then 4")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))
 
 (t/deftest a-markup-export-stops-between-its-pictures-when-cancelled
@@ -1910,9 +1982,8 @@
   (t/is (= {:unavailable? false :notes []} (dea/export-notes {:status :ok}))))
 
 (t/deftest the-percent-of-an-export
-  (t/is (= 0 (dea/progress-percent {:phase :capture :current 0 :total 10})))
-  (t/is (= 40 (dea/progress-percent {:phase :capture :current 5 :total 10})))
-  (t/is (= 90 (dea/progress-percent {:phase :encode :current 5 :total 10})))
+  (t/is (= 0 (dea/progress-percent {:phase :frames :current 0 :total 10})))
+  (t/is (= 50 (dea/progress-percent {:phase :frames :current 5 :total 10})))
   (t/is (= 45 (dea/progress-percent {:phase :layers :current 1 :total 2})))
   (t/is (= 100 (dea/progress-percent {:phase :write :current 1 :total 1})))
   (t/is (= 0 (dea/progress-percent nil))))
@@ -2170,7 +2241,7 @@
                    (t/is (every? #(str/ends-with? % ".jpg") (:files result)))
                    (t/is (= [0x11 0x22 0x33 255] (second (first (filter #(= :put (first %)) @log))))
                          "a JPG on the fill of the board, where the picture is clear")
-                   (t/is (= [:capture :encode] (distinct (map :phase @progress))))
+                   (t/is (= [:frames] (distinct (map :phase @progress))))
                    (t/is (= 100 (dea/progress-percent (last @progress))))))
           (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))

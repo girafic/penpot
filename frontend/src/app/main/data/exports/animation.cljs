@@ -350,23 +350,30 @@
     (throw (ex-info "cancelled" {:type :export-cancelled}))))
 
 (defn- find-transparency
-  "Promise of whether a pixel of `frames` is not fully opaque. Gives the
-  page its turn (`yield`) after each frame it looks through."
+  "Promise of whether a pixel of `frames` (see `exf/frame-source`) is not
+  fully opaque: what the source tells, else what its frames show. Gives
+  the page its turn (`yield`) after each frame it looks through."
   [frames yield cancelled?]
-  (reduce (fn [p image]
-            (.then p (fn [found?]
-                       (or found?
-                           (do (throw-if-cancelled cancelled?)
-                               (let [found? (transparent? (first (image-parts image)))]
-                                 (.then (yield) (constantly found?))))))))
-          (js/Promise.resolve false)
-          frames))
+  (let [{n :count frame :frame told :transparent?} (exf/frame-source frames)]
+    (if (some? told)
+      (js/Promise.resolve (boolean told))
+      (reduce (fn [p i]
+                (.then p (fn [found?]
+                           (or found?
+                               (do (throw-if-cancelled cancelled?)
+                                   (-> (frame i)
+                                       (.then (fn [image]
+                                                (let [found? (transparent? (first (image-parts image)))]
+                                                  (.then (yield) (constantly found?)))))))))))
+              (js/Promise.resolve false)
+              (range n)))))
 
 (defn encode-gif
   "Encode decoded frames with gifenc: a promise of `{:status :ok :blob
   ...}`. `frames` is a seq of ImageData or `{:data :width :height}`
-  maps. It gives the page its turn (`yield`) after each frame, and
-  stops there when `cancelled?`.
+  maps, or a source of them (see `exf/frame-source`). It gives the page
+  its turn (`yield`) after each frame, and stops there when
+  `cancelled?`.
 
   With `keep-alpha?`, frames with a pixel that is not fully opaque keep
   their transparency as a GIF does: a pixel is transparent or opaque
@@ -380,17 +387,20 @@
         yield        (or yield default-yield)
         ^js gif      (encoder)
         delay        (max 1 (mth/round (/ 1000.0 fps)))
-        n            (count frames)]
+        {n :count frame :frame :as source} (exf/frame-source frames)]
     (-> (if keep-alpha?
-          (find-transparency frames yield cancelled?)
+          (find-transparency source yield cancelled?)
           (js/Promise.resolve false))
         (.then
          (fn [alpha?]
-           (reduce (fn [p [i image]]
+           (reduce (fn [p i]
                      (-> p
                          (.then
                           (fn [_]
                             (throw-if-cancelled cancelled?)
+                            (frame i)))
+                         (.then
+                          (fn [image]
                             (let [[data w h] (image-parts image)
                                   ^js palette (if alpha?
                                                 (quantize* data colors #js {:format "rgba4444"
@@ -414,7 +424,7 @@
                             (when on-progress (on-progress (inc i) n))
                             (yield)))))
                    (js/Promise.resolve nil)
-                   (map-indexed vector frames))))
+                   (range n))))
         (.then
          (fn [_]
            (throw-if-cancelled cancelled?)
@@ -1014,13 +1024,14 @@
   `{:status :ok|:unavailable :blob ...}`, with `:audio-dropped true` when
   the browser encodes no audio codec the format carries.
 
-  Frames are composited onto `flatten-bg`. With `keep-alpha?`, the
-  frames of a WebM with a pixel that is not fully opaque keep their
-  transparency instead, when the browser encodes it (see
-  `alpha-video-codecs`)."
+  Frames (or a source of them, see `exf/frame-source`) are composited
+  onto `flatten-bg`. With `keep-alpha?`, the frames of a WebM with a
+  pixel that is not fully opaque keep their transparency instead, when
+  the browser encodes it (see `alpha-video-codecs`)."
   [{:keys [format frames fps bitrate cancelled? on-progress flatten-bg keep-alpha? audio yield]
     :as params}]
   (let [yield           (or yield default-yield)
+        {n :count frame :frame :as frames} (exf/frame-source frames)
         media           (merge (default-media)
                                (select-keys params [:output :mp4-format :webm-format
                                                     :target :sample-source :video-sample
@@ -1034,7 +1045,7 @@
         quality-ctor    (:quality media)
         first-codec     (:first-codec media)
         audio-ctor      (:audio-source media)
-        [_ raw-w raw-h] (when (seq frames) (image-parts (first frames)))
+        [_ raw-w raw-h] (when (pos? n) (image-parts (:first frames)))
         w               (when raw-w (even-dim raw-w))
         h               (when raw-h (even-dim raw-h))]
     (if (or (nil? output-ctor) (nil? format-ctor) (nil? target-ctor)
@@ -1048,7 +1059,6 @@
                          (new format-ctor))
             ^js target (new target-ctor)
             ^js output (new output-ctor #js {:format fmt :target target})
-            n      (count frames)
             dur    (/ 1.0 fps)
             closed (atom 0)
             codecs (if (= format :mp4)
@@ -1093,11 +1103,14 @@
                        (.then
                         (fn [_]
                           (reduce
-                           (fn [p [i image]]
+                           (fn [p i]
                              (-> p
                                  (.then
                                   (fn [_]
                                     (throw-if-cancelled cancelled?)
+                                    (frame i)))
+                                 (.then
+                                  (fn [image]
                                     (let [pixels (frame-pixels image flatten-bg)
                                           yuv    ((if alpha? rgba->i420a rgba->i420)
                                                   (:data pixels)
@@ -1122,7 +1135,7 @@
                                           ;; the page gets its turn
                                           (.then (fn [_] (yield)))))))))
                            (js/Promise.resolve nil)
-                           (map-indexed vector frames))))
+                           (range n))))
                        (.then
                         (fn [_]
                           (.close source)
@@ -1235,9 +1248,10 @@
   the container `avif.js` writes. Returns a promise of `{:status
   :ok|:unavailable :blob ...}`.
 
-  Frames are composited onto `flatten-bg`. With `keep-alpha?`, frames
-  with a pixel that is not fully opaque keep their transparency instead:
-  a second encoder writes their alpha plane to an alpha track."
+  Frames (or a source of them, see `exf/frame-source`) are composited
+  onto `flatten-bg`. With `keep-alpha?`, frames with a pixel that is not
+  fully opaque keep their transparency instead: a second encoder writes
+  their alpha plane to an alpha track."
   [{:keys [frames fps bitrate loop? cancelled? on-progress flatten-bg keep-alpha? yield]
     :as params}]
   (let [yield (or yield default-yield)
@@ -1245,7 +1259,8 @@
         (merge (default-av1)
                (select-keys params [:video-encoder :video-frame :write-avif]))
 
-        [_ raw-w raw-h] (when (seq frames) (image-parts (first frames)))
+        {n :count frame :frame :as frames} (exf/frame-source frames)
+        [_ raw-w raw-h] (when (pos? n) (image-parts (:first frames)))
         w               (when raw-w (even-dim raw-w))
         h               (when raw-h (even-dim raw-h))]
     (if (or (nil? video-encoder) (nil? video-frame) (nil? w))
@@ -1274,7 +1289,6 @@
                         (let [chunks       (atom [])
                               alpha-chunks (atom [])
                               failure      (atom nil)
-                              n            (count frames)
                               flatten-bg   (when-not alpha? flatten-bg)
 
                               ^js encoder
@@ -1296,13 +1310,16 @@
                                 (when-let [cause @failure]
                                   (throw cause)))]
                           (-> (reduce
-                               (fn [p [i image]]
+                               (fn [p i]
                                  (-> p
                                      (.then (fn [_]
                                               (check!)
                                               (js/Promise.all (into-array (map encoder-ready encoders)))))
+                                     (.then (fn [_]
+                                              (check!)
+                                              (frame i)))
                                      (.then
-                                      (fn [_]
+                                      (fn [image]
                                         (check!)
                                         (let [pixels (frame-pixels image flatten-bg)
                                               [data pw ph] ((juxt :data :width :height) pixels)]
@@ -1315,7 +1332,7 @@
                                           (on-progress (inc i) n))
                                         (yield)))))
                                (js/Promise.resolve nil)
-                               (map-indexed vector frames))
+                               (range n))
                               (.then (fn [_] (js/Promise.all (into-array (map #(.flush ^js %) encoders)))))
                               (.then
                                (fn [_]
@@ -1550,39 +1567,31 @@
   [(mth/round (* scale (- (:x selrect) (:x rect))))
    (mth/round (* scale (- (:y selrect) (:y rect))))])
 
-(defn crop-frames
-  "`frames` (ImageData or `{:data :width :height}`, RGBA) cut to the
+(defn crop-frame
+  "`image` (ImageData or `{:data :width :height}`, RGBA) cut to the
   board, its `selrect` at `scale`: the export shows the board only. A
   board that does not clip its layers is pictured as far as they reach,
-  which changes as they move. `rects` are the boxes each picture covers
-  on the canvas (see `wasm.api/get-shape-extrect`), at `scale`; where a
-  picture does not cover the board, it is transparent. Without them,
-  `frames` as they are."
-  [frames rects selrect scale]
-  (if-not (and selrect
-               (= (count rects) (count frames))
-               (every? some? rects))
-    frames
-    (let [width  (mth/round (* scale (:width selrect)))
-          height (mth/round (* scale (:height selrect)))]
-      (mapv (fn [image rect]
-              (let [[data w h] (image-parts image)
-                    [ox oy]    (board-offset selrect rect scale)]
-                (if (and (zero? ox) (zero? oy) (= w width) (= h height))
-                  image
-                  (let [out (js/Uint8ClampedArray. (* 4 width height))
-                        x0  (max 0 ox)
-                        x1  (min w (+ ox width))]
-                    (when (< x0 x1)
-                      (dotimes [row height]
-                        (let [sy (+ oy row)]
-                          (when (and (>= sy 0) (< sy h))
-                            (.set out
-                                  (.subarray data (* 4 (+ x0 (* sy w))) (* 4 (+ x1 (* sy w))))
-                                  (* 4 (+ (- x0 ox) (* row width))))))))
-                    {:data out :width width :height height}))))
-            frames
-            rects))))
+  which changes as they move. `rect` is the box the picture covers on
+  the canvas (see `wasm.api/get-shape-extrect`), at `scale`; where it
+  does not cover the board, it is transparent."
+  [image rect selrect scale]
+  (let [width      (mth/round (* scale (:width selrect)))
+        height     (mth/round (* scale (:height selrect)))
+        [data w h] (image-parts image)
+        [ox oy]    (board-offset selrect rect scale)]
+    (if (and (zero? ox) (zero? oy) (= w width) (= h height))
+      image
+      (let [out (js/Uint8ClampedArray. (* 4 width height))
+            x0  (max 0 ox)
+            x1  (min w (+ ox width))]
+        (when (< x0 x1)
+          (dotimes [row height]
+            (let [sy (+ oy row)]
+              (when (and (>= sy 0) (< sy h))
+                (.set out
+                      (.subarray data (* 4 (+ x0 (* sy w))) (* 4 (+ x1 (* sy w))))
+                      (* 4 (+ (- x0 ox) (* row width))))))))
+        {:data out :width width :height height}))))
 
 (defn- with-board-clipped
   "Call `f`, which returns a promise, while `board` clips its layers in
@@ -1614,48 +1623,74 @@
   (when (and (= :ping-pong (cta/playback-mode timeline)) (ctaf/follows? timeline))
     (cond-> (vec (rest (rseq (vec times)))) repeats? pop)))
 
-(defn- capture-frames
-  "The pictures of the board `board-id` at `times`, then at `back-times`
-  on the way back of ping-pong, decoded, cut to the board (see
-  `with-board-clipped`, `crop-frames`); `on-frame` hears each as it is
-  decoded: the picture, the box it covers (nil without a way to know it)
-  and its scale."
-  [{:keys [objects timeline board-id times back-times bridge cancelled? on-progress on-frame
-           yield decode scale]}]
-  (let [decode   (or decode decode-png)
-        yield    (or yield default-yield)
-        extrect  (:get-shape-extrect bridge)
-        shots    (concat (map vector times (repeat false))
-                         (map vector back-times (repeat true)))
-        n        (count shots)]
-    (with-board-clipped
-      bridge (get objects board-id)
-      (fn []
-        (-> (reduce
-             (fn [p [t back?]]
-               (-> p
-                   (.then
-                    (fn [acc]
-                      (throw-if-cancelled cancelled?)
-                      (let [bytes (render-shape-at-time objects timeline board-id t
-                                                        {:bridge bridge :scale (or scale 1) :back? back?})
-                            ;; where the picture is, as posed
-                            rect  (when extrect (extrect board-id))]
-                        (-> (decode bytes)
-                            (.then (fn [image]
-                                     (when on-frame
-                                       (on-frame image rect (or scale 1)))
-                                     (when on-progress
-                                       (on-progress (inc (count acc)) n))
-                                     (-> (yield)
-                                         (.then (fn [_] (conj acc [image rect]))))))))))))
-             (js/Promise.resolve [])
-             shots)
-            (.then (fn [shots]
-                     (crop-frames (mapv first shots)
-                                  (mapv second shots)
-                                  (:selrect (get objects board-id))
-                                  (or scale 1)))))))))
+(defn export-shots
+  "The pictures a raster export of `timeline` takes, in order: `[time
+  back?]` at `times`, then on the way back of ping-pong those of
+  `back-times` (`back?`, where layers follow others) or, where none
+  follows another, the frames there backwards, as `cta/ping-pong-frames`
+  plays them, a loop (`repeats?`) without the first."
+  [timeline times repeats?]
+  (let [there (mapv #(vector % false) times)]
+    (if-let [back (back-times timeline times repeats?)]
+      (into there (map #(vector % true)) back)
+      (if (= :ping-pong (cta/playback-mode timeline))
+        (cta/ping-pong-frames there repeats?)
+        there))))
+
+(defn- shot-source
+  "A promise of the pictures of the board `board-id` at `shots` (see
+  `export-shots`) as the encoders read them (see `exf/frame-source`):
+  each taken when an encoder asks for it, decoded and cut to the board
+  (see `crop-frame`), and left to go once encoded. The export holds one
+  frame at a time however long it is: a frame of 1080 × 1080 px is
+  4.7 MB decoded. `on-frame` hears each as it is decoded: the picture,
+  the box it covers (nil without a way to know it) and its scale.
+
+  The first picture tells whether a frame has a pixel that is not fully
+  opaque (`:transparent?`), unless `alpha?` says so. With
+  `check-alpha?`, a later picture that has one where the first had none
+  throws `:alpha-later`: the export takes its frames again, transparent
+  (see `raster-export`)."
+  [{:keys [objects timeline board-id shots bridge on-frame decode scale alpha? check-alpha?]}]
+  (let [decode  (or decode decode-png)
+        scale   (or scale 1)
+        extrect (:get-shape-extrect bridge)
+        selrect (:selrect (get objects board-id))
+        ;; the box of the picture before, for one without its own
+        last-rect (atom nil)
+        shoot   (fn [i]
+                  (let [[t back?] (nth shots i)
+                        bytes     (render-shape-at-time objects timeline board-id t
+                                                        {:bridge bridge :scale scale :back? back?})
+                        ;; where the picture is, as posed
+                        rect      (when extrect (extrect board-id))]
+                    (-> (decode bytes)
+                        (.then (fn [image]
+                                 (when on-frame
+                                   (on-frame image rect scale))
+                                 (let [rect (or rect @last-rect)]
+                                   (reset! last-rect rect)
+                                   (if (and (some? selrect) (some? rect))
+                                     (crop-frame image rect selrect scale)
+                                     image)))))))]
+    (.then (shoot 0)
+           (fn [first-image]
+             (let [clear? (or (boolean alpha?)
+                              (transparent? (first (image-parts first-image))))
+                   check? (and check-alpha? (not clear?))]
+               {:count (count shots)
+                :first first-image
+                :transparent? clear?
+                :frame (fn [i]
+                         (if (zero? i)
+                           (js/Promise.resolve first-image)
+                           (cond-> (shoot i)
+                             check?
+                             (.then (fn [image]
+                                      (when (transparent? (first (image-parts image)))
+                                        (throw (ex-info "A frame is transparent where the first is not"
+                                                        {:type :alpha-later})))
+                                      image)))))})))))
 
 (defn- download-blob
   [name ext mtype blob]
@@ -1672,16 +1707,15 @@
 
 (defn progress-percent
   "How far an export is, 0 to 100, from its `progress` (`{:phase :current
-  :total}`): capturing the frames is the first 80 % of a raster export,
-  encoding them the rest; the pictures of the layers are the first 90 %
-  of a markup export, writing the file the rest; mixing and encoding the
-  sound alone all of it. Of several boards (see
-  `run-exports`), the `:board` of `:boards` exporting has its share."
+  :total}`): the frames a raster export takes and encodes one by one are
+  all of it; the pictures of the layers are the first 90 % of a markup
+  export, writing the file the rest; mixing and encoding the sound alone
+  all of it. Of several boards (see `run-exports`), the `:board` of
+  `:boards` exporting has its share."
   [{:keys [phase current total board boards]}]
   (let [f   (if (and (number? total) (pos? total)) (/ (or current 0) total) 0)
         one (case phase
-              :capture (* 80 f)
-              :encode  (+ 80 (* 20 f))
+              :frames  (* 100 f)
               :layers  (* 90 f)
               :write   (+ 90 (* 10 f))
               :sound   (* 100 f)
@@ -1707,11 +1741,90 @@
     (when on-progress
       (on-progress {:phase phase :current current :total total}))))
 
+(defn- encode-frames
+  "A promise of the raster export (see `raster-export`) of the frames
+  `source` (see `exf/frame-source`) as `format`; the rest of `opts` as
+  `raster-export` takes them, `bw` `bh` the size of the frames."
+  [source {:keys [format quality fps scale loop? board timeline sound? bw bh
+                  yield cancelled? make-canvas encoding]
+           :as opts}]
+  (let [title (or (:name board) (:name timeline))
+        base  (safe-filename title "")]
+    (case format
+      :gif (encode-gif (merge (select-keys opts [:gif-encoder :quantize :apply-palette])
+                              {:frames source
+                               :fps fps
+                               :keep-alpha? true
+                               :loop? (boolean loop?)
+                               :colors (cta/gif-colors quality)
+                               :cancelled? cancelled?
+                               :on-progress encoding
+                               :yield yield}))
+      :sequence
+      (let [image (daf/image-format opts)]
+        (exf/encode-sequence
+         {:frames (cond-> source
+                    ;; a JPG has no transparency
+                    (= image :jpg)
+                    (exf/map-frames (fn [frame]
+                                      (let [[data w h] (image-parts frame)]
+                                        (flatten-rgba data w h (board-backdrop board))))))
+          :base base
+          :image-format image
+          :quality quality
+          :cancelled? cancelled?
+          :on-progress encoding
+          :yield yield
+          :make-canvas make-canvas}))
+      :sprite
+      (exf/encode-sprite {:frames source
+                          :base base
+                          :name title
+                          :layout (daf/sprite-layout opts)
+                          :scale scale
+                          :frame-ms (exf/frame-ms (:duration timeline) fps)
+                          :fps fps
+                          :loop? (boolean loop?)
+                          :cancelled? cancelled?
+                          :on-progress encoding
+                          :yield yield
+                          :make-canvas make-canvas})
+      :avif (encode-avif {:frames source
+                          :fps fps
+                          :bitrate (avif-bitrate bw bh quality)
+                          :loop? (boolean loop?)
+                          :flatten-bg (board-backdrop board)
+                          :keep-alpha? true
+                          :cancelled? cancelled?
+                          :on-progress encoding
+                          :yield yield})
+      (:mp4 :webm)
+      (-> (if sound?
+            (export-audio timeline (:count source) fps)
+            (js/Promise.resolve nil))
+          (.then
+           (fn [sound]
+             (encode-video {:format format
+                            :frames source
+                            :fps fps
+                            :bitrate (cta/video-bitrate bw bh quality)
+                            :flatten-bg (board-backdrop board)
+                            :keep-alpha? true
+                            :audio sound
+                            :cancelled? cancelled?
+                            :on-progress encoding
+                            :yield yield})))))))
+
 (defn- raster-export
   "A promise of the raster export (`:mp4` `:webm` `:gif` `:avif`
-  `:sequence` `:sprite`) of `opts` (see `run-export`)."
+  `:sequence` `:sprite`) of `opts` (see `run-export`). Each frame is
+  taken as its encoder asks for it and goes once encoded (see
+  `shot-source`): a long export needs no more memory than a short one.
+  A frame with a pixel that is not fully opaque where the first had
+  none takes the frames again, transparent, for the formats that keep
+  transparency."
   [{:keys [page files board-id format quality fps scale loop? audio? bridge
-           decode yield on-progress on-frame cancelled? make-canvas]
+           decode on-progress on-frame]
     :or {audio? true}
     :as opts}]
   (let [tl       (dwa/board-export-timeline page files board-id)
@@ -1726,8 +1839,7 @@
         ;; videos and image sequences do not loop, so they end on the
         ;; first frame
         repeats? (and loop? (contains? #{:gif :avif :sprite} format))
-        back     (back-times tl times repeats?)
-        encoding (phase-progress on-progress :encode)]
+        shots    (export-shots tl times repeats?)]
     (when sound?
       (prefetch-audio! tl))
     ;; An MP4 larger than the browser encodes is made as large as it does
@@ -1739,91 +1851,35 @@
          (fn [fit]
            (if (nil? fit)
              {:status :unavailable}
-             (let [bw (* bw fit)
-                   bh (* bh fit)]
-               (-> (capture-frames {:objects objects
-                                    :timeline tl
-                                    :board-id board-id
-                                    :times times
-                                    :back-times back
-                                    :bridge bridge
-                                    :cancelled? cancelled?
-                                    :on-progress (phase-progress on-progress :capture)
-                                    :on-frame on-frame
-                                    :yield yield
-                                    :decode decode
-                                    :scale (* scale fit)})
-                   (.then
-                    (fn [frames]
-                      (cond-> frames
-                        (and (= :ping-pong (cta/playback-mode tl)) (nil? back))
-                        (cta/ping-pong-frames repeats?))))
-                   (.then
-                    (fn [frames]
-                      (case format
-                        :gif (encode-gif (merge (select-keys opts [:gif-encoder :quantize :apply-palette])
-                                                {:frames frames
-                                                 :fps fps
-                                                 :keep-alpha? true
-                                                 :loop? (boolean loop?)
-                                                 :colors (cta/gif-colors quality)
-                                                 :cancelled? cancelled?
-                                                 :on-progress encoding
-                                                 :yield yield}))
-                        :sequence
-                        (let [image (daf/image-format opts)]
-                          (exf/encode-sequence
-                           {:frames (cond->> frames
-                                      ;; a JPG has no transparency
-                                      (= image :jpg)
-                                      (mapv (fn [frame]
-                                              (let [[data w h] (image-parts frame)]
-                                                (flatten-rgba data w h (board-backdrop board))))))
-                            :base (safe-filename (or (:name board) (:name tl)) "")
-                            :image-format image
-                            :quality quality
-                            :cancelled? cancelled?
-                            :on-progress encoding
-                            :yield yield
-                            :make-canvas make-canvas}))
-                        :sprite
-                        (exf/encode-sprite {:frames frames
-                                            :base (safe-filename (or (:name board) (:name tl)) "")
-                                            :name (or (:name board) (:name tl))
-                                            :layout (daf/sprite-layout opts)
-                                            :scale scale
-                                            :frame-ms (exf/frame-ms (:duration tl) fps)
-                                            :fps fps
-                                            :loop? (boolean loop?)
-                                            :cancelled? cancelled?
-                                            :on-progress encoding
-                                            :yield yield
-                                            :make-canvas make-canvas})
-                        :avif (encode-avif {:frames frames
-                                            :fps fps
-                                            :bitrate (avif-bitrate bw bh quality)
-                                            :loop? (boolean loop?)
-                                            :flatten-bg (board-backdrop board)
-                                            :keep-alpha? true
-                                            :cancelled? cancelled?
-                                            :on-progress encoding
-                                            :yield yield})
-                        (:mp4 :webm)
-                        (-> (if sound?
-                              (export-audio tl (count frames) fps)
-                              (js/Promise.resolve nil))
-                            (.then
-                             (fn [sound]
-                               (encode-video {:format format
-                                              :frames frames
-                                              :fps fps
-                                              :bitrate (cta/video-bitrate bw bh quality)
-                                              :flatten-bg (board-backdrop board)
-                                              :keep-alpha? true
-                                              :audio sound
-                                              :cancelled? cancelled?
-                                              :on-progress encoding
-                                              :yield yield})))))))
+             (let [bw     (* bw fit)
+                   bh     (* bh fit)
+                   encode (fn [alpha?]
+                            (-> (shot-source {:objects objects
+                                              :timeline tl
+                                              :board-id board-id
+                                              :shots shots
+                                              :bridge bridge
+                                              :on-frame on-frame
+                                              :decode decode
+                                              :scale (* scale fit)
+                                              :alpha? alpha?
+                                              :check-alpha? (contains? #{:webm :gif :avif} format)})
+                                (.then #(encode-frames % (assoc opts
+                                                                :board board
+                                                                :timeline tl
+                                                                :sound? sound?
+                                                                :scale scale
+                                                                :bw bw
+                                                                :bh bh
+                                                                :encoding (phase-progress on-progress :frames))))))]
+               (-> (with-board-clipped
+                     bridge board
+                     (fn []
+                       (-> (encode false)
+                           (.catch (fn [cause]
+                                     (if (= :alpha-later (:type (ex-data cause)))
+                                       (encode true)
+                                       (throw cause)))))))
                    (.then
                     (fn [result]
                       (cond-> (assoc result :name (or (:name board) (:name tl)))

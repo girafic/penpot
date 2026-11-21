@@ -100,7 +100,7 @@
       (-> (hello scene)
           (.then (fn [_] (thj/wait-until #(:opened? (export-state)))))
           (.then (fn [_]
-                   (post {:type :progress :phase :capture :current 4 :total 10 :percent 40})
+                   (post {:type :progress :phase :frames :current 4 :total 10 :percent 40})
                    (thj/wait-until #(= 40 (:percent (export-state))))))
           (.then (fn [_]
                    (post {:type :paused})

@@ -56,6 +56,31 @@
     [(:data image) (:width image) (:height image)]
     [(.-data image) (.-width image) (.-height image)]))
 
+(defn frame-source
+  "The frames of an export as the encoders read them, one at a time:
+  `{:count :first :frame}`, `:frame` a function of the index of a frame
+  that returns a promise of it (decoded, RGBA), `:first` the first one,
+  which tells their size. A source may tell `:transparent?`, whether a
+  pixel of a frame is not fully opaque; where it does not, an encoder
+  that keeps transparency looks through the frames. `frames` is a source
+  already (a map), or the frames themselves, in memory."
+  [frames]
+  (if (map? frames)
+    frames
+    (let [frames (vec frames)]
+      {:count (count frames)
+       :first (first frames)
+       :frame #(js/Promise.resolve (nth frames %))})))
+
+(defn map-frames
+  "The source of `frames` (see `frame-source`) with `f` applied to each
+  frame as it is read."
+  [frames f]
+  (let [{:keys [frame] :as source} (frame-source frames)]
+    (-> source
+        (update :first #(some-> % f))
+        (assoc :frame #(.then (frame %) f)))))
+
 (defn- image-data
   "`image` (ImageData or `{:data :width :height}`, RGBA) as an
   `ImageData`, which a canvas draws; as an object of its parts where
@@ -128,15 +153,16 @@
 
 (defn encode-sequence
   "A promise of the image sequence of `frames` (decoded, RGBA; JPG ones
-  flattened already): each a picture of `image-format` (`:png` `:jpg`
-  `:webp`) at `quality`, named after `base` (see `frame-names`), in a
-  ZIP (see `zip-result`). `on-progress` hears each picture written;
-  `cancelled?` stops it at the next one; `make-canvas` (`[width height]`)
-  replaces the canvas it draws them on (in tests)."
+  flattened already; see `frame-source`): each a picture of
+  `image-format` (`:png` `:jpg` `:webp`) at `quality`, named after
+  `base` (see `frame-names`), in a ZIP (see `zip-result`). `on-progress`
+  hears each picture written; `cancelled?` stops it at the next one;
+  `make-canvas` (`[width height]`) replaces the canvas it draws them on
+  (in tests)."
   [{:keys [frames base image-format quality cancelled? on-progress yield make-canvas]}]
   (let [make-canvas (or make-canvas default-canvas)
         yield       (or yield #(js/Promise.resolve nil))
-        n           (count frames)
+        {n :count frame :frame} (frame-source frames)
         mtype       (get image-mtypes image-format "image/png")
         quality     (get image-qualities quality 0.92)
         canvas      (atom nil)
@@ -150,15 +176,16 @@
                                          (reset! canvas (make-canvas w h))))]
                         (.putImageData (.getContext c "2d") data 0 0)
                         (canvas-blob c mtype quality)))]
-    (-> (reduce (fn [p [i image]]
+    (-> (reduce (fn [p i]
                   (.then p (fn [blobs]
                              (cancelled! cancelled?)
-                             (-> (draw image)
+                             (-> (frame i)
+                                 (.then draw)
                                  (.then (fn [blob]
                                           (when on-progress (on-progress (inc i) n))
                                           (.then (yield) (fn [_] (conj blobs blob)))))))))
                 (js/Promise.resolve [])
-                (map-indexed vector frames))
+                (range n))
         (.then (fn [blobs]
                  (let [format  (if (seq blobs) (blob-image-format (first blobs) image-format) image-format)
                        entries (mapv vector (frame-names base n (get image-exts format ".png")) blobs)]
@@ -263,7 +290,7 @@
 
 (defn encode-sprite
   "A promise of the sprite sheet of `frames` (decoded, RGBA, each as large
-  as the board at `scale`), laid out as `layout` (see `cta/sprite-grid`):
+  as the board at `scale`; see `frame-source`), laid out as `layout` (see `cta/sprite-grid`):
   its PNG, JSON (see `sprite-json`) and CSS (see `sprite-css`) after
   `base`, each frame shown `frame-ms`, in a ZIP (see `zip-result`) with
   the PNG to preview (`:preview-blob`, `:preview-ext`). It throws when
@@ -274,8 +301,8 @@
   [{:keys [frames base name layout scale frame-ms fps loop? cancelled? on-progress yield make-canvas]}]
   (let [make-canvas (or make-canvas default-canvas)
         yield       (or yield #(js/Promise.resolve nil))
-        n           (count frames)
-        [_ cell-w cell-h] (image-parts (first frames))
+        {n :count frame :frame first-frame :first} (frame-source frames)
+        [_ cell-w cell-h] (image-parts first-frame)
         grid        (cta/sprite-grid n cell-w cell-h layout)]
     (if (cta/sprite-too-large? grid)
       (js/Promise.reject
@@ -287,14 +314,17 @@
             image      (str base ".png")
             sheet      {:base base :name name :image image :grid grid :cell-w cell-w :cell-h cell-h
                         :frame-ms frame-ms :fps fps :scale (or scale 1) :loop? loop? :n n}]
-        (-> (reduce (fn [p [i frame [column row]]]
-                      (.then p (fn [_]
-                                 (cancelled! cancelled?)
-                                 (.putImageData ctx (image-data frame) (* column cell-w) (* row cell-h))
-                                 (when on-progress (on-progress (inc i) n))
-                                 (yield))))
+        (-> (reduce (fn [p [i [column row]]]
+                      (-> p
+                          (.then (fn [_]
+                                   (cancelled! cancelled?)
+                                   (frame i)))
+                          (.then (fn [image]
+                                   (.putImageData ctx (image-data image) (* column cell-w) (* row cell-h))
+                                   (when on-progress (on-progress (inc i) n))
+                                   (yield)))))
                     (js/Promise.resolve nil)
-                    (map vector (range) frames (sprite-cells n (:columns grid))))
+                    (map-indexed vector (sprite-cells n (:columns grid))))
             (.then (fn [_] (canvas-blob canvas "image/png" 1)))
             (.then (fn [png]
                      (let [entries [[image png]
