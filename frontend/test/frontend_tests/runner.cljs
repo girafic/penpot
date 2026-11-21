@@ -214,6 +214,7 @@
    [frontend-tests.ui.offset-lines-menu-test]
    [frontend-tests.ui.organization-team-switch-test]
    [frontend-tests.ui.perspective-slider-test]
+   [frontend-tests.ui.phone-canvas-test]
    [frontend-tests.ui.phone-sheet-test]
    [frontend-tests.ui.prototype-preview-test]
    [frontend-tests.ui.root-attribute-test]
@@ -463,6 +464,7 @@
    'frontend-tests.ui.gizmo-test
    'frontend-tests.ui.measures-3d-test
    'frontend-tests.ui.perspective-slider-test
+   'frontend-tests.ui.phone-canvas-test
    'frontend-tests.ui.phone-sheet-test
    'frontend-tests.ui.drawarea-test
    'frontend-tests.ui.ds-controls-numeric-input-test
