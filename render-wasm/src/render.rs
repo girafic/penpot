@@ -787,6 +787,30 @@ fn cut_clip_path(bounds: &Rect, transform: &Matrix) -> Option<skia::Path> {
     })
 }
 
+/// Whether a layer `element` holds, as deep as they go, leaves its plane
+/// (see `RenderState::holds_three_d`), kept in `cache` by the group.
+fn holds_three_d(cache: &mut HashMap<Uuid, bool>, element: &Shape, tree: ShapesPoolRef) -> bool {
+    if let Some(holds) = cache.get(&element.id) {
+        return *holds;
+    }
+    let mut holds = false;
+    for id in element.children_ids_iter(false) {
+        let Some(child) = tree.get(id) else {
+            continue;
+        };
+        if child.is_tilted()
+            || child.translate_z.abs() > 1e-6
+            || child.text_units.is_some()
+            || holds_three_d(cache, child, tree)
+        {
+            holds = true;
+            break;
+        }
+    }
+    cache.insert(element.id, holds);
+    holds
+}
+
 /// Children bottom to top, in the same order the GPU renderer paints them.
 pub(crate) fn children_paint_order(tree: ShapesPoolRef, element: &Shape) -> Vec<Uuid> {
     let mut ids = sort_z_index(tree, element, element.children_ids(false));
@@ -956,6 +980,9 @@ pub(crate) struct RenderState {
     /// are seen from this pass (see `Shape::unit_distance`), found with
     /// their tilts.
     unit_distances: HashMap<Uuid, Option<f32>>,
+    /// Whether what a group holds leaves its plane, this pass (see
+    /// `holds_three_d`).
+    holds_three_d: HashMap<Uuid, bool>,
     /// How the light and the depth cues of their boards show the shapes this
     /// pass (see `Shape::scene_effects`), found with their tilts.
     scene: scene::SceneCache,
@@ -1185,6 +1212,7 @@ impl RenderState {
             moving_shadow_cache: shadows::MovingShadowCache::new(),
             tilt_projections: HashMap::default(),
             unit_distances: HashMap::default(),
+            holds_three_d: HashMap::default(),
             scene: scene::SceneCache::default(),
             tilt_stop: None,
             planes: planes::PlaneCache::default(),
@@ -3620,6 +3648,7 @@ impl RenderState {
         self.preview_mode = saved_preview_mode;
         self.tilt_stop = saved_tilt_stop;
         self.tilt_projections.clear();
+        self.holds_three_d.clear();
         self.unit_distances.clear();
         self.scene.clear();
 
@@ -3747,6 +3776,15 @@ impl RenderState {
             && element.tilt_matrix(tree).is_some()
     }
 
+    /// Whether a layer `element` holds, as deep as they go, leaves its plane:
+    /// one tilted, in depth, or a text whose units turn in 3D. An image of
+    /// it would show them flat, their light and depth cues lost, and keep
+    /// them as they were when they or the perspective of their board change
+    /// (see `draw_plane`). Once a pass for each group.
+    fn holds_three_d(&mut self, element: &Shape, tree: ShapesPoolRef) -> bool {
+        holds_three_d(&mut self.holds_three_d, element, tree)
+    }
+
     /// What the flat layer `element` shows in the page: what it holds, as
     /// it rests in its plane.
     fn plane_bounds(element: &Shape, tree: ShapesPoolRef, scale: f32) -> Option<Rect> {
@@ -3776,7 +3814,7 @@ impl RenderState {
         clip_bounds: Option<&ClipStack>,
         target_surface: SurfaceId,
     ) -> Result<bool> {
-        if !self.plane_eligible(element, tree) {
+        if !self.plane_eligible(element, tree) || self.holds_three_d(element, tree) {
             return Ok(false);
         }
         let render_scale = self.get_scale();
@@ -5035,6 +5073,7 @@ impl RenderState {
 
         // The tilts are those of the shapes as they are now
         self.tilt_projections.clear();
+        self.holds_three_d.clear();
         self.unit_distances.clear();
         self.scene.clear();
 
@@ -6862,6 +6901,22 @@ mod tests {
             sort_z_index(&pool, scene, scene.children_ids(false)).len(),
             2
         );
+    }
+
+    #[test]
+    fn a_group_holding_a_layer_out_of_its_plane_draws_no_flat_image() {
+        let (pool, scene_id, [a, _]) = crossing_cards(40.0, -40.0);
+        let scene = pool.get(&scene_id).expect("scene");
+        let mut cache = HashMap::new();
+        assert!(
+            holds_three_d(&mut cache, scene, &pool),
+            "its cards turn in 3D"
+        );
+        assert!(
+            !holds_three_d(&mut cache, pool.get(&a).expect("card"), &pool),
+            "a card holds none"
+        );
+        assert_eq!(cache.get(&scene_id), Some(&true), "kept for the pass");
     }
 
     #[test]
