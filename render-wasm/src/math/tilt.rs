@@ -507,6 +507,121 @@ fn eye_sides(corners: &[[f64; 3]; 4], points: &[[f64; 3]], eye: [f64; 3]) -> Opt
     )
 }
 
+/// A cut of a layer of a 3D space that another crosses (see
+/// `split_by_plane`): the part of its plane, before its projection (as the
+/// layer draws there, its transform done), on the left of the line from
+/// `from` to `to` (`cross(to - from, p - from) >= 0`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cut {
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+}
+
+impl Cut {
+    /// The same line, keeping the other side.
+    pub fn reversed(&self) -> Cut {
+        Cut {
+            from: self.to,
+            to: self.from,
+        }
+    }
+
+    /// Whether `p` lies on the side the cut keeps.
+    pub fn keeps(&self, p: [f64; 2]) -> bool {
+        let (d, q) = (
+            [self.to[0] - self.from[0], self.to[1] - self.from[1]],
+            [p[0] - self.from[0], p[1] - self.from[1]],
+        );
+        d[0] * q[1] - d[1] * q[0] >= 0.0
+    }
+
+    /// What the cut keeps as a rect and the matrix that takes it to the
+    /// plane: `extent` px along the line each way from the middle of the
+    /// cut and as far to its side, the rect starting `inset` px off the
+    /// line (a clip outsets its rect, see `apply_clip_stack_to_surfaces`).
+    pub fn half_plane(&self, extent: f32, inset: f32) -> (Rect, Matrix) {
+        let (dx, dy) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
+        let len = dx.hypot(dy).max(1e-9);
+        let (dx, dy) = ((dx / len) as f32, (dy / len) as f32);
+        let (mx, my) = (
+            ((self.from[0] + self.to[0]) / 2.0) as f32,
+            ((self.from[1] + self.to[1]) / 2.0) as f32,
+        );
+        // x across the line, into the side it keeps; y along it
+        let matrix = Matrix::new_all(-dy, dx, mx, dx, dy, my, 0.0, 0.0, 1.0);
+        (Rect::from_ltrb(inset, -extent, extent, extent), matrix)
+    }
+}
+
+/// The parts of the convex polygon `points` (of a layer of a 3D space) on
+/// the side of the plane of the layer with the corners `plane` that the
+/// viewer at `eye` is on and behind it, and the two points where its edges
+/// cross the plane; `None` when it does not cross it (all on one side, or
+/// as near the plane as `PLANE_TOLERANCE`).
+#[allow(clippy::type_complexity)]
+pub fn split_by_plane(
+    plane: &[[f64; 3]; 4],
+    points: &[[f64; 3]],
+    eye: [f64; 3],
+) -> Option<(Vec<[f64; 3]>, Vec<[f64; 3]>, [[f64; 3]; 2])> {
+    let sides = eye_sides(plane, points, eye)?;
+    if !(sides.iter().any(|v| *v > PLANE_TOLERANCE) && sides.iter().any(|v| *v < -PLANE_TOLERANCE))
+    {
+        return None;
+    }
+    let n = points.len();
+    let (mut front, mut back, mut chord) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..n {
+        let (p, q) = (points[i], points[(i + 1) % n]);
+        let (sp, sq) = (sides[i], sides[(i + 1) % n]);
+        if sp >= 0.0 {
+            front.push(p);
+        }
+        if sp <= 0.0 {
+            back.push(p);
+        }
+        if sp == 0.0 {
+            chord.push(p);
+        } else if (sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0) {
+            let t = sp / (sp - sq);
+            let x = [
+                p[0] + (q[0] - p[0]) * t,
+                p[1] + (q[1] - p[1]) * t,
+                p[2] + (q[2] - p[2]) * t,
+            ];
+            front.push(x);
+            back.push(x);
+            chord.push(x);
+        }
+    }
+    (chord.len() == 2 && front.len() >= 3 && back.len() >= 3)
+        .then(|| (front, back, [chord[0], chord[1]]))
+}
+
+/// Where the point `p` of the plane of the layer with the corners
+/// `corners` (in its 3D space) lies in the layer before its tilts: its
+/// corners there `flat`, as `corners[k]` is `flat[k]` moved into the space
+/// (the corners of a parallelogram, the move being affine). `None` for a
+/// layer with no area.
+pub fn plane_point(corners: &[[f64; 3]; 4], flat: &[[f64; 2]; 4], p: [f64; 3]) -> Option<[f64; 2]> {
+    let (e1, e2, d) = (
+        sub3(corners[1], corners[0]),
+        sub3(corners[3], corners[0]),
+        sub3(p, corners[0]),
+    );
+    let (a, b, c) = (dot3(e1, e1), dot3(e1, e2), dot3(e2, e2));
+    let det = a * c - b * b;
+    if det.abs() <= 1e-12 * a.max(c).max(1.0) {
+        return None;
+    }
+    let (r1, r2) = (dot3(e1, d), dot3(e2, d));
+    let (u, v) = ((c * r1 - b * r2) / det, (a * r2 - b * r1) / det);
+    Some([
+        flat[0][0] + u * (flat[1][0] - flat[0][0]) + v * (flat[3][0] - flat[0][0]),
+        flat[0][1] + u * (flat[1][1] - flat[0][1]) + v * (flat[3][1] - flat[0][1]),
+    ])
+}
+
 /// Whether the layers with the corners `a` and `b` lie in one plane.
 pub fn coplanar(a: &[[f64; 3]; 4], b: &[[f64; 3]; 4]) -> bool {
     let c0 = a[0];
@@ -821,6 +936,28 @@ pub fn polygons_meet(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
     a.len() >= 3 && b.len() >= 3 && !parts(a, a, b) && !parts(b, a, b)
 }
 
+/// Each two of `boxes` (`[left, top, right, bottom]`) whose spans across
+/// meet, as `f(i, j)`: a sweep from the left, so that many boxes apart
+/// cost little.
+pub fn sweep_pairs(boxes: &[[f64; 4]], mut f: impl FnMut(usize, usize)) {
+    use std::cmp::Ordering;
+    let mut by_left: Vec<usize> = (0..boxes.len()).collect();
+    by_left.sort_by(|a, b| {
+        boxes[*a][0]
+            .partial_cmp(&boxes[*b][0])
+            .unwrap_or(Ordering::Equal)
+    });
+    for (k, &i) in by_left.iter().enumerate() {
+        let right = boxes[i][2];
+        for &j in &by_left[k + 1..] {
+            if boxes[j][0] > right {
+                break;
+            }
+            f(i, j);
+        }
+    }
+}
+
 /// The `n` layers of a 3D space, by their indices from the back, in the
 /// order they draw, back first: of each two whose boxes (`bounds`) meet and
 /// that cover each other (`overlaps`), the one `before` says first (`None`:
@@ -842,29 +979,17 @@ pub fn sorted_by_constraints(
     use std::collections::BinaryHeap;
 
     let boxes: Vec<[f64; 4]> = (0..n).map(&bounds).collect();
-    let mut by_left: Vec<usize> = (0..n).collect();
-    by_left.sort_by(|a, b| {
-        boxes[*a][0]
-            .partial_cmp(&boxes[*b][0])
-            .unwrap_or(Ordering::Equal)
-    });
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (k, &i) in by_left.iter().enumerate() {
-        let right = boxes[i][2];
-        for &j in &by_left[k + 1..] {
-            if boxes[j][0] > right {
-                break;
-            }
-            if !overlaps(i, j) {
-                continue;
-            }
-            match before(i, j) {
-                Some(true) => after[i].push(j),
-                Some(false) => after[j].push(i),
-                None => {}
-            }
+    sweep_pairs(&boxes, |i, j| {
+        if !overlaps(i, j) {
+            return;
         }
-    }
+        match before(i, j) {
+            Some(true) => after[i].push(j),
+            Some(false) => after[j].push(i),
+            None => {}
+        }
+    });
     // the circles of orders: layers that each wait for the others
     let (comp_of, mut comps) = circles(&after);
     let mut comp_after: Vec<Vec<usize>> = vec![Vec::new(); comps.len()];
@@ -1038,6 +1163,90 @@ mod tests {
             tilt,
             roll,
         }
+    }
+
+    /// The corners of a card of 200 × 100 at (100, 150) in the space of a
+    /// viewer at 800 px, turned about Y by `ry` around its middle (the
+    /// corners `tilt_matrix` takes it to, without the projection).
+    fn card(ry: f64) -> [[f64; 3]; 4] {
+        let (c, s) = (ry.to_radians().cos(), ry.to_radians().sin());
+        [
+            [100.0, 150.0],
+            [300.0, 150.0],
+            [300.0, 250.0],
+            [100.0, 250.0],
+        ]
+        .map(|[x, y]| {
+            let dx = x - 200.0;
+            [200.0 + dx * c, y, dx * s]
+        })
+    }
+
+    const FLAT_CARD: [[f64; 2]; 4] = [
+        [100.0, 150.0],
+        [300.0, 150.0],
+        [300.0, 250.0],
+        [100.0, 250.0],
+    ];
+
+    #[test]
+    fn a_plane_cuts_a_card_that_crosses_it_where_they_meet() {
+        let eye = [200.0, 200.0, 800.0];
+        let (a, b) = (card(40.0), card(-40.0));
+        let (front, back, chord) = split_by_plane(&a, &b, eye).expect("they cross");
+        for p in chord {
+            assert!(
+                (p[0] - 200.0).abs() < 1e-9 && p[2].abs() < 1e-9,
+                "on both: {p:?}"
+            );
+        }
+        let sides = |points: &[[f64; 3]]| eye_sides(&a, points, eye).expect("a plane");
+        assert!(sides(&front).iter().all(|v| *v >= -1e-9), "in front of a");
+        assert!(sides(&back).iter().all(|v| *v <= 1e-9), "behind a");
+        assert!(
+            split_by_plane(&a, &card(40.0), eye).is_none(),
+            "nor one in its plane"
+        );
+        let apart = card(-40.0).map(|[x, y, z]| [x, y, z + 400.0]);
+        assert!(
+            split_by_plane(&a, &apart, eye).is_none(),
+            "nor one all in front"
+        );
+    }
+
+    #[test]
+    fn a_point_of_a_turned_card_lies_where_it_was_before_its_tilt() {
+        let corners = card(-35.0);
+        for k in 0..4 {
+            let p = plane_point(&corners, &FLAT_CARD, corners[k]).expect("a card");
+            assert!((p[0] - FLAT_CARD[k][0]).abs() < 1e-9 && (p[1] - FLAT_CARD[k][1]).abs() < 1e-9);
+        }
+        let middle = [200.0, 200.0, 0.0];
+        let p = plane_point(&corners, &FLAT_CARD, middle).expect("a card");
+        assert!((p[0] - 200.0).abs() < 1e-9 && (p[1] - 200.0).abs() < 1e-9);
+        assert!(
+            plane_point(&[[0.0; 3]; 4], &FLAT_CARD, middle).is_none(),
+            "no area"
+        );
+    }
+
+    #[test]
+    fn a_cut_keeps_one_side_of_its_line_as_a_rect() {
+        let cut = Cut {
+            from: [200.0, 100.0],
+            to: [200.0, 300.0],
+        };
+        assert!(cut.keeps([150.0, 200.0]) != cut.keeps([250.0, 200.0]));
+        assert!(cut.keeps([200.0, 500.0]), "the line itself");
+        let (rect, matrix) = cut.half_plane(1000.0, 0.5);
+        let inside = matrix.map_point((rect.center_x(), rect.center_y()));
+        assert!(cut.keeps([inside.x as f64, inside.y as f64]));
+        assert!(!cut.reversed().keeps([inside.x as f64, inside.y as f64]));
+        let edge = matrix.map_point((rect.left, 0.0));
+        assert!(
+            ((edge.x - 200.0).abs() - 0.5).abs() < 1e-4,
+            "half a pixel in: {edge:?}"
+        );
     }
 
     #[test]

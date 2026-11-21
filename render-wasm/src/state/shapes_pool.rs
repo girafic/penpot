@@ -12,6 +12,7 @@ use crate::shapes::StructureEntry;
 use crate::skia;
 
 use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 use crate::math;
 use crate::math::bools as math_bools;
@@ -73,7 +74,18 @@ pub struct ShapesPoolImpl {
     /// Where the shapes are in the 3D spaces they are in and the top of
     /// their chains (see `Shape::viewed_chain`), kept as `tilt_matrices`.
     viewed_chains: RefCell<Option<HashMap<Uuid, ViewedChain>>>,
+    /// The order each 3D space draws its layers in (see
+    /// `render::sort_z_index_cut`) and the layers it was given, kept as
+    /// `tilt_matrices`: a frame walks a space once a tile.
+    space_orders: RefCell<Option<HashMap<Uuid, KeptOrder>>>,
 }
+
+/// An order kept for a 3D space: the layers it was given and their order.
+type KeptOrder = (Rc<Vec<Uuid>>, SpaceOrder);
+
+/// The layers of a 3D space in the order they draw, each with the cuts
+/// that keep the part of it drawn there (see `math::tilt::Cut`).
+pub type SpaceOrder = Rc<Vec<(Uuid, Vec<math::tilt::Cut>)>>;
 
 // Type aliases - no longer need lifetimes!
 pub type ShapesPool = ShapesPoolImpl;
@@ -95,6 +107,7 @@ impl ShapesPoolImpl {
             has_tilts: false,
             tilt_matrices: RefCell::new(None),
             viewed_chains: RefCell::new(None),
+            space_orders: RefCell::new(None),
         }
     }
 
@@ -118,6 +131,7 @@ impl ShapesPoolImpl {
         if started {
             *tilts = Some(HashMap::default());
             *self.viewed_chains.borrow_mut() = Some(HashMap::default());
+            *self.space_orders.borrow_mut() = Some(HashMap::default());
         }
         started
     }
@@ -125,6 +139,24 @@ impl ShapesPoolImpl {
     pub fn end_tilts(&self) {
         *self.tilt_matrices.borrow_mut() = None;
         *self.viewed_chains.borrow_mut() = None;
+        *self.space_orders.borrow_mut() = None;
+    }
+
+    /// The order of the 3D space `id` kept since `begin_tilts` for the
+    /// layers `layers` (see `keep_space_order`).
+    pub fn kept_space_order(&self, id: &Uuid, layers: &[Uuid]) -> Option<SpaceOrder> {
+        self.space_orders
+            .borrow()
+            .as_ref()?
+            .get(id)
+            .filter(|(given, _)| given.as_slice() == layers)
+            .map(|(_, order)| order.clone())
+    }
+
+    pub fn keep_space_order(&self, id: Uuid, layers: Vec<Uuid>, order: SpaceOrder) {
+        if let Some(orders) = self.space_orders.borrow_mut().as_mut() {
+            orders.insert(id, (Rc::new(layers), order));
+        }
     }
 
     /// The chain of `id` kept since `begin_tilts` (see `Shape::viewed_chain`):
@@ -794,6 +826,7 @@ impl ShapesPoolImpl {
             has_tilts: self.has_tilts,
             tilt_matrices: RefCell::new(None),
             viewed_chains: RefCell::new(None),
+            space_orders: RefCell::new(None),
         }
     }
 
@@ -888,6 +921,7 @@ impl Clone for ShapesPoolImpl {
             has_tilts: self.has_tilts,
             tilt_matrices: RefCell::new(None),
             viewed_chains: RefCell::new(None),
+            space_orders: RefCell::new(None),
         }
     }
 }

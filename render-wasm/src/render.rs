@@ -25,6 +25,7 @@ mod vector;
 use skia_safe::{self as skia, Matrix, RRect, Rect};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use options::RenderOptions;
 pub(crate) use strokes::per_side_stroke_outline;
@@ -38,7 +39,7 @@ use crate::shapes::{
     all_with_ancestors, modifier_changes_text_layout, radius_to_sigma, Blur, BlurType, Corners,
     Fill, MaskMode, Shadow, Shape, SolidColor, Stroke, StrokeKind, Type,
 };
-use crate::state::{ShapesPoolMutRef, ShapesPoolRef};
+use crate::state::{ShapesPoolMutRef, ShapesPoolRef, SpaceOrder};
 use crate::tiles::{self, PendingTiles, TileRect};
 use crate::uuid::Uuid;
 use crate::view::{self, Viewbox};
@@ -371,7 +372,41 @@ fn with_unit_distance<'a>(
  * When changing this method check the benchmark
  */
 fn sort_z_index(tree: ShapesPoolRef, element: &Shape, children_ids: Vec<Uuid>) -> Vec<Uuid> {
-    let ids = if element.has_layout() {
+    let ids = layout_sorted(tree, element, children_ids);
+    // the layers of a 3D space draw back to front, those of the 3D space
+    // groups in it among them
+    if tree.has_tilts() && element.three_d_space() {
+        depth_sorted(tree, space_layers(tree, ids), false)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    } else {
+        ids
+    }
+}
+
+/// `sort_z_index` for the walk that draws: a layer of a 3D space that
+/// another crosses draws in parts, each with the cuts that keep it (see
+/// `split_crossings`), in their place among the others. The order of a 3D
+/// space holds while a frame renders (see `ShapesPoolImpl::begin_tilts`):
+/// the walk of each tile asks for it again.
+fn sort_z_index_cut(tree: ShapesPoolRef, element: &Shape, children_ids: Vec<Uuid>) -> SpaceOrder {
+    if !(tree.has_tilts() && element.three_d_space()) {
+        let ids = layout_sorted(tree, element, children_ids);
+        return Rc::new(ids.into_iter().map(|id| (id, Vec::new())).collect());
+    }
+    if let Some(order) = tree.kept_space_order(&element.id, &children_ids) {
+        return order;
+    }
+    let ids = layout_sorted(tree, element, children_ids.clone());
+    let order = Rc::new(depth_sorted(tree, space_layers(tree, ids), true));
+    tree.keep_space_order(element.id, children_ids, order.clone());
+    order
+}
+
+/// `children_ids` in the order of the layout of `element`, by their z-index.
+fn layout_sorted(tree: ShapesPoolRef, element: &Shape, children_ids: Vec<Uuid>) -> Vec<Uuid> {
+    if element.has_layout() {
         let mut ids = children_ids;
 
         if element.is_flex() && !element.is_flex_reverse() {
@@ -385,14 +420,6 @@ fn sort_z_index(tree: ShapesPoolRef, element: &Shape, children_ids: Vec<Uuid>) -
         ids
     } else {
         children_ids
-    };
-
-    // the layers of a 3D space draw back to front, those of the 3D space
-    // groups in it among them
-    if tree.has_tilts() && element.three_d_space() {
-        depth_sorted(tree, space_layers(tree, ids))
-    } else {
-        ids
     }
 }
 
@@ -433,16 +460,24 @@ fn space_layers(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
 /// the space is (see `Shape::space_face`), the part of it that shows (see
 /// `tilt::visible_corners`) and the box that part shows in (see
 /// `tilt::screen_box`).
+#[derive(Clone)]
 struct SpaceLayer {
     id: Uuid,
     depth: f64,
     corners: [[f64; 3]; 4],
+    /// Its corners before its tilts (its transform done), as `corners`
+    /// are in the space: where a cut of it lies as it draws (see
+    /// `tilt::plane_point`).
+    flat: [[f64; 2]; 4],
     eye: [f64; 3],
     shown: Vec<[f64; 3]>,
     /// What shows of it on the board, within the board when it clips (see
     /// `tilt::screen_polygon`, `tilt::clip_polygon`).
     polygon: Vec<[f64; 2]>,
     bounds: [f64; 4],
+    /// The cuts that keep this part of it, when a layer crossing it split
+    /// it (see `split_crossings`): none for a whole layer.
+    cuts: Vec<tilt::Cut>,
 }
 
 impl SpaceLayer {
@@ -472,6 +507,67 @@ impl SpaceLayer {
         }
     }
 
+    /// Whether this layer and `other` cross each other in depth: neither
+    /// lies all on one side of the plane of the other, nor in one plane.
+    fn crosses(&self, other: &SpaceLayer) -> bool {
+        tilt::fronts(
+            &self.corners,
+            &self.shown,
+            &other.corners,
+            &other.shown,
+            self.eye,
+        ) == (false, false)
+            && !tilt::coplanar(&self.corners, &other.corners)
+    }
+
+    /// This layer in the parts the plane of `by` cuts it in, the one on
+    /// the side of the viewer first, each with the cut that keeps it (a
+    /// line of its plane as it draws, see `tilt::Cut`); `None` when the
+    /// plane does not cut it, or the cut shows as a point.
+    fn split(
+        &self,
+        by: &SpaceLayer,
+        clip: Option<&[[f64; 2]; 4]>,
+    ) -> Option<(SpaceLayer, SpaceLayer)> {
+        let (front, back, chord) = tilt::split_by_plane(&by.corners, &self.shown, self.eye)?;
+        let from = tilt::plane_point(&self.corners, &self.flat, chord[0])?;
+        let to = tilt::plane_point(&self.corners, &self.flat, chord[1])?;
+        if (to[0] - from[0]).hypot(to[1] - from[1]) < 1e-6 {
+            return None;
+        }
+        let middle = |points: &[[f64; 3]]| {
+            let n = points.len() as f64;
+            points.iter().fold([0.0; 3], |m, p| {
+                [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]
+            })
+        };
+        let inside = tilt::plane_point(&self.corners, &self.flat, middle(&front))?;
+        let cut = tilt::Cut { from, to };
+        let cut = if cut.keeps(inside) {
+            cut
+        } else {
+            cut.reversed()
+        };
+        let part = |shown: Vec<[f64; 3]>, cut: tilt::Cut| {
+            let polygon = tilt::screen_polygon(&shown, self.eye);
+            let polygon = match clip {
+                Some(clip) => tilt::clip_polygon(&polygon, clip),
+                None => polygon,
+            };
+            let mut cuts = self.cuts.clone();
+            cuts.push(cut);
+            SpaceLayer {
+                depth: middle(&shown)[2],
+                bounds: tilt::polygon_box(&polygon),
+                polygon,
+                shown,
+                cuts,
+                ..self.clone()
+            }
+        };
+        Some((part(front, cut), part(back, cut.reversed())))
+    }
+
     /// Whether what shows of this layer and of `other` cover each other: a
     /// pair whose boxes meet need not, and what lies outside the board, when
     /// it clips, does not show. Long layers near the viewer spread far off
@@ -495,7 +591,9 @@ impl SpaceLayer {
 /// they go round in a circle, the one of them furthest back draws first.
 /// Only pairs whose boxes meet are compared (a sweep over the boxes from
 /// the left), so a space of many layers sorts as well as one of a few.
-fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
+/// With `split`, layers that cross each other draw in parts first (see
+/// `split_crossings`), each with the cuts that keep it; else whole.
+fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>, split: bool) -> Vec<(Uuid, Vec<tilt::Cut>)> {
     // the box of the board that sees them, when it clips
     let clip = ids
         .first()
@@ -516,7 +614,7 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
                 [p.x as f64, p.y as f64]
             })
         });
-    let layers: Vec<SpaceLayer> = ids
+    let mut layers: Vec<SpaceLayer> = ids
         .iter()
         .rev()
         .filter_map(|id| {
@@ -528,20 +626,36 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
                     Some(clip) => tilt::clip_polygon(&polygon, clip),
                     None => polygon,
                 };
+                let (r, transform) = (s.selrect, s.centered_transform());
+                let flat = [
+                    (r.left, r.top),
+                    (r.right, r.top),
+                    (r.right, r.bottom),
+                    (r.left, r.bottom),
+                ]
+                .map(|(x, y)| {
+                    let p = transform.map_point(skia::Point::new(x, y));
+                    [p.x as f64, p.y as f64]
+                });
                 SpaceLayer {
                     id: *id,
                     depth: s.depth(tree),
                     corners,
+                    flat,
                     eye,
                     bounds: tilt::polygon_box(&polygon),
                     polygon,
                     shown,
+                    cuts: Vec::new(),
                 }
             })
         })
         .collect();
     if layers.len() != ids.len() {
-        return ids;
+        return ids.into_iter().map(|id| (id, Vec::new())).collect();
+    }
+    if split {
+        split_crossings(&mut layers, clip.as_ref());
     }
     // back first
     let order = tilt::sorted_by_constraints(
@@ -551,7 +665,74 @@ fn depth_sorted(tree: ShapesPoolRef, ids: Vec<Uuid>) -> Vec<Uuid> {
         |i, j| layers[i].draws_before(i, &layers[j], j),
         |i| layers[i].depth,
     );
-    order.into_iter().rev().map(|i| layers[i].id).collect()
+    order
+        .into_iter()
+        .rev()
+        .map(|i| (layers[i].id, std::mem::take(&mut layers[i].cuts)))
+        .collect()
+}
+
+/// How many parts the layers of a 3D space that cross each other may
+/// split into, all of them: past it, the others draw whole.
+const MAX_SPACE_PARTS: usize = 256;
+
+/// `layers` with each two of them that cross each other in depth (see
+/// `SpaceLayer::crosses`) split, so that neither shows whole in front of
+/// the other: the one the other cuts the shorter way, in the part on the
+/// side of the viewer of the plane of the other and the part behind it
+/// (see `SpaceLayer::split`), which order then as any other two layers.
+/// As browsers draw the elements of one 3D rendering context that cross:
+/// two cards through each other, a stick through a wall. Only layers that
+/// cover each other on the screen are tried, by a sweep over their boxes;
+/// the parts of a layer try again with the parts of the other.
+fn split_crossings(layers: &mut Vec<SpaceLayer>, clip: Option<&[[f64; 2]; 4]>) {
+    let boxes: Vec<[f64; 4]> = layers.iter().map(|l| l.bounds).collect();
+    let mut pairs = Vec::new();
+    tilt::sweep_pairs(&boxes, |i, j| {
+        if layers[i].overlaps(&layers[j]) && layers[i].crosses(&layers[j]) {
+            pairs.push((i, j));
+        }
+    });
+    // the parts of each layer, by its index
+    let mut parts: Vec<Vec<usize>> = (0..layers.len()).map(|i| vec![i]).collect();
+    let limit = layers.len() + MAX_SPACE_PARTS;
+    for (a, b) in pairs {
+        'parts: loop {
+            for pa in parts[a].clone() {
+                for pb in parts[b].clone() {
+                    let (la, lb) = (&layers[pa], &layers[pb]);
+                    if !(la.overlaps(lb) && la.crosses(lb)) {
+                        continue;
+                    }
+                    // the one the other cuts the shorter way: a stick
+                    // through a wall splits, not the wall
+                    let a_cut = la.split(lb, clip);
+                    let b_cut = lb.split(la, clip);
+                    let chord = |parts: &Option<(SpaceLayer, SpaceLayer)>| {
+                        parts.as_ref().map(|(front, _)| {
+                            let cut = front.cuts.last().expect("a cut");
+                            (cut.to[0] - cut.from[0]).hypot(cut.to[1] - cut.from[1])
+                        })
+                    };
+                    let (cut, owner, split) = match (chord(&a_cut), chord(&b_cut)) {
+                        (Some(x), Some(y)) if y < x => (pb, b, b_cut),
+                        (Some(_), _) => (pa, a, a_cut),
+                        (None, Some(_)) => (pb, b, b_cut),
+                        (None, None) => continue,
+                    };
+                    let (front, back) = split.expect("a split");
+                    layers[cut] = front;
+                    layers.push(back);
+                    parts[owner].push(layers.len() - 1);
+                    if layers.len() >= limit {
+                        return;
+                    }
+                    continue 'parts;
+                }
+            }
+            break;
+        }
+    }
 }
 
 /// What shows of `shape`, drawn through `projection`, when it reaches the
@@ -1095,6 +1276,40 @@ impl RenderState {
             canvas.clip_path(&path, skia::ClipOp::Intersect, true);
             canvas.concat(&inverse);
         });
+    }
+
+    /// `clip_bounds` with what of the layer `id` of a 3D space its `cuts`
+    /// keep (see `sort_z_index_cut`): each a half of the plane it draws in,
+    /// through its tilts, the walk at `scale` (the clip outsets its rects
+    /// by half a pixel: the two parts of a layer meet without a seam).
+    fn with_cuts(
+        &mut self,
+        tree: ShapesPoolRef,
+        id: &Uuid,
+        cuts: &[tilt::Cut],
+        clip_bounds: Option<ClipStack>,
+        scale: f32,
+    ) -> Option<ClipStack> {
+        if cuts.is_empty() {
+            return clip_bounds;
+        }
+        let Some(shape) = tree.get(id) else {
+            return clip_bounds;
+        };
+        let projection = self.tilt_projection(shape, tree);
+        let r = shape.selrect;
+        // as far as what it draws reaches, its shadows and blur too
+        let extent = 4.0 * r.width().max(r.height()) + 4000.0;
+        let mut stack = clip_bounds.unwrap_or_default();
+        for cut in cuts {
+            let (bounds, local) = cut.half_plane(extent, 0.5 / scale);
+            let transform = match projection {
+                Some(projection) => Matrix::concat(&projection, &local),
+                None => local,
+            };
+            stack.push((bounds, None, transform));
+        }
+        Some(stack)
     }
 
     /// The matrix `shape` is drawn through: its transform around its middle,
@@ -4941,12 +5156,14 @@ impl RenderState {
                     if element.is_recursive() {
                         let children_ids: Vec<_> =
                             element.children_ids_iter(false).copied().collect();
-                        let children_ids = sort_z_index(tree, element, children_ids);
-                        for child_id in children_ids.iter() {
+                        let children = sort_z_index_cut(tree, element, children_ids);
+                        for (child_id, cuts) in children.iter() {
+                            let clip_bounds =
+                                self.with_cuts(tree, child_id, cuts, clip_bounds.clone(), scale);
                             self.pending_nodes.push(NodeRenderState {
                                 id: *child_id,
                                 visited_children: false,
-                                clip_bounds: clip_bounds.clone(),
+                                clip_bounds,
                                 visited_mask: false,
                                 mask: None,
                                 flattened: false,
@@ -5278,13 +5495,15 @@ impl RenderState {
                     element.children_ids_iter(false).copied().collect()
                 };
 
-                let children_ids = sort_z_index(tree, element, children_ids);
+                let children = sort_z_index_cut(tree, element, children_ids);
 
-                for child_id in children_ids.iter() {
+                for (child_id, cuts) in children.iter() {
+                    let clip_bounds =
+                        self.with_cuts(tree, child_id, cuts, children_clip_bounds.clone(), scale);
                     self.pending_nodes.push(NodeRenderState {
                         id: *child_id,
                         visited_children: false,
-                        clip_bounds: children_clip_bounds.clone(),
+                        clip_bounds,
                         visited_mask: false,
                         mask: None,
                         flattened: false,
@@ -6203,10 +6422,12 @@ mod tests {
                     id: Uuid::new_v4(),
                     depth: corners.iter().map(|c| c[2]).sum::<f64>() / 4.0,
                     corners: *corners,
+                    flat: [[0.0; 2]; 4],
                     eye,
                     bounds: tilt::polygon_box(&polygon),
                     polygon,
                     shown,
+                    cuts: Vec::new(),
                 }
             })
             .collect();
@@ -6572,6 +6793,107 @@ mod tests {
             with_unit_distance(&distances, &seen),
             Cow::Borrowed(_)
         ));
+    }
+
+    /// A board with perspective holding a 3D space group of two cards of
+    /// 200 × 100 at the same place, `a` turned about Y by `ry_a`, `b` by
+    /// `ry_b`: front first as the layers panel has them, `b` on top.
+    fn crossing_cards(ry_a: f32, ry_b: f32) -> (crate::state::ShapesPool, Uuid, [Uuid; 2]) {
+        use crate::state::ShapesPool;
+        let mut pool = ShapesPool::new();
+        pool.initialize(4);
+        let [board_id, scene_id, a_id, b_id] = [(); 4].map(|_| Uuid::new_v4());
+        {
+            let board = pool.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(0.0, 0.0, 400.0, 400.0);
+            board.set_perspective(Some(800.0), (0.5, 0.5), false);
+            board.children = vec![scene_id];
+        }
+        {
+            let scene = pool.add_shape(scene_id);
+            scene.set_shape_type(Type::Group(Group::default()));
+            scene.set_selrect(100.0, 150.0, 300.0, 250.0);
+            scene.set_parent(board_id);
+            scene.set_depth(0.0, true);
+            scene.children = vec![b_id, a_id];
+        }
+        for (id, ry) in [(a_id, ry_a), (b_id, ry_b)] {
+            let card = pool.add_shape(id);
+            card.set_shape_type(Type::Rect(RectType::default()));
+            card.set_selrect(100.0, 150.0, 300.0, 250.0);
+            card.set_parent(scene_id);
+            card.set_tilt(Some(tilt::Tilt::new(0.0, ry)), false);
+        }
+        pool.mark_tilts();
+        (pool, scene_id, [a_id, b_id])
+    }
+
+    #[test]
+    fn cards_that_cross_draw_in_parts_on_each_side_of_the_other() {
+        let (pool, scene_id, [a, b]) = crossing_cards(40.0, -40.0);
+        let scene = pool.get(&scene_id).expect("scene");
+        let parts = sort_z_index_cut(&pool, scene, scene.children_ids(false));
+        assert_eq!(parts.len(), 3, "one of them in two parts: {parts:?}");
+        let (split, whole) = if parts.iter().filter(|(id, _)| *id == a).count() == 2 {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let ids: Vec<Uuid> = parts.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            ids,
+            vec![split, whole, split],
+            "its part in front, the other, its part behind"
+        );
+        assert!(parts[1].1.is_empty(), "the other draws whole");
+        let (front, back) = (&parts[0].1, &parts[2].1);
+        assert_eq!((front.len(), back.len()), (1, 1));
+        assert_eq!(front[0], back[0].reversed(), "the two sides of one line");
+        // they cross along the middle of the cards, x 200 before their tilts
+        for p in [front[0].from, front[0].to] {
+            assert!((p[0] - 200.0).abs() < 1e-6, "{p:?}");
+        }
+        assert!(
+            !sort_z_index(&pool, scene, scene.children_ids(false)).contains(&Uuid::nil()),
+            "other walks see each layer once"
+        );
+        assert_eq!(
+            sort_z_index(&pool, scene, scene.children_ids(false)).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_frame_keeps_the_order_of_a_3d_space_for_all_its_tiles() {
+        let (pool, scene_id, _) = crossing_cards(40.0, -40.0);
+        let scene = pool.get(&scene_id).expect("scene");
+        let ids = scene.children_ids(false);
+        assert!(pool.begin_tilts());
+        let first = sort_z_index_cut(&pool, scene, ids.clone());
+        assert!(
+            Rc::ptr_eq(&first, &sort_z_index_cut(&pool, scene, ids.clone())),
+            "kept"
+        );
+        let other: Vec<Uuid> = ids.iter().rev().copied().collect();
+        assert!(
+            !Rc::ptr_eq(&first, &sort_z_index_cut(&pool, scene, other)),
+            "not for other layers"
+        );
+        pool.end_tilts();
+        assert!(
+            !Rc::ptr_eq(&first, &sort_z_index_cut(&pool, scene, ids)),
+            "until the frame ends"
+        );
+    }
+
+    #[test]
+    fn cards_that_do_not_cross_draw_whole() {
+        let (pool, scene_id, _) = crossing_cards(40.0, 40.0);
+        let scene = pool.get(&scene_id).expect("scene");
+        let parts = sort_z_index_cut(&pool, scene, scene.children_ids(false));
+        assert_eq!(parts.len(), 2, "in one plane, in their order");
+        assert!(parts.iter().all(|(_, cuts)| cuts.is_empty()));
     }
 
     #[test]
