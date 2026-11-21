@@ -260,6 +260,21 @@
 (def ^:private ref:objects
   (l/derived :objects refs/workspace-page))
 
+(defn stored-3d
+  "Whether some of the layers `ids` of `objects` (as stored, not as an
+  animation poses them at the playhead) shows its 3D, `:shows?`, and
+  whether some keeps it hidden (see `gtl/hide-tilt`), `:hidden?`: what
+  the eye of the 3D toggles. In motion mode the design tab shows the
+  values at the playhead, an animated tilt there whatever is hidden."
+  [objects ids]
+  (let [shapes (keep #(get objects %) ids)]
+    {:shows?  (boolean (some (fn [shape]
+                               (some #(let [v (get shape %)]
+                                        (and (number? v) (not (mth/almost-zero? v))))
+                                     gtl/hideable-attrs))
+                             shapes))
+     :hidden? (boolean (some gtl/tilt-hidden? shapes))}))
+
 (defn- origin-selected?
   [origin x y]
   (and (mth/close? (:x origin) x) (mth/close? (:y origin) y)))
@@ -749,6 +764,15 @@
         (some #(let [v (get values %)] (or (= :multiple v) (and (number? v) (not (mth/almost-zero? v)))))
               gtl/hideable-attrs)
 
+        ;; the eye by the layers as stored: at the playhead an animated
+        ;; tilt shows, hidden or not
+        stored-3d-ref
+        (mf/with-memo [ids]
+          (l/derived #(stored-3d % ids) ref:objects))
+
+        {stored-shows? :shows? stored-hidden? :hidden?}
+        (mf/deref stored-3d-ref)
+
         kept-3d
         (get values :tilt-hidden)
 
@@ -762,8 +786,8 @@
 
         on-hide-3d
         (mf/use-fn
-         (mf/deps ids shows-3d?)
-         #(st/emit! (dwa/hide-tilt ids (boolean shows-3d?))))
+         (mf/deps ids stored-shows?)
+         #(st/emit! (dwa/hide-tilt ids stored-shows?)))
 
         ;; The drag of the 3D tool: one undo step, both axes at once
         tilt-undo-ref
@@ -1299,16 +1323,16 @@
                             :label (tr "workspace.options.preserve-3d")
                             :checked (true? (get values :preserve-depth))
                             :on-change on-preserve-check}]])
-          (when (or shows-3d? (some? kept-3d))
-            (let [label (if shows-3d?
+          (when (or stored-shows? stored-hidden?)
+            (let [label (if stored-shows?
                           (tr "workspace.options.tilt-hidden.hide")
                           (tr "workspace.options.tilt-hidden.show"))]
               ;; placed by a wrapper: the tooltip wraps the button itself
               [:div {:class (stl/css :hide-3d)}
                [:> icon-button* {:variant "ghost"
-                                 :icon (if shows-3d? i/shown i/hide)
+                                 :icon (if stored-shows? i/shown i/hide)
                                  :aria-label label
-                                 :aria-pressed (not shows-3d?)
+                                 :aria-pressed (not stored-shows?)
                                  :data-testid "hide-3d"
                                  :on-click on-hide-3d}]]))
           (when (seq space-ids)

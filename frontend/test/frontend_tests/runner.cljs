@@ -206,6 +206,7 @@
    [frontend-tests.ui.layout-container-multiple-test]
    [frontend-tests.ui.mcp-authorize-test]
    [frontend-tests.ui.measurements-test]
+   [frontend-tests.ui.measures-3d-test]
    [frontend-tests.ui.measures-menu-props-test]
    [frontend-tests.ui.motion-split-test]
    [frontend-tests.ui.narrow-tablet-test]
@@ -459,6 +460,7 @@
    'frontend-tests.ui.device-menu-test
    'frontend-tests.ui.drag-scroll-test
    'frontend-tests.ui.gizmo-test
+   'frontend-tests.ui.measures-3d-test
    'frontend-tests.ui.phone-sheet-test
    'frontend-tests.ui.drawarea-test
    'frontend-tests.ui.ds-controls-numeric-input-test
