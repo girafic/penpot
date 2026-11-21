@@ -688,7 +688,7 @@
                     :interactions)
         frame   (shown-frame state)]
     (when (and (some? choice) (not= "none" choice) (= :interactions section) (some? frame)
-               ;; a board that fills the screen of a tablet has none
+               ;; a board that fills the screen of a phone has none
                (not (fills-screen? state)))
       (let [frames (:all-frames (shown-page state))]
         (:device (dvt/fitted (dvt/shown frames frame choice hold) frames (:fit (device state))))))))
@@ -713,7 +713,7 @@
     (if (> width height) :landscape :portrait)))
 
 (defn- phone-width
-  "How wide the board shown filling the screen of a phone or a tablet is
+  "How wide the board shown filling the screen of a phone is
   (see `fills-screen?`), held as the view mode in `state` has it (see
   `phone-hold`): as it is, its counterpart, or it turned to the screen of
   the device \"auto\" (see `dvt/shown`); nil for a board that does not

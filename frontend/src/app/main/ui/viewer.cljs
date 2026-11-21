@@ -1127,12 +1127,6 @@
     (phone-sheet/use-sheet-key! (and fills? (not canvas?)) toggle-sheet!)
     (phone-sheet/use-keyboard-inset! fills?)
 
-    ;; a board that stops filling the screen of a tablet (one made for a
-    ;; phone, in its device) takes its bars back: no sheet stays open
-    (mf/with-effect [fills?]
-      (when-not fills?
-        (reset! sheet* false)))
-
     ;; the canvas has its sheet docked: going to a board or back, none
     ;; opens by itself, but by the switch of the sheet, which keeps it
     (mf/with-effect [canvas?]
@@ -1338,8 +1332,7 @@
          (run! fonts/ensure-loaded! fonts))))
 
     ;; what the page as a whole shows by (see `viewer.scss`): laid out as
-    ;; on a phone while its board fills the screen, on a tablet too, its
-    ;; sheets narrower there
+    ;; on a phone while its board fills the screen (on a phone only)
     (hooks/use-root-attribute "data-page-phone" (when fills? "true"))
     (hooks/use-root-attribute "data-page-device-only" (when device-only? "true"))
 
