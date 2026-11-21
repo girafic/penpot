@@ -547,6 +547,33 @@
                   (t/is (nil? err) (str err))
                   (done))))))
 
+(t/deftest encode-video-lets-its-encoders-go-when-a-frame-throws
+  ;; a frame transparent later (a restart with alpha) or a cancel stops
+  ;; the encode: the output is cancelled, its encoders with it
+  (t/async
+    done
+    (let [cancelled (atom 0)
+          frame     {:data (js/Uint8ClampedArray. #js [0 0 0 255]) :width 1 :height 1}]
+      (-> (dea/encode-video
+           (merge {:format :webm
+                   :frames {:count 3
+                            :first frame
+                            :frame (fn [i]
+                                     (if (= i 2)
+                                       (js/Promise.reject (ex-info "transparent later" {:type :alpha-later}))
+                                       (js/Promise.resolve frame)))}
+                   :fps 30
+                   :bitrate 1000}
+                  (media-fakes (fn [_ _] (js/Promise.resolve "vp9")))
+                  {:output (fn [opts]
+                             (doto (fake-output opts)
+                               (unchecked-set "cancel" (fn [] (swap! cancelled inc) (js/Promise.resolve nil)))))}))
+          (.then (fn [_] (t/is false "it stops")))
+          (.catch (fn [cause]
+                    (t/is (= :alpha-later (:type (ex-data cause))) "with the cause")
+                    (t/is (= 1 @cancelled) "its output cancelled")))
+          (.finally done)))))
+
 (t/deftest encode-video-encodes-and-closes-frames
   (t/async
     done

@@ -1187,7 +1187,14 @@
                                        :ext ext
                                        :closed @closed}
                                 (and (some? audio) (nil? acodec))
-                                (assoc :audio-dropped true))))))))))))))))
+                                (assoc :audio-dropped true))))))
+                       ;; an encode that stops (a frame transparent later,
+                       ;; a cancel) lets its encoders go with the output
+                       (.catch
+                        (fn [cause]
+                          (-> (js/Promise.resolve (when (fn? (.-cancel output)) (.cancel output)))
+                              (.catch (constantly nil))
+                              (.then (fn [_] (throw cause))))))))))))))))
 
 (defn fit-video-size
   "A promise of the factor, at most 1, that scales a video of `w` × `h`
