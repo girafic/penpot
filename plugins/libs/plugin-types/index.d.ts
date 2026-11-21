@@ -7456,8 +7456,8 @@ export interface ShapeBase extends PluginData {
    * The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
    * about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
    * is the middle of its left edge, a hinge. `null` is its middle, the
-   * default. Animations turn it about their own pivot, starting from
-   * where it rests. Penpot Motion.
+   * default. An animation without a pivot of its own (see
+   * `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
    *
    * @example
    * ```js

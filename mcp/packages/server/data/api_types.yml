@@ -1123,6 +1123,7 @@ Board:
         depthBlur: number;
         depthFocus: number;
         preserve3d: boolean;
+        flattenedBy: string[];
         grid?: GridLayout;
         flex?: FlexLayout;
         guides: Guide[];
@@ -1208,6 +1209,9 @@ Board:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -1491,6 +1495,15 @@ Board:
         When true the board, unless it clips its content, is a 3D space: its
         children draw back to front by their depth (see `Group.preserve3d`).
         Penpot Motion.
+      flattenedBy: |-
+        ```
+        readonly flattenedBy: string[]
+        ```
+
+        What makes the board show flat although `preserve3d` is on, in this
+        order: `'clip'` (it clips its content), `'opacity'`, `'shadow'`,
+        `'blur'`, `'blend'` (a blend mode). Empty when it is a 3D space or
+        `preserve3d` is off. Penpot Motion.
       grid: |-
         ```
         readonly grid?: GridLayout
@@ -1901,6 +1914,32 @@ Board:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -2655,6 +2694,7 @@ VariantContainer:
         depthBlur: number;
         depthFocus: number;
         preserve3d: boolean;
+        flattenedBy: string[];
         grid?: GridLayout;
         flex?: FlexLayout;
         guides: Guide[];
@@ -2741,6 +2781,9 @@ VariantContainer:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -3023,6 +3066,15 @@ VariantContainer:
         When true the board, unless it clips its content, is a 3D space: its
         children draw back to front by their depth (see `Group.preserve3d`).
         Penpot Motion.
+      flattenedBy: |-
+        ```
+        readonly flattenedBy: string[]
+        ```
+
+        What makes the board show flat although `preserve3d` is on, in this
+        order: `'clip'` (it clips its content), `'opacity'`, `'shadow'`,
+        `'blur'`, `'blend'` (a blend mode). Empty when it is a 3D space or
+        `preserve3d` is off. Penpot Motion.
       grid: |-
         ```
         readonly grid?: GridLayout
@@ -3437,6 +3489,32 @@ VariantContainer:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -4245,6 +4323,9 @@ Boolean:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -4689,6 +4770,32 @@ Boolean:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -7712,6 +7819,9 @@ Ellipse:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -8128,6 +8238,32 @@ Ellipse:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -10405,6 +10541,7 @@ Group:
     interface Group {
         type: "group";
         preserve3d: boolean;
+        flattenedBy: string[];
         children: Shape[];
         appendChild(child: Shape): void;
         insertChild(index: number, child: Shape): void;
@@ -10478,6 +10615,9 @@ Group:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         fills: Fill[]
         | "mixed";
         strokes: Stroke[];
@@ -10586,6 +10726,15 @@ Group:
         (`rotateX`, `rotateY`) in one space with its own, seen once with the
         perspective of its board, and draw back to front. An opacity, a blur,
         a shadow or a mask flattens it. Penpot Motion.
+      flattenedBy: |-
+        ```
+        readonly flattenedBy: string[]
+        ```
+
+        What makes the group show flat although `preserve3d` is on, in this
+        order: `'mask'`, `'opacity'`, `'shadow'`, `'blur'`, `'blend'` (a blend
+        mode). Empty when it is a 3D space or `preserve3d` is off. Penpot
+        Motion.
       children: |-
         ```
         readonly children: Shape[]
@@ -10916,6 +11065,32 @@ Group:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       fills: |-
         ```
         fills: Fill[] | "mixed"
@@ -12191,6 +12366,9 @@ Image:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -12607,6 +12785,32 @@ Image:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -16319,6 +16523,9 @@ Path:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -16757,6 +16964,32 @@ Path:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -17840,6 +18073,9 @@ Rectangle:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -18256,6 +18492,32 @@ Rectangle:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       strokes: |-
         ```
         strokes: Stroke[]
@@ -22488,6 +22750,9 @@ ShapeBase:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         fills: Fill[]
         | "mixed";
         strokes: Stroke[];
@@ -22899,6 +23164,32 @@ ShapeBase:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       fills: |-
         ```
         fills: Fill[] | "mixed"
@@ -23789,6 +24080,9 @@ SvgRaw:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         fills: Fill[]
         | "mixed";
         strokes: Stroke[];
@@ -24194,6 +24488,32 @@ SvgRaw:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       fills: |-
         ```
         fills: Fill[] | "mixed"
@@ -24874,6 +25194,9 @@ Text:
         rotateY: number;
         translateZ: number;
         backfaceHidden: boolean;
+        tiltOrigin: { x: number; y: number }
+        | null;
+        tiltHidden: boolean;
         fills: Fill[]
         | "mixed";
         strokes: Stroke[];
@@ -25297,6 +25620,32 @@ Text:
         `backface-visibility: hidden`: a card that flips shows its back layer
         only. The back is that of the shape as its tilt and the tilt of the
         groups and boards it is in turn it.
+      tiltOrigin: |-
+        ```
+        tiltOrigin: { x: number; y: number } | null
+        ```
+
+        The point the 3D rotation (`rotateX`, `rotateY`) turns the shape
+        about, as fractions of its box before it turns: `{ x: 0, y: 0.5 }`
+        is the middle of its left edge, a hinge. `null` is its middle, the
+        default. An animation without a pivot of its own (see
+        `Timeline.setOrigin`) turns it about this point too. Penpot Motion.
+
+        Example
+        ```
+        card.tiltOrigin = { x: 0, y: 0.5 };
+        card.rotateY = 60;
+        ```
+      tiltHidden: |-
+        ```
+        tiltHidden: boolean
+        ```
+
+        When true the 3D of the shape is hidden: it shows flat everywhere
+        (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+        `translateZ` (and the tokens applied to them) are kept aside, reading
+        0 meanwhile. Set it back to false to bring them back; setting one of
+        them shows the 3D again too. Animations still play. Penpot Motion.
       fills: |-
         ```
         fills: Fill[] | "mixed"
