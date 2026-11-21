@@ -69,9 +69,23 @@ impl SceneCache {
             .effects
             .entry(shape.id)
             .or_insert_with(|| shape.scene_effects(tree));
-        // the brightness a group it is in passed it (the walker passes
-        // the group first)
-        let passed = shape.parent_id.and_then(|id| self.passed.get(&id).copied());
+        // the brightness a group it is in passed it: the walker passes the
+        // group first, but a pass that starts again within the group (a
+        // tile going on after a pause, a thumbnail rendered in between, each
+        // clearing the cache) finds the group passed already
+        let passed = match shape.parent_id.filter(|id| !id.is_nil()) {
+            Some(id) => match self.passed.get(&id) {
+                Some(shade) => Some(*shade),
+                None => match tree.get(&id) {
+                    Some(parent) if parent.passes_shade(tree) => {
+                        let _ = self.scened(parent, tree);
+                        self.passed.get(&id).copied()
+                    }
+                    _ => None,
+                },
+            },
+            None => None,
+        };
         if effects.is_none() && passed.is_none() {
             return Scened::Plain(shape);
         }
@@ -213,6 +227,20 @@ mod tests {
             );
         }
         assert_eq!(a.fills, b.fills, "both alike");
+    }
+
+    #[test]
+    fn what_a_lit_group_holds_shows_its_light_however_a_pass_starts() {
+        let (pool, [group_id, a_id, _]) = lit_group(false);
+        let mut walked = SceneCache::default();
+        let _ = walked.scened(pool.get(&group_id).expect("group"), &pool);
+        let a = walked.scened(pool.get(&a_id).expect("a"), &pool);
+        // a pass that goes on within the group (a tile after a pause): the
+        // cache cleared, the group not passed again
+        let mut resumed = SceneCache::default();
+        let again = resumed.scened(pool.get(&a_id).expect("a"), &pool);
+        assert_eq!(again.fills, a.fills, "lit as the walk lit it");
+        assert!(again.fills[0] != pool.get(&a_id).expect("a").fills[0]);
     }
 
     #[test]
