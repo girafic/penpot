@@ -141,16 +141,16 @@
         (.then (fn [_] (uz/close writer))))))
 
 (defn- zip-result
-  "The result of an export (see `dea/run-export`) of the files `entries`
-  in a ZIP `blob`: their names, and them, which a ZIP of several boards
-  puts in a folder each (see `dea/run-exports`)."
-  [blob entries]
+  "The result of an export (see `dea/run-export`) of the files `names` in
+  a ZIP `blob` (`:folder?`): a ZIP of several boards puts them in a
+  folder each, read out of it (see `dea/run-exports`)."
+  [blob names]
   {:status :ok
    :blob blob
    :mtype "application/zip"
    :ext ".zip"
-   :files (mapv first entries)
-   :entries entries})
+   :files (vec names)
+   :folder? true})
 
 (defn encode-sequence
   "A promise of the image sequence of `frames` (decoded, RGBA; JPG ones
@@ -159,7 +159,8 @@
   `base` (see `frame-names`), in a ZIP (see `zip-result`). `on-progress`
   hears each picture written; `cancelled?` stops it at the next one;
   `make-canvas` (`[width height]`) replaces the canvas it draws them on
-  (in tests)."
+  (in tests). Each picture goes in the ZIP as it is made and then goes:
+  a long sequence holds no more of them than a short one."
   [{:keys [frames base image-format quality cancelled? on-progress yield make-canvas]}]
   (let [make-canvas (or make-canvas default-canvas)
         yield       (or yield #(js/Promise.resolve nil))
@@ -176,21 +177,27 @@
                                          c
                                          (reset! canvas (make-canvas w h))))]
                         (.putImageData (.getContext c "2d") data 0 0)
-                        (canvas-blob c mtype quality)))]
+                        (canvas-blob c mtype quality)))
+        writer      (uz/writer (uz/blob-writer :mtype "application/zip"))
+        ;; named once the first is written: the kind the browser wrote
+        names       (atom (when (zero? n) (frame-names base n (get image-exts image-format ".png"))))]
     (-> (reduce (fn [p i]
-                  (.then p (fn [blobs]
+                  (.then p (fn [_]
                              (throw-if-cancelled cancelled?)
                              (-> (frame i)
                                  (.then draw)
                                  (.then (fn [blob]
+                                          (when (nil? @names)
+                                            (reset! names (frame-names base n (get image-exts (blob-image-format blob image-format) ".png"))))
+                                          ;; stored as it is: it compresses no further
+                                          (uz/add writer (nth @names i) blob {:level 0})))
+                                 (.then (fn [_]
                                           (when on-progress (on-progress (inc i) n))
-                                          (.then (yield) (fn [_] (conj blobs blob)))))))))
-                (js/Promise.resolve [])
+                                          (yield)))))))
+                (js/Promise.resolve nil)
                 (range n))
-        (.then (fn [blobs]
-                 (let [format  (if (seq blobs) (blob-image-format (first blobs) image-format) image-format)
-                       entries (mapv vector (frame-names base n (get image-exts format ".png")) blobs)]
-                   (.then (zip-blob entries) #(zip-result % entries))))))))
+        (.then (fn [_] (uz/close writer)))
+        (.then #(zip-result % @names)))))
 
 ;; SPRITE SHEETS
 
@@ -332,7 +339,7 @@
                                     [(str base ".json") (sprite-json sheet)]
                                     [(str base ".css") (sprite-css sheet)]]]
                        (.then (zip-blob entries)
-                              #(assoc (zip-result % entries)
+                              #(assoc (zip-result % (mapv first entries))
                                       :preview-blob png
                                       :preview-ext ".png"
                                       :sheet [(:width grid) (:height grid)]))))))))))

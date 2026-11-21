@@ -2182,14 +2182,14 @@
 (defn file-names
   "The names in a ZIP of the files of `results` (see `run-export`): each
   after its board, a number added to a name that comes again; a folder
-  (`<board>/`) for the files of a result that has several (`:entries`,
-  an image sequence or a sprite sheet)."
+  (`<board>/`) for the files of a result that has several in a ZIP of
+  its own (`:folder?`, an image sequence or a sprite sheet)."
   [results]
   (first
-   (reduce (fn [[names seen] {:keys [name ext entries]}]
+   (reduce (fn [[names seen] {:keys [name ext folder?]}]
              (let [base  (safe-filename name "")
                    n     (get seen base 0)
-                   ext   (if (seq entries) "/" ext)
+                   ext   (if folder? "/" ext)
                    fname (if (zero? n) (str base ext) (str base "-" (inc n) ext))]
                [(conj names fname) (assoc seen base (inc n))]))
            [[] {}]
@@ -2197,22 +2197,36 @@
 
 (defn- zip-results
   "A promise of the ZIP (a blob) of the files of `results`, those of a
-  result with several in its folder (see `file-names`)."
+  result with several in its folder (see `file-names`), read one at a
+  time out of its own ZIP."
   [results]
   (let [writer (uz/writer (uz/blob-writer :mtype "application/zip"))
-        files  (mapcat (fn [fname {:keys [blob entries]}]
-                         (if (seq entries)
-                           (map (fn [[entry content]] [(str fname entry) content]) entries)
-                           [[fname blob]]))
-                       (file-names results)
-                       results)]
+        ;; pictures and videos stored as they are
+        add    (fn [fname content stored?]
+                 (uz/add writer fname content (when stored? {:level 0})))
+        put    (fn [fname {:keys [blob folder?]}]
+                 (if-not folder?
+                   (add fname blob (uz/stored? blob))
+                   (let [reader (uz/reader blob)]
+                     (p/then (uz/get-entries reader)
+                             (fn [entries]
+                               (-> (reduce (fn [written ^js entry]
+                                             (p/then written
+                                                     (fn [_]
+                                                       (p/then (uz/read-as-blob entry)
+                                                               (fn [content]
+                                                                 ;; the pictures of the sequence
+                                                                 (add (str fname (.-filename entry)) content
+                                                                      (not (re-find #"\.(json|css)$" (.-filename entry)))))))))
+                                           (p/resolved nil)
+                                           entries)
+                                   (p/then (fn [_] (uz/close reader)))))))))]
     ;; a native promise, as the others (`p/then` makes one of promesa)
     (js/Promise.resolve
-     (-> (reduce (fn [written [fname content]]
-                   ;; pictures and videos stored as they are
-                   (p/then written (fn [_] (uz/add writer fname content (when (uz/stored? content) {:level 0})))))
+     (-> (reduce (fn [written [fname result]]
+                   (p/then written (fn [_] (put fname result))))
                  (p/resolved nil)
-                 files)
+                 (map vector (file-names results) results))
          (p/then (fn [_] (uz/close writer)))))))
 
 (defn run-exports

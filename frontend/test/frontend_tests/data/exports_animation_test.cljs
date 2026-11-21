@@ -2569,6 +2569,47 @@
 
 (t/deftest the-files-of-several-sequences-go-in-a-folder-each
   (t/is (= ["Hero/" "Hero-2/" "Logo.gif"]
-           (dea/file-names [{:name "Hero" :ext ".zip" :entries [["Hero_0001.png" nil]]}
-                            {:name "Hero" :ext ".zip" :entries [["Hero_0001.png" nil]]}
+           (dea/file-names [{:name "Hero" :ext ".zip" :folder? true}
+                            {:name "Hero" :ext ".zip" :folder? true}
                             {:name "Logo" :ext ".gif"}]))))
+
+(defn- sequence-result
+  "A promise of the result of an image sequence of two pictures, `tag` in
+  their data, its ZIP made as the export makes it."
+  [tag]
+  (let [writer  (uz/writer (uz/blob-writer :mtype "application/zip"))
+        picture #(js/Blob. #js [(str tag %)] #js {:type "image/png"})]
+    (-> (uz/add writer "Hero_0001.png" (picture 1) {:level 0})
+        (.then #(uz/add writer "Hero_0002.png" (picture 2) {:level 0}))
+        (.then #(uz/close writer))
+        (.then (fn [blob]
+                 {:status :ok :blob blob :name "Hero" :ext ".zip" :mtype "application/zip"
+                  :files ["Hero_0001.png" "Hero_0002.png"] :folder? true})))))
+
+(t/deftest the-pictures-of-several-sequences-go-in-one-zip-a-folder-each
+  (t/async
+    done
+    (let [tags (atom ["a" "b"])]
+      (mock/with-mocks
+        {dea/run-export (fn [_ _]
+                          (let [tag (first @tags)]
+                            (swap! tags rest)
+                            {:promise (sequence-result tag) :cancel (fn [])}))}
+        (fn [done']
+          (-> (:promise (dea/run-exports {} {:format :sequence}
+                                         [{:board-id (uuid/next) :scale 1} {:board-id (uuid/next) :scale 1}]
+                                         "Deck"))
+              (.then (fn [result]
+                       (t/is (= ["Hero/" "Hero-2/"] (:files result)))
+                       (uz/get-entries (uz/reader (:blob result)))))
+              (.then (fn [entries]
+                       (t/is (= ["Hero/Hero_0001.png" "Hero/Hero_0002.png" "Hero-2/Hero_0001.png" "Hero-2/Hero_0002.png"]
+                                (mapv #(.-filename ^js %) entries)))
+                       (t/is (every? #(= (.-compressedSize ^js %) (.-uncompressedSize ^js %)) entries)
+                             "the pictures stored as they are")
+                       (js/Promise.all (map uz/read-as-text entries))))
+              (.then (fn [texts]
+                       (t/is (= ["a1" "a2" "b1" "b2"] (vec texts)) "each picture as it was")))
+              (.catch (fn [cause] (t/is false (ex-message cause))))
+              (.finally #(done'))))
+        done))))

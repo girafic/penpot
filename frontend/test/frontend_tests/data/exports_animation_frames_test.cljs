@@ -13,7 +13,8 @@
    [app.main.data.exports.animation-frames :as exf]
    [app.util.zip :as uz]
    [cljs.test :as t :include-macros true]
-   [cuerdas.core :as str]))
+   [cuerdas.core :as str]
+   [frontend-tests.helpers.mock :as mock]))
 
 (defn- frame
   [w h]
@@ -125,6 +126,32 @@
                             (mapv #(.-filename ^js %) entries)))))
           (.catch fail!)
           (.finally (fn [] (done) nil))))))
+
+(t/deftest each-picture-of-a-sequence-goes-in-the-zip-as-it-is-made
+  ;; and then goes: a long sequence holds no more pictures than a short one
+  (t/async
+    done
+    (let [log (atom [])
+          add uz/add]
+      (mock/with-mocks
+        {uz/add (mock/stub (fn [writer path content opts]
+                             (swap! log conj [:add path (:level opts)])
+                             (add writer path content opts)))}
+        (fn [done']
+          (-> (exf/encode-sequence {:frames [(frame 2 2) (frame 2 2) (frame 2 2)]
+                                    :base "Hero"
+                                    :make-canvas (fake-canvas log)})
+              (.then (fn [result]
+                       (t/is (= [:write [:add "Hero_0001.png" 0]
+                                 :write [:add "Hero_0002.png" 0]
+                                 :write [:add "Hero_0003.png" 0]]
+                                (keep (fn [[kind :as e]] (case kind :write :write :add e nil)) @log))
+                             "each one written and stored, as it is, before the next is drawn")
+                       (t/is (true? (:folder? result)))
+                       (t/is (nil? (:entries result)) "no pictures kept beside the ZIP")))
+              (.catch fail!)
+              (.finally (fn [] (done') nil))))
+        done))))
 
 (t/deftest a-webp-the-browser-does-not-write-is-named-as-what-it-wrote
   (t/async

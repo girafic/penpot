@@ -95,6 +95,15 @@
   (.getEntries reader))
 
 
+(defn read-as-blob
+  "A promise of the data of the ZIP `entry` as a blob."
+  [entry]
+  (when (nil? entry)
+    (ex/raise :type :assertion
+              :code :invalid-entry
+              :hint "cannot read zip entry: entry is nil"))
+  (.getData ^js entry (new zip/BlobWriter)))
+
 (defn read-as-text
   [entry]
   (when (nil? entry)
