@@ -573,19 +573,17 @@
   vectors: the other formats rasterize through it; and the sound alone,
   which draws nothing."
   [objects timeline render-wasm?]
-  (let [clips?  (boolean (seq (:audio-clips timeline)))
-        offered (fn [formats] (filterv #(or clips? (not= % :audio)) formats))]
-    (cond
-      (nil? timeline) []
-      render-wasm?    (offered daf/formats)
-      :else
-      (let [ids   (aexp/export-layer-ids objects timeline)
-            idset (set ids)]
-        (offered
-         (cond-> (if (every? #(alottie/lottie-vector-layer? objects idset %) ids)
-                   daf/vector-formats
-                   [])
-           :always (conj :audio)))))))
+  (if (nil? timeline)
+    []
+    (let [offered (daf/offered-formats render-wasm? (boolean (seq (:audio-clips timeline))))]
+      (if render-wasm?
+        offered
+        ;; the vector formats only when every layer draws as vectors
+        (let [ids   (aexp/export-layer-ids objects timeline)
+              idset (set ids)]
+          (if (every? #(alottie/lottie-vector-layer? objects idset %) ids)
+            offered
+            (filterv #{:audio} offered)))))))
 
 (defn- decorated?
   "Whether the text `shape` underlines or strikes some of its text: lines
