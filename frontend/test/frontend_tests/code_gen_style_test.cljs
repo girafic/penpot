@@ -266,6 +266,25 @@
       (is (nil? (css/get-css-value (assoc objs pid (dissoc b :camera-x :camera-z)) c :transform))
           "at rest, nothing"))))
 
+(deftest a-turned-layout-child-sees-the-camera-on-its-wrapper
+  (testing "the wrapper takes the camera and keeps the layer in 3D, the layer its own transform"
+    (let [pid   (uuid/next)
+          cid   (uuid/next)
+          c     (child cid pid
+                       :frame-id pid
+                       :selrect (grc/make-rect 50 50 100 100)
+                       :points (pts 50 50 100 100)
+                       :transform (gmt/rotate-matrix 30))
+          b     (grid-frame pid cid :shapes [cid] :perspective 800 :camera-x 30)
+          out   (css/get-shape-css-selector (objects b c) c)
+          rules (str/split out "}")
+          wrap  (first (filter #(str/includes? % "-wrapper {") rules))
+          inner (first (filter #(and (str/includes? % "transform:") (not (str/includes? % "-wrapper"))) rules))]
+      (is (str/includes? wrap "transform: translate3d(-30px, 0px, 0px);"))
+      (is (str/includes? wrap "transform-style: preserve-3d;"))
+      (is (some? inner))
+      (is (not (str/includes? inner "translate3d")) "the layer itself without the camera"))))
+
 (deftest an-orthographic-board-writes-no-perspective
   (testing "its tilted layers seen without perspective, as CSS without one"
     (let [pid  (uuid/next)

@@ -457,7 +457,13 @@
       (let [objs (assoc-in objs [bid :camera-x] 20)
             css  (acss/timeline->css (update tl :tracks dissoc bid) objs)]
         (t/is (not (str/includes? css "var(")))
-        (t/is (str/includes? css "transform: translate3d(-20px, 0px, 0px) translate("))))))
+        (t/is (str/includes? css "transform: translate3d(-20px, 0px, 0px) translate("))))
+    (t/testing "a layer the code wraps: its wrapper sees it, kept in 3D"
+      (let [css (acss/timeline->css tl objs {:wrapper #(when (= (:id moves) (:id %)) ".moves-wrapper")})]
+        (t/is (str/includes? css ".moves-wrapper {\n  transform: translate3d(calc(var(--penpot-eye-x) - 240px)"))
+        (t/is (str/includes? css "  transform-style: preserve-3d;\n}"))
+        (t/is (str/includes? css "{ transform: translate(0px, 0px) rotate(0deg) scale(1, 1);")
+              "the layer moves in its wrapper, the camera not again")))))
 
 (t/deftest the-dash-of-a-trim
   (t/is (= {:dash 1 :gap 0 :offset 0} (cta/trim-dash {} 0)) "no trim draws it all")

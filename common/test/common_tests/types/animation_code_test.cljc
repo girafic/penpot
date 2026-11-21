@@ -813,6 +813,24 @@
     (t/is (cstr/includes? react "style={{ transform: \"translate3d(calc(var(--penpot-eye-x) - 120px)")
           "one that plays nothing sees it in its style")))
 
+(t/deftest react-gives-the-camera-to-the-wrapper-of-a-layer
+  (let [[objects code] (board-scene #(-> %
+                                         (cta/add-keyframe (thi/id :board) {:time 0 :property :camera-pan :value 0})
+                                         (cta/add-keyframe (thi/id :board) {:time 1200 :property :camera-pan :value 30})
+                                         (cta/add-keyframe (thi/id :a) {:time 0 :property :x :value 20})
+                                         (cta/add-keyframe (thi/id :a) {:time 1200 :property :x :value 60})))
+        seen   (atom nil)
+        react  (react-code code objects
+                           :wrapped? #(= (thi/id :a) (:id %))
+                           :markup (fn [_ layers] (reset! seen layers) ""))
+        layers @seen
+        a      (thi/id :a)]
+    (t/is (some? react))
+    (t/is (contains? layers [:wrapper a]) "the wrapper of :a, by its own key")
+    (t/is (cstr/includes? ((:attrs (get layers [:wrapper a])) "") "transformStyle: \"preserve-3d\""))
+    (t/is (not (cstr/includes? ((:attrs (get layers a)) "") "var(--penpot"))
+          ":a moves in its wrapper, the camera not again")))
+
 (t/deftest react-plays-no-camera-at-rest
   (let [[objects code] (board-scene #(-> %
                                          (cta/add-keyframe (thi/id :a) {:time 0 :property :x :value 20})

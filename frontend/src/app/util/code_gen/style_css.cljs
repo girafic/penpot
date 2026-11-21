@@ -12,6 +12,7 @@
    [app.common.geom.matrix :as gmt]
    [app.common.geom.shapes.bounds :as gsb]
    [app.common.geom.shapes.points :as gpo]
+   [app.common.geom.tilt :as gtl]
    [app.common.text :as legacy.txt]
    [app.common.types.shape.layout :as ctl]
    [app.common.types.text :as types.text]
@@ -154,19 +155,30 @@ body {
     [property value]))
 
 (defn shape->wrapper-css-properties
+  "The CSS of the wrapper of a layout child the code turns (see
+  `cgc/has-wrapper?`): its box and, in a board whose camera moved, the
+  camera (see `sv/camera-transform`), which the wrapper takes for it,
+  keeping it in the 3D of the board (`preserve-3d`), as a layer in 3D."
   [shape objects]
   (when (and (ctl/any-layout-immediate-child? objects shape)
              (not (gmt/unit? (:transform shape))))
     (let [parent (get objects (:parent-id shape))
           bounds (gpo/parent-coords-bounds (:points shape) (:points parent))
           width  (gpo/width-points bounds)
-          height (gpo/height-points bounds)]
+          height (gpo/height-points bounds)
+          camera (sv/camera-transform shape objects)]
       (cond-> [[:width width]
                [:height height]]
 
         (or (not (ctl/any-layout-immediate-child? objects shape))
             (not (ctl/position-absolute? shape)))
-        (conj [:position "relative"])))))
+        (conj [:position "relative"])
+
+        (some? camera)
+        (conj [:transform camera])
+
+        (or (some? camera) (gtl/three-d? shape))
+        (conj [:transform-style "preserve-3d"])))))
 
 (defn shape->wrapper-child-css-properties
   [shape objects]

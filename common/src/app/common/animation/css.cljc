@@ -1005,10 +1005,13 @@
   plays (see `camera-plays?`) sets its custom properties (registered, see
   `camera-property-rules`), as it rests and as it plays; each layer right
   in it reads them first in its transform (see `camera-transform`), in
-  its keyframes and in a rule of its own, which holds without them."
+  its keyframes and in a rule of its own, which holds without them;
+  `:wrapper`, a function of a shape, gives the selector of the element
+  the code wraps it in, if any (a layout child it turns), which sees the
+  camera for it."
   ([timeline objects]
    (timeline->css timeline objects nil))
-  ([timeline objects {:keys [ids selector origin transform units svg? sized trims]}]
+  ([timeline objects {:keys [ids selector origin transform units svg? sized trims wrapper]}]
    (let [;; an SVG draws 3D flat, in no light
          scenes   (if svg? {} (scene-layers timeline objects))
          timeline (-> timeline
@@ -1055,9 +1058,10 @@
                                     (when (and (some? shape) (camera-plays? shape track))
                                       sid))))
                           (:tracks timeline)))
+         wrapper  (or wrapper (constantly nil))
          camera   (fn [shape]
                     (let [parent (get objects (:parent-id shape))]
-                      (when (and (not svg?) (camera-layer? objects shape))
+                      (when (and (not svg?) (camera-layer? objects shape) (nil? (wrapper shape)))
                         (cond
                           (contains? cameras (:id parent)) {:board parent :vars? true}
                           (gtl/camera-moved? parent)       {:board parent :vars? false}))))
@@ -1155,12 +1159,17 @@
                       track (get-in timeline [:tracks cid])]
                :when (and (some? child) (or (nil? ids) (contains? ids cid)) (camera-layer? objects child))]
            (str (css-comment (str (or (:name child) cid) ", seen by the camera of " (or (:name board) bid))) "\n"
-                (selector child) " {\n  transform: "
-                (camera-rest-transform child
-                                       (if (some? track) (cta/track-origin track) cta/default-transform-origin)
-                                       (when transform (transform child))
-                                       board)
-                ";\n}"))]
+                (if-let [wrapped (wrapper child)]
+                  ;; its wrapper turns about the middle, and keeps it in 3D
+                  (str wrapped " {\n  transform: "
+                       (camera-transform (camera-origin board child 0.5 0.5) nil) ";\n"
+                       "  transform-style: preserve-3d;\n}")
+                  (str (selector child) " {\n  transform: "
+                       (camera-rest-transform child
+                                              (if (some? track) (cta/track-origin track) cta/default-transform-origin)
+                                              (when transform (transform child))
+                                              board)
+                       ";\n}"))))]
      (if (empty? rules)
        ""
        (str (when (seq cameras)

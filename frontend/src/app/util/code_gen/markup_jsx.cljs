@@ -282,11 +282,14 @@
   of the code of the Inspect writes it from `objects` (marked with what
   the code plays, see `app.util.code-gen.motion/marked-objects`), each
   animated layer of `layers` (by id, see `ctac/react-layer`) a `motion`
-  element (see `markup-jsx`), indented by `depth` steps of two spaces."
+  element (see `markup-jsx`), indented by `depth` steps of two spaces.
+  A layer by `[:wrapper id]` is the wrapper the HTML gives a layout child
+  it turns (see `cgc/has-wrapper?`)."
   [objects {:keys [board-id]} layers & {:keys [depth] :or {depth 3}}]
   (let [by-class (into {}
-                       (keep (fn [[id layer]]
-                               (when-let [shape (get objects id)]
-                                 [(cgc/shape->selector shape) layer])))
+                       (keep (fn [[k layer]]
+                               (let [wrapper? (vector? k)]
+                                 (when-let [shape (get objects (if wrapper? (second k) k))]
+                                   [(cond-> (cgc/shape->selector shape) wrapper? (str "-wrapper")) layer]))))
                        layers)]
     (markup-jsx (or (html/generate-html objects (get objects board-id)) "") by-class depth)))

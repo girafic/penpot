@@ -218,6 +218,8 @@
   [codes objects ids]
   (let [options {:ids ids
                  :selector code-selector
+                 ;; a layout child it turns, in an element of its own
+                 :wrapper #(when (cgc/has-wrapper? objects %) (dm/str (code-selector %) "-wrapper"))
                  :transform (partial rest-transform objects)
                  :units (assoc unit-options :texts #(code-units? (get objects %)))
                  ;; on the strokes its SVG draws (see `code-trims`)
@@ -269,6 +271,7 @@
     (ctac/motion-react codes objects
                        :ids ids
                        :rest-transform (partial rest-transform objects)
+                       :wrapped? #(cgc/has-wrapper? objects %)
                        :markup (fn [code layers] (jsx/board-jsx marked code layers)))))
 
 (defn animation-react

@@ -939,7 +939,7 @@
   `markup` gives of `code` and the animation of its animated layers (those
   of `ids` only when given) as `react-layer` gives it, by id (see
   `motion-react`)."
-  [{:keys [board-id timeline] :as code} component objects ids markup rest-transform]
+  [{:keys [board-id timeline] :as code} component objects ids markup rest-transform wrapped?]
   (let [board   (get objects board-id)
         played  (memoize (fn [clock]
                            (-> (cta/resolve-animations clock objects) cta/expand-loops cta/expand-paths cta/cut-timeline)))
@@ -963,9 +963,10 @@
                                                         (get-in (played (:clock layer)) [:tracks (:id layer)]))
                                 (:id layer))))
                       layers)
+        wrapped? (or wrapped? (constantly false))
         camera  (fn [shape]
                   (let [parent (get objects (:parent-id shape))]
-                    (when (acss/camera-layer? objects shape)
+                    (when (and (acss/camera-layer? objects shape) (not (wrapped? shape)))
                       (cond
                         (contains? cameras (:id parent)) {:board parent :vars? true}
                         (gtl/camera-moved? parent)       {:board parent :vars? false}))))
@@ -978,22 +979,30 @@
                             (filter #(or (:attrs %) (:units %) (:trim %))))
                       layers)
         ;; the layers right in a board whose camera plays that play
-        ;; nothing of their own: their transform as they rest, seen by it
+        ;; nothing of their own: their transform as they rest, seen by it;
+        ;; of a layer the markup wraps (a layout child it turns), the
+        ;; wrapper sees it for it, keeping it in 3D
         divs    (into divs
                       (for [bid   cameras
                             :let  [board (get objects bid)]
                             cid   (:shapes board)
-                            :let  [child (get objects cid)]
+                            :let  [child (get objects cid)
+                                   wrap? (and (some? child) (wrapped? child))]
                             :when (and (some? child)
                                        (or (nil? ids) (contains? ids cid))
                                        (acss/camera-layer? objects child)
-                                       (not (some #(= cid (:id %)) divs)))]
+                                       (or wrap? (not (some #(= cid (:id %)) divs))))]
                         {:id cid
+                         :wrapper? wrap?
                          :attrs (fn [indent]
-                                  (str indent "style={{ transform: \""
-                                       (acss/camera-rest-transform child cta/default-transform-origin
-                                                                   (some-> rest-transform (apply [child])) board)
-                                       "\" }}\n"))}))
+                                  (if wrap?
+                                    (str indent "style={{ transform: \""
+                                         (acss/camera-transform (acss/camera-origin board child 0.5 0.5) nil)
+                                         "\", transformStyle: \"preserve-3d\" }}\n")
+                                    (str indent "style={{ transform: \""
+                                         (acss/camera-rest-transform child cta/default-transform-origin
+                                                                     (some-> rest-transform (apply [child])) board)
+                                         "\" }}\n")))}))
         markers (sort-by :time (:markers timeline))]
     (when (seq divs)
       {:template? (some :template? divs)
@@ -1007,7 +1016,8 @@
             "export function " component "() {\n"
             "  return (\n"
             "    <MotionConfig reducedMotion=\"user\">\n"
-            (markup code (into {} (map (juxt :id identity)) divs))
+            ;; a wrapper by `[:wrapper id]` (see `board-jsx`)
+            (markup code (into {} (map (fn [div] [(if (:wrapper? div) [:wrapper (:id div)] (:id div)) div])) divs))
             "\n"
             "    </MotionConfig>\n"
             "  );\n"
@@ -1026,13 +1036,16 @@
   other springs, motion paths and segments the properties behind a value
   ease apart are sampled. `rest-transform`, a function of a shape, gives
   the transform the CSS of a layer gives it at rest, which a layer
-  playing its transform keeps (see `transform-template`). Nil when
-  nothing animates."
-  [codes objects & {:keys [ids markup rest-transform]}]
+  playing its transform keeps (see `transform-template`). `wrapped?`, a
+  function of a shape, says whether the markup wraps it (a layout child
+  it turns): the wrapper sees the camera of its board for it, by the
+  key `[:wrapper id]` of the layers `markup` takes. Nil when nothing
+  animates."
+  [codes objects & {:keys [ids markup rest-transform wrapped?]}]
   (let [codes  (if (map? codes) [codes] codes)
         names  (component-names (map #(get objects (:board-id %)) codes))
         boards (into [] (keep identity)
-                     (map #(react-board %1 %2 objects ids markup rest-transform) codes names))]
+                     (map #(react-board %1 %2 objects ids markup rest-transform wrapped?) codes names))]
     (when (seq boards)
       (str "import { MotionConfig, motion } from \"motion/react\";\n"
            "\n"
