@@ -1826,6 +1826,33 @@
     (when on-progress
       (on-progress {:phase phase :current current :total total}))))
 
+(defn- rising-progress
+  "`on-progress` (see `phase-progress`) that never goes back: a raster
+  export taking its frames again with transparency (see `raster-export`)
+  holds where it was until it passes it."
+  [on-progress]
+  (let [best (atom 0)]
+    (fn [current total]
+      (when (>= current @best)
+        (reset! best current)
+        (on-progress current total)))))
+
+(defn keeps-alpha?
+  "A promise of whether a raster export as `format` of frames of `w` × `h`
+  px at `fps` keeps the transparency of its frames: a GIF and an AVIF
+  do, a WebM where the browser encodes a codec with alpha (see
+  `alpha-video-codec`; `can-encode` given, a test, or Mediabunny's)."
+  [format w h fps can-encode]
+  (case format
+    (:gif :avif) (js/Promise.resolve true)
+    :webm (let [can-encode (or can-encode (:can-encode (default-media)))]
+            (if (some? can-encode)
+              (-> (alpha-video-codec can-encode #js {:width (even-dim w) :height (even-dim h) :frameRate fps})
+                  (.then some?)
+                  (.catch (constantly false)))
+              (js/Promise.resolve false)))
+    (js/Promise.resolve false)))
+
 (defn- encode-frames
   "A promise of the raster export (see `raster-export`) of the frames
   `source` (see `exf/frame-source`) as `format`; the rest of `opts` as
@@ -1909,7 +1936,7 @@
   none takes the frames again, transparent, for the formats that keep
   transparency."
   [{:keys [page files board-id format quality fps scale loop? audio? bridge
-           decode on-progress on-frame]
+           decode on-progress on-frame can-encode]
     :or {audio? true}
     :as opts}]
   (let [tl       (dwa/board-export-timeline page files board-id)
@@ -1935,9 +1962,18 @@
         (.then
          (fn [fit]
            (if (nil? fit)
+             [nil false]
+             ;; a frame transparent later takes them again where the
+             ;; format keeps transparency (a WebM where the browser can)
+             (.then (keeps-alpha? format (* bw fit) (* bh fit) fps can-encode)
+                    (fn [alpha-ok?] [fit alpha-ok?])))))
+        (.then
+         (fn [[fit alpha-ok?]]
+           (if (nil? fit)
              {:status :unavailable}
              (let [bw     (* bw fit)
                    bh     (* bh fit)
+                   frames (rising-progress (phase-progress on-progress :frames))
                    encode (fn [alpha?]
                             (-> (shot-source {:objects objects
                                               :timeline tl
@@ -1948,7 +1984,7 @@
                                               :decode decode
                                               :scale (* scale fit)
                                               :alpha? alpha?
-                                              :check-alpha? (contains? #{:webm :gif :avif} format)})
+                                              :check-alpha? alpha-ok?})
                                 (.then #(encode-frames % (assoc opts
                                                                 :board board
                                                                 :timeline tl
@@ -1956,7 +1992,7 @@
                                                                 :scale scale
                                                                 :bw bw
                                                                 :bh bh
-                                                                :encoding (phase-progress on-progress :frames))))))]
+                                                                :encoding frames)))))]
                (-> (with-board-clipped
                      bridge board
                      (fn []

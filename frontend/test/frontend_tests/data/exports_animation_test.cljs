@@ -1983,8 +1983,10 @@
     (let [scene  (export-scene 100)
           seen   (atom {})
           taken  (atom 0)
+          progress (atom [])
           {:keys [promise]}
           (dea/run-export (merge (export-ctx scene
+                                             :on-progress #(swap! progress conj %)
                                              :decode (fn [_]
                                                        (let [i (dec (swap! taken inc))]
                                                          ;; the third frame is the first clear one
@@ -1999,9 +2001,24 @@
                    (t/is (= [nil nil] (take 2 (:quantize @seen))) "opaque, as the first frame")
                    (t/is (= ["rgba4444" "rgba4444" "rgba4444" "rgba4444"] (drop 2 (:quantize @seen)))
                          "then each of the 4 frames again, transparent")
-                   (t/is (= 7 @taken) "3 frames until the clear one, then 4")))
+                   (t/is (= 7 @taken) "3 frames until the clear one, then 4")
+                   (t/is (apply <= (map :current (filter #(= :frames (:phase %)) @progress)))
+                         "the progress holds as it takes them again")))
           (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))
+
+(t/deftest a-webm-takes-the-frames-again-only-where-the-browser-keeps-alpha
+  ;; a frame transparent later restarts a WebM with alpha only where the
+  ;; browser encodes it: elsewhere the second take came out flat all the same
+  (t/async
+    done
+    (let [keeps? (fn [format can] (dea/keeps-alpha? format 100 80 30 (fn [_ _] (js/Promise.resolve can))))]
+      (-> (js/Promise.all #js [(keeps? :webm false) (keeps? :webm true) (keeps? :gif false)
+                               (keeps? :avif false) (keeps? :mp4 true)])
+          (.then (fn [found]
+                   (t/is (= [false true true true false] (vec found)))))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally done)))))
 
 (t/deftest a-markup-export-stops-between-its-pictures-when-cancelled
   (t/async
