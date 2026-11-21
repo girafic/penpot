@@ -4842,7 +4842,8 @@ export interface Timeline {
 
   /**
    * The point `shape` turns and scales around, as a share of its box:
-   * `{ x: 0.5, y: 0.5 }`, its center, until `setOrigin` sets another.
+   * the one `setOrigin` set, else the point it tilts about in 3D
+   * (`tiltOrigin`), else `{ x: 0.5, y: 0.5 }`, its center.
    * @param shape The board or a layer inside it.
    */
   originOf(shape: Shape): { x: number; y: number };
