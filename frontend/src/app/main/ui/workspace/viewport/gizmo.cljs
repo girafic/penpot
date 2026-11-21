@@ -244,23 +244,27 @@
   "The events that turn the layers of `values` (id → turn in the plane,
   `:rotation`) there from `applied` (id → turn they have now): in motion
   mode (`motion?`) a layer whose turn `timeline` animates takes its value
-  at the playhead; the others turn by the same amount about their
-  middles."
-  [values applied motion? timeline]
-  (let [animated (if motion?
-                   (into #{} (filter #(seq (cta/property-keyframes timeline % :rotation))) (keys values))
-                   #{})
-        ids      (into [] (remove animated) (keys values))
-        delta    (when (seq ids)
-                   (- (get values (first ids)) (get applied (first ids))))]
-    (cond-> []
-      (and (some? delta) (not (mth/almost-zero? delta)))
-      (conj (dw/increase-rotation ids delta {:delta? true}))
+  at the playhead; the others turn by the same amount about `center`
+  (the pivot of a single layer, where the gizmo shows it), else about
+  their middles."
+  ([values applied motion? timeline]
+   (rotation-events values applied motion? timeline nil))
+  ([values applied motion? timeline center]
+   (let [animated (if motion?
+                    (into #{} (filter #(seq (cta/property-keyframes timeline % :rotation))) (keys values))
+                    #{})
+         ids      (into [] (remove animated) (keys values))
+         delta    (when (seq ids)
+                    (- (get values (first ids)) (get applied (first ids))))]
+     (cond-> []
+       (and (some? delta) (not (mth/almost-zero? delta)))
+       (conj (dw/increase-rotation ids delta (cond-> {:delta? true}
+                                               (some? center) (assoc :center center))))
 
-      (seq animated)
-      (into (comp (filter #(not= (get values %) (get applied %)))
-                  (map #(dwa/set-value-at-playhead % :rotation (get values %))))
-            animated))))
+       (seq animated)
+       (into (comp (filter #(not= (get values %) (get applied %)))
+                   (map #(dwa/set-value-at-playhead % :rotation (get values %))))
+             animated)))))
 
 ;; what it is drawn with
 
@@ -604,7 +608,7 @@
 
         on-start
         (mf/use-fn
-         (mf/deps free primary rings pivot board objects)
+         (mf/deps free primary rings pivot board objects motion? timeline)
          (fn [part point]
            (reset! active* part)
            (let [attr   (case part
@@ -619,6 +623,12 @@
                                :starts starts :applied starts :ids (mapv :id free)
                                :first-id (:id primary)
                                :pivot pivot
+                               ;; a single layer turns in the plane about
+                               ;; its pivot, where the rings are
+                               :center (when (= 1 (count free))
+                                         (if motion?
+                                           (cta/pivot-point timeline primary)
+                                           (tilt-origin-point primary)))
                                :direction (when (some? runs) (ring-direction runs point))
                                :edge-on? (when (some? runs) (edge-on? runs))
                                :clockwise? (when (some? runs) (clockwise? runs))
@@ -642,7 +652,7 @@
                    (mf/set-ref-val! drag-ref (assoc drag :last point :swept swept :applied values))
                    (when (not= values applied)
                      (if (= :rotation attr)
-                       (apply st/emit! (rotation-events values applied motion? timeline))
+                       (apply st/emit! (rotation-events values applied motion? timeline (:center drag)))
                        (st/emit! (dwa/set-layer-values values motion? attr)))))
 
                  :depth

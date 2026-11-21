@@ -15,6 +15,7 @@
    [app.common.types.animation :as cta]
    [app.common.types.shape :as cts]
    [app.common.uuid :as uuid]
+   [app.main.data.workspace :as dw]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.transforms :as dwt]
    [app.main.data.workspace.undo :as dwu]
@@ -138,7 +139,12 @@
     (t/is (= [::dwt/increase-rotation ::dwa/set-value-at-playhead]
              (types (gizmo/rotation-events {a 30 b 60} {a 10 b 40} true timeline)))
           "in motion mode the animated turn at the playhead")
-    (t/is (= [] (gizmo/rotation-events {a 10} {a 10} false timeline)) "no turn, no event")))
+    (t/is (= [] (gizmo/rotation-events {a 10} {a 10} false timeline)) "no turn, no event")
+    (t/testing "a single layer turns about its pivot"
+      (let [turned (atom nil)]
+        (with-redefs [dw/increase-rotation (mock/stub (fn [ids delta opts] (reset! turned [ids delta opts]) nil))]
+          (gizmo/rotation-events {a 30} {a 10} false timeline (gpt/point 100 200)))
+        (t/is (= [[a] 20 {:delta? true :center (gpt/point 100 200)}] @turned))))))
 
 (t/deftest the-pivot-goes-where-the-pointer-is-on-the-layer
   (let [objects (scene :rotate-x 20 :rotate-y 30)
