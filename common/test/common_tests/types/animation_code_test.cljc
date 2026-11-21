@@ -794,3 +794,31 @@
                                               (cta/add-keyframe (thi/id :a) {:time 400 :property :x :value 60})))
                                "transformTemplate"))
           "without one, a move needs no template")))
+
+(t/deftest react-plays-the-camera-of-the-board
+  ;; the camera pans: the board plays its custom properties, :a (which
+  ;; moves) reads them in its template, :b (which plays nothing) in its style
+  (let [[objects code] (board-scene #(-> %
+                                         (cta/add-keyframe (thi/id :board) {:time 0 :property :camera-pan :value 0})
+                                         (cta/add-keyframe (thi/id :board) {:time 1200 :property :camera-pan :value 30})
+                                         (cta/add-keyframe (thi/id :a) {:time 0 :property :x :value 20})
+                                         (cta/add-keyframe (thi/id :a) {:time 1200 :property :x :value 60})))
+        react (react-code code objects)]
+    (t/is (cstr/includes? react "animate={{ \"--penpot-camera-pan\": [\"0deg\", \"30deg\"] }}")
+          "the board turns its camera")
+    (t/is (cstr/includes? react "\"--penpot-camera-x\": \"0px\"") "and sets the rest of it")
+    (t/is (cstr/includes? react "perspective: \"1000px\"") "its perspective, which the layers need")
+    (t/is (cstr/includes? react "`translate3d(calc(var(--penpot-eye-x) - 40px), calc(var(--penpot-eye-y) - 40px), var(--penpot-eye-d))")
+          "a layer that moves sees it first in its template, about its pivot")
+    (t/is (cstr/includes? react "style={{ transform: \"translate3d(calc(var(--penpot-eye-x) - 120px)")
+          "one that plays nothing sees it in its style")))
+
+(t/deftest react-plays-no-camera-at-rest
+  (let [[objects code] (board-scene #(-> %
+                                         (cta/add-keyframe (thi/id :a) {:time 0 :property :x :value 20})
+                                         (cta/add-keyframe (thi/id :a) {:time 1200 :property :x :value 60})))]
+    (t/is (not (cstr/includes? (react-code code objects) "penpot-camera")))
+    (t/testing "a camera that rests away: the layer that moves sees it in numbers"
+      (let [react (react-code code (assoc-in objects [(thi/id :board) :camera-y] 15))]
+        (t/is (cstr/includes? react "`translate3d(0px, -15px, 0px) translate(${withUnit(x, \"px\")}"))
+        (t/is (not (cstr/includes? react "var(")))))))

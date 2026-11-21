@@ -362,6 +362,103 @@
     (t/is (not (str/includes? (acss/timeline->css tl {bid (assoc board :orthographic true)}) "perspective"))
           "seen without perspective, none plays")))
 
+;; the camera of a board in the CSS of its layers
+
+(defn- css-matrix
+  "The 4×4 matrix of the CSS functions `css` (translate3d and rotations,
+  px and deg), composed as CSS composes them, left to right."
+  [css]
+  (reduce (fn [m [_ f args]]
+            (let [[a b c] (map #(d/parse-double (str/replace % #"px|deg" "")) (str/split args #",\s*"))]
+              (#'gtl/mul44 m (case f
+                               "translate3d" (#'gtl/translate44 a b c)
+                               "rotateX"     (#'gtl/rotate-x44 a)
+                               "rotateY"     (#'gtl/rotate-y44 a)
+                               "rotateZ"     (#'gtl/rotate-z44 a)))))
+          [1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1]
+          (re-seq #"(\w+)\(([^)]*)\)" css)))
+
+(defn- close-matrices?
+  [a b]
+  (every? true? (map #(mth/close? %1 %2 1e-6) a b)))
+
+(t/deftest the-camera-of-a-board-goes-before-the-layers-in-css
+  (let [board (assoc (cts/setup-shape {:type :frame :x 0 :y 0 :width 1200 :height 800})
+                     :perspective 900 :perspective-x 0.3 :perspective-y 0.6
+                     :camera-x 40 :camera-y -25 :camera-z -300
+                     :camera-pan 20 :camera-tilt -12 :camera-roll 7)
+        [ox oy :as origin] [150 220]
+        about (fn [m] (reduce #'gtl/mul44 [(#'gtl/translate44 (- ox) (- oy) 0) m (#'gtl/translate44 ox oy 0)]))]
+    (t/testing "turned and moved: the view of the canvas about the origin of the layer"
+      (t/is (close-matrices? (about (gtl/camera-view board))
+                             (css-matrix (acss/camera-transform origin (acss/camera-values board))))))
+
+    (t/testing "only moved: one move back"
+      (let [moved (dissoc board :camera-pan :camera-tilt :camera-roll)
+            css   (acss/camera-transform origin (acss/camera-values moved))]
+        (t/is (= "translate3d(-40px, 25px, 300px)" css))
+        (t/is (close-matrices? (about (gtl/camera-view moved)) (css-matrix css)))))
+
+    (t/testing "an orthographic board turns about its vanishing point"
+      (let [ortho (assoc board :orthographic true)]
+        (t/is (close-matrices? (about (gtl/camera-view ortho))
+                               (css-matrix (acss/camera-transform origin (acss/camera-values ortho)))))))
+
+    (t/testing "at rest, nothing"
+      (t/is (nil? (acss/camera-transform origin (acss/camera-values (cts/setup-shape {:type :frame :x 0 :y 0 :width 10 :height 10}))))))
+
+    (t/testing "the custom properties of the board, the same"
+      (let [cam  (acss/camera-values board)
+            vars (acss/camera-transform origin nil)
+            ;; the properties as the board sets them
+            css  (reduce (fn [css [var-name value]] (str/replace css (str "var(" var-name ")") value))
+                         vars
+                         (acss/camera-var-literals cam))
+            ;; calc() as CSS sums it
+            css  (str/replace css #"calc\(([^()]*(\([^()]*\)[^()]*)*)\)"
+                              (fn [[_ expr]]
+                                (let [neg?  (str/starts-with? expr "-1 * ")
+                                      expr  (str/replace expr #"^-1 \* \(?|\)$" "")
+                                      unit  (if (str/includes? expr "deg") "deg" "px")
+                                      terms (re-seq #"([+-]?)\s*(-?[\d.]+)(px|deg)" expr)
+                                      sum   (reduce (fn [acc [_ sign n _]]
+                                                      ((if (= "-" sign) - +) acc (d/parse-double n)))
+                                                    0 terms)]
+                                  (str (if neg? (- sum) sum) unit))))]
+        (t/is (close-matrices? (about (gtl/camera-view board)) (css-matrix css)))))))
+
+(t/deftest a-camera-that-plays-moves-the-layers-of-its-board-in-css
+  (let [board (cts/setup-shape {:type :frame :x 0 :y 0 :width 400 :height 300})
+        bid   (:id board)
+        still (assoc (cts/setup-shape {:type :rect :x 50 :y 40 :width 100 :height 60}) :parent-id bid :frame-id bid)
+        moves (assoc (cts/setup-shape {:type :rect :x 200 :y 100 :width 80 :height 80}) :parent-id bid :frame-id bid)
+        board (assoc board :shapes [(:id still) (:id moves)])
+        objs  {bid board (:id still) still (:id moves) moves}
+        tl    (-> (mk-timeline)
+                  (assoc :board-id bid)
+                  (cta/add-keyframe bid {:time 0 :property :camera-pan :value 0})
+                  (cta/add-keyframe bid {:time 1000 :property :camera-pan :value 30})
+                  (cta/add-keyframe (:id moves) {:time 0 :property :x :value 200})
+                  (cta/add-keyframe (:id moves) {:time 1000 :property :x :value 250}))
+        css   (acss/timeline->css tl objs)
+        class #(str "." (acss/shape-css-class %))]
+    (t/is (str/includes? css "@property --penpot-camera-pan {\n  syntax: \"<angle>\";") "registered, so it plays smoothly")
+    (t/is (str/includes? css "--penpot-camera-pan: 30deg;") "the board plays it")
+    (t/is (str/includes? css "  --penpot-camera-pan: 0deg;\n") "and rests at it in its rule")
+    (t/is (str/includes? css "  perspective: 1000px;\n") "its perspective, which the layers need")
+    (t/is (str/includes? css (str (class (:id still)) " {\n  transform: translate3d(calc(var(--penpot-eye-x) - 100px)"))
+          "a layer that plays nothing sees it about its middle")
+    (t/is (str/includes? css "transform: translate3d(calc(var(--penpot-eye-x) - 240px), calc(var(--penpot-eye-y) - 140px)")
+          "a layer that moves sees it in its keyframes, about its pivot")
+    (t/testing "a camera at rest plays nothing of that"
+      (let [css (acss/timeline->css (update tl :tracks dissoc bid) objs)]
+        (t/is (not (str/includes? css "penpot-camera")))))
+    (t/testing "a camera that rests away: the layers that move see it in numbers"
+      (let [objs (assoc-in objs [bid :camera-x] 20)
+            css  (acss/timeline->css (update tl :tracks dissoc bid) objs)]
+        (t/is (not (str/includes? css "var(")))
+        (t/is (str/includes? css "transform: translate3d(-20px, 0px, 0px) translate("))))))
+
 (t/deftest the-dash-of-a-trim
   (t/is (= {:dash 1 :gap 0 :offset 0} (cta/trim-dash {} 0)) "no trim draws it all")
   (t/is (= {:dash 0.5 :gap 0.5 :offset -0.25}

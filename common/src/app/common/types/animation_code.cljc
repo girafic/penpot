@@ -14,6 +14,7 @@
    [app.common.animation.css :as acss]
    [app.common.data :as d]
    [app.common.data.macros :as dm]
+   [app.common.geom.tilt :as gtl]
    [app.common.logic.timelines :as cltl]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
@@ -472,6 +473,29 @@
   [["strokeDasharray" #{:trim-start :trim-end :trim-offset} :trim-dasharray]
    ["strokeDashoffset" #{:trim-start :trim-end :trim-offset} :trim-dashoffset]])
 
+(def ^:private camera-react-values
+  "The motion.dev values of a board whose camera plays (see
+  `acss/camera-plays?`): its custom properties (see `acss/camera-vars`),
+  which the layers in it read, the properties behind each and the key of
+  `frame-at` they show."
+  (mapv (fn [[k var-name _]]
+          [(str "\"" var-name "\"")
+           (case k
+             :eye-x #{:perspective-x}
+             :eye-y #{:perspective-y}
+             :eye-d #{:perspective}
+             #{k})
+           k])
+        acss/camera-vars))
+
+(def ^:private camera-var-units
+  "The units of the motion.dev values of `camera-react-values`, by name."
+  (into {}
+        (map (fn [[k var-name _]]
+               [(str "\"" var-name "\"")
+                (if (contains? #{:camera-pan :camera-tilt :camera-roll} k) "deg" "px")]))
+        acss/camera-vars))
+
 (def ^:private neutral-values
   "The motion.dev values of a layer that move it nowhere: a value that
   stays at it all along plays nothing, and is left out."
@@ -502,8 +526,16 @@
       (str (long r))
       (str r))))
 
+(declare react-literal*)
+
 (defn- react-literal
   "The JS of the frame value `v` of the motion.dev value `value`."
+  [value v]
+  (if-let [unit (get camera-var-units value)]
+    (str "\"" (react-number v) unit "\"")
+    (react-literal* value v)))
+
+(defn- react-literal*
   [value v]
   (case value
     "borderRadius" (str "\"" (str/join " " (map #(str (react-number %) "px") v)) "\"")
@@ -586,7 +618,8 @@
 (defn- frame-at
   "The frame values (see `acss/frame-values`) of `layer` at `time` of the
   played `timeline`, in the light and the depth cues of its board (its
-  `:scene`, see `acss/scene-layers`), with its CSS `:filter` and, when it
+  `:scene`, see `acss/scene-layers`), with its CSS `:filter`, the values
+  of its camera as `acss/camera-values` keys them, and, when it
   trims its stroke, its dash (see `trim-frame`; `:trim-from` of `layer`
   where the piece of the stroke starts)."
   [timeline objects {:keys [id shape origin scene trim-from]} time]
@@ -594,7 +627,7 @@
                  (map? scene) (assoc :scene scene)
                  (fn? scene)  (assoc :scene (scene time)))
         frame  (acss/frame-values shape values (cta/position-origin timeline objects id) origin)]
-    (cond-> frame
+    (cond-> (merge frame (:camera frame))
       (or (contains? frame :blur) (contains? frame :brightness))
       (assoc :filter (acss/filter-css frame))
 
@@ -701,7 +734,10 @@
                                                        (str "ease: [" (str/join ", " eases) "]")]
                                                       repeats))
                                            " }")})))))))
-           (or specs (if (= :text (:type (:shape layer))) text-react-values react-values))))))
+           (or specs
+               (cond-> (if (= :text (:type (:shape layer))) text-react-values react-values)
+                 (acss/camera-plays? (:shape layer) (get-in played [:tracks (:id layer)]))
+                 (into camera-react-values)))))))
 
 (defn- merge-scale
   "`values` with `scaleX` and `scaleY` as one `scale` when they play
@@ -747,10 +783,12 @@
   A `scale` (`scaleX` and `scaleY` alike, see `merge-scale`) sets both.
   `rest`, if any, is the transform the CSS of the layer gives it at rest
   (see `motion-react`), kept after its turn as that CSS keeps it (see
-  `acss/timeline->css`)."
-  [rest]
+  `acss/timeline->css`). `camera`, if any, is the camera of its board,
+  first (see `acss/camera-transform`)."
+  [rest camera]
   (str "transformTemplate={({ x = 0, y = 0, rotate = 0, scale = 1, scaleX = scale, scaleY = scale }) =>\n"
-       "          `translate(${withUnit(x, \"px\")}, ${withUnit(y, \"px\")}) "
+       "          `" (when camera (str camera " "))
+       "translate(${withUnit(x, \"px\")}, ${withUnit(y, \"px\")}) "
        "rotate(${withUnit(rotate, \"deg\")}) "
        (when-not (str/blank? rest) (str rest " "))
        "scale(${scaleX}, ${scaleY})`}"))
@@ -759,10 +797,12 @@
   "`transform-template` of a layer that tilts (see `app.common.geom.tilt`):
   the tilt in its own axes, after its turn and the transform it rests at
   (`rest`, as `transform-template`), before its scale, lifted to its
-  pivot by `lift` (`[dx dy dz]`, see `acss/frame-values`)."
-  [lift rest]
+  pivot by `lift` (`[dx dy dz]`, see `acss/frame-values`), after the
+  camera of its board (`camera`, as `transform-template`)."
+  [lift rest camera]
   (str "transformTemplate={({ x = 0, y = 0, z = 0, rotate = 0, rotateX = 0, rotateY = 0, scale = 1, scaleX = scale, scaleY = scale }) =>\n"
-       "          `translate(${withUnit(x, \"px\")}, ${withUnit(y, \"px\")}) "
+       "          `" (when camera (str camera " "))
+       "translate(${withUnit(x, \"px\")}, ${withUnit(y, \"px\")}) "
        "translateZ(${withUnit(z, \"px\")}) "
        "rotate(${withUnit(rotate, \"deg\")}) "
        (when-not (str/blank? rest) (str rest " "))
@@ -830,18 +870,46 @@
   outline starts and the indent. `rest-transform`, if any, gives the
   transform the CSS of the layer gives it at rest, which its template
   keeps: motion.dev writes the `transform` of a layer that plays any of
-  it."
-  [layer objects played sampled rest-transform]
+  it. `camera` (`{:board :vars?}`, see `react-camera`), the camera of the
+  board a layer is right in, goes first in it; a board whose camera plays
+  (`camera-board?`) sets the custom properties of its camera as it rests,
+  and its perspective."
+  [layer objects played sampled rest-transform & {:keys [camera camera-board?]}]
   (let [values    (merge-scale (layer-animation layer objects played sampled))
         names     (into #{} (map :name) values)
         origin    (:origin layer)
+        shape     (:shape layer)
         units     (when (:units layer) (react-units layer objects))
-        rest      (when (and (some? rest-transform) (some transform-names names))
-                    (rest-transform (:shape layer)))
+        moves?    (some transform-names names)
+        rest      (when (and (some? rest-transform) moves?)
+                    (rest-transform shape))
+        lens      (when-let [{:keys [board vars?]} camera]
+                    (acss/camera-transform (acss/camera-origin board shape (:x origin) (:y origin))
+                                           (when-not vars? (acss/camera-values board))))
         tilt?     (or (contains? names "rotateX") (contains? names "rotateY") (contains? names "z"))
         template? (or tilt?
                       (and (contains? names "rotate") (contains? names "scaleX"))
-                      (not (str/blank? rest)))
+                      (not (str/blank? rest))
+                      (and moves? (some? lens)))
+        ;; what its style holds besides its pivot: of a board whose camera
+        ;; plays, the camera as it rests; of a layer that sees one playing
+        ;; and plays no transform of its own, its transform as it rests
+        style     (cond-> []
+                    camera-board?
+                    (into (map (fn [[var-name value]] (str "\"" var-name "\": \"" value "\"")))
+                          (acss/camera-var-literals (acss/camera-values shape)))
+
+                    (and camera-board? (not (true? (:orthographic shape))) (not (contains? names "perspective")))
+                    (conj (str "perspective: \"" (react-number (cta/camera-rest shape :perspective)) "px\""))
+
+                    (and camera-board? (not (true? (:orthographic shape))) (not (contains? names "perspectiveOrigin")))
+                    (conj (str "perspectiveOrigin: \"" (react-number (* 100 (cta/camera-rest shape :perspective-x))) "% "
+                               (react-number (* 100 (cta/camera-rest shape :perspective-y))) "%\""))
+
+                    (and (:vars? camera) (not moves?))
+                    (conj (str "transform: \""
+                               (acss/camera-rest-transform shape origin (some-> rest-transform (apply [shape])) (:board camera))
+                               "\"")))
         trimmed?  (and (not= :text (get-in layer [:shape :type]))
                        (some cta/trim-keyframe?
                              (:keyframes (get-in played [:tracks (:id layer)]))))]
@@ -849,12 +917,13 @@
      :template? (or template? (:template? units))
      :attrs (when (seq values)
               (fn [indent]
-                (str indent "style={{ originX: " (react-number (:x origin)) ", originY: " (react-number (:y origin)) " }}\n"
+                (str indent "style={{ originX: " (react-number (:x origin)) ", originY: " (react-number (:y origin))
+                     (str/join "" (map #(str ", " %) style)) " }}\n"
                      (when template?
                        (str indent
                             (if tilt?
-                              (tilt-template (:lift (frame-at played objects layer 0)) rest)
-                              (transform-template rest))
+                              (tilt-template (:lift (frame-at played objects layer 0)) rest lens)
+                              (transform-template rest lens))
                             "\n"))
                      (react-props values indent))))
      :units units
@@ -886,12 +955,45 @@
                                 {:id id :shape (get objects id) :clock timeline
                                  :origin cta/default-transform-origin :scene scene})))
                       scenes)
+        ;; the boards whose camera plays, and the camera a layer right in a
+        ;; board sees (see `acss/camera-transform`)
+        cameras (into #{}
+                      (keep (fn [layer]
+                              (when (acss/camera-plays? (:shape layer)
+                                                        (get-in (played (:clock layer)) [:tracks (:id layer)]))
+                                (:id layer))))
+                      layers)
+        camera  (fn [shape]
+                  (let [parent (get objects (:parent-id shape))]
+                    (when (acss/camera-layer? objects shape)
+                      (cond
+                        (contains? cameras (:id parent)) {:board parent :vars? true}
+                        (gtl/camera-moved? parent)       {:board parent :vars? false}))))
         divs    (into []
                       (comp (map (fn [layer]
                                    (let [p (played (:clock layer))]
-                                     (react-layer layer objects p (cta/expand-springs p) rest-transform))))
+                                     (react-layer layer objects p (cta/expand-springs p) rest-transform
+                                                  :camera (camera (:shape layer))
+                                                  :camera-board? (contains? cameras (:id layer))))))
                             (filter #(or (:attrs %) (:units %) (:trim %))))
                       layers)
+        ;; the layers right in a board whose camera plays that play
+        ;; nothing of their own: their transform as they rest, seen by it
+        divs    (into divs
+                      (for [bid   cameras
+                            :let  [board (get objects bid)]
+                            cid   (:shapes board)
+                            :let  [child (get objects cid)]
+                            :when (and (some? child)
+                                       (or (nil? ids) (contains? ids cid))
+                                       (acss/camera-layer? objects child)
+                                       (not (some #(= cid (:id %)) divs)))]
+                        {:id cid
+                         :attrs (fn [indent]
+                                  (str indent "style={{ transform: \""
+                                       (acss/camera-rest-transform child cta/default-transform-origin
+                                                                   (some-> rest-transform (apply [child])) board)
+                                       "\" }}\n"))}))
         markers (sort-by :time (:markers timeline))]
     (when (seq divs)
       {:template? (some :template? divs)

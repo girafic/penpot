@@ -201,10 +201,12 @@
 
 (defn- rest-transform
   "The transform the CSS of the Inspect gives `shape` of `objects` at
-  rest, flat: its tilt is the animation's own (see `acss/frame-values`).
-  The animation keeps it (see `acss/timeline->css`, `ctac/motion-react`)."
+  rest, flat and without the camera of its board: its tilt is the
+  animation's own (see `acss/frame-values`), and so is the camera, which
+  it writes itself where it plays (see `acss/camera-transform`). The
+  animation keeps it (see `acss/timeline->css`, `ctac/motion-react`)."
   [objects shape]
-  (sv/get-value :transform (dissoc shape :rotate-x :rotate-y :translate-z) objects {}))
+  (sv/get-value :transform (dissoc shape :rotate-x :rotate-y :translate-z) objects {:no-camera? true}))
 
 (defn codes-css
   "CSS animating the layers of the boards of `codes` (see

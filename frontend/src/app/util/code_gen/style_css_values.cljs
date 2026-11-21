@@ -7,6 +7,7 @@
 
 (ns app.util.code-gen.style-css-values
   (:require
+   [app.common.animation.css :as acss]
    [app.common.data :as d]
    [app.common.data.macros :as dm]
    [app.common.files.helpers :as cfh]
@@ -275,13 +276,28 @@
            (remove nil?)
            (str/join " ")))))
 
-(defn- get-transform
+(defn camera-transform
+  "The camera of the board `shape` of `objects` is right in, as it rests,
+  as CSS functions before its transform (see `acss/camera-transform`),
+  turning about its middle: nil while the camera rests. CSS has no camera:
+  the layers in the board take its move and turn."
   [shape objects]
-  (let [flat (get-flat-transform shape objects)
-        tilt (tilt-transform shape)]
-    (if (and flat tilt)
-      (dm/str flat " " tilt)
-      (or flat tilt))))
+  (let [board (get objects (:parent-id shape))]
+    (when (and (acss/camera-layer? objects shape) (gtl/camera-moved? board))
+      (acss/camera-transform (acss/camera-origin board shape 0.5 0.5) (acss/camera-values board)))))
+
+(defn- get-transform
+  "The transform of `shape`: the camera of its board first (see
+  `camera-transform`), but with `:no-camera?` (the transform an animation
+  keeps, which writes the camera itself) and on a layout child the code
+  wraps (its wrapper takes it, see `shape->wrapper-css-properties`); its
+  transform in the plane, its tilt and depth."
+  [shape objects {:keys [no-camera?]}]
+  (let [camera (when-not (or no-camera? (cgc/has-wrapper? objects shape))
+                 (camera-transform shape objects))
+        parts  (remove nil? [camera (get-flat-transform shape objects) (tilt-transform shape)])]
+    (when (seq parts)
+      (str/join " " parts))))
 
 (defn- tilted-children
   "The layers of `shape` that leave the plane, or are 3D spaces (see
@@ -296,11 +312,23 @@
                 (filter #(or (gtl/three-d? %) (gtl/three-d-space? %))))
           (:shapes shape))))
 
-(defn- get-perspective
-  "The perspective of the board of the tilted layers of `shape`; none for
-  an orthographic one, which sees them without."
+(defn- seen-child
+  "A layer of `shape` CSS sees with the perspective of `shape`: a tilted
+  one (see `tilted-children`), or, of a board whose camera moved (see
+  `camera-transform`), any."
   [shape objects]
-  (when-let [child (first (tilted-children shape objects))]
+  (or (first (tilted-children shape objects))
+      (when (and (cfh/frame-shape? shape) (gtl/camera-moved? shape))
+        (some #(let [child (get objects %)]
+                 (when (and (some? child) (acss/camera-layer? objects child)) child))
+              (:shapes shape)))))
+
+(defn- get-perspective
+  "The perspective of the board of the tilted layers of `shape`, or of a
+  board whose camera moved; none for an orthographic one, which sees them
+  without."
+  [shape objects]
+  (when-let [child (seen-child shape objects)]
     (let [{:keys [distance orthographic?]} (gtl/perspective-of objects child)]
       (when-not orthographic?
         (fmt/format-pixels distance)))))
@@ -309,7 +337,7 @@
   "The vanishing point of the tilted layers of `shape` (the middle of
   their board) in its box."
   [shape objects]
-  (when-let [child (first (tilted-children shape objects))]
+  (when-let [child (seen-child shape objects)]
     (let [{:keys [vp orthographic?]} (gtl/perspective-of objects child)
           box                        (:selrect shape)]
       (when-not orthographic?
@@ -753,7 +781,7 @@
     :right (sticky-inset shape objects :right)
     :bottom (sticky-inset shape objects :bottom)
     :z-index (get-z-index  shape objects)
-    :transform (get-transform  shape objects)
+    :transform (get-transform shape objects options)
     :perspective (get-perspective shape objects)
     :perspective-origin (get-perspective-origin shape objects)
     :transform-style (get-transform-style shape objects)

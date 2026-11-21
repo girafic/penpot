@@ -164,6 +164,146 @@
        (css-color (get-in shadow [:color :color])
                   (get-in shadow [:color :opacity]))))
 
+;; THE CAMERA OF A BOARD
+
+(def camera-vars
+  "The custom properties of a board whose camera plays (see
+  `camera-plays?`), which the layers right in it read (see
+  `camera-transform`): where its camera is and looks (see
+  `gtl/camera-attrs`) and its viewer, the vanishing point in its box and
+  how far it is (0 for an orthographic board). Each the key of
+  `camera-values`, its name and its CSS syntax."
+  [[:camera-x "--penpot-camera-x" "<length>"]
+   [:camera-y "--penpot-camera-y" "<length>"]
+   [:camera-z "--penpot-camera-z" "<length>"]
+   [:camera-pan "--penpot-camera-pan" "<angle>"]
+   [:camera-tilt "--penpot-camera-tilt" "<angle>"]
+   [:camera-roll "--penpot-camera-roll" "<angle>"]
+   [:eye-x "--penpot-eye-x" "<length>"]
+   [:eye-y "--penpot-eye-y" "<length>"]
+   [:eye-d "--penpot-eye-d" "<length>"]])
+
+(defn camera-values
+  "The camera of `board` as `values` (its values at a frame, see
+  `values-at`; as it rests without) leave it: where it is and looks (see
+  `gtl/camera-attrs`, px and degrees) and its viewer, `:eye-x` and
+  `:eye-y` px in the box of the board, `:eye-d` px away (0 for an
+  orthographic board, which sees without perspective)."
+  ([board]
+   (camera-values board {}))
+  ([board values]
+   (let [value #(get values % (cta/camera-rest board %))
+         sr    (:selrect board)]
+     (-> (into {} (map (juxt identity value)) gtl/camera-attrs)
+         (assoc :eye-x (* (value :perspective-x) (or (:width sr) 0))
+                :eye-y (* (value :perspective-y) (or (:height sr) 0))
+                :eye-d (if (true? (:orthographic board)) 0 (value :perspective)))))))
+
+(defn- camera-var-value
+  "The CSS value of the custom property of `camera-values` `k`."
+  [k v]
+  (str (fmt v) (if (contains? #{:camera-pan :camera-tilt :camera-roll} k) "deg" "px")))
+
+(defn camera-declarations
+  "The declarations of the custom properties of a board (see
+  `camera-vars`) for its camera `cam` (see `camera-values`)."
+  [cam]
+  (mapv (fn [[k var-name _]] (str var-name ": " (camera-var-value k (get cam k)) ";"))
+        camera-vars))
+
+(defn camera-var-literals
+  "The custom properties of a board (see `camera-vars`) for its camera
+  `cam` (see `camera-values`): `[name value]` each, the value with its
+  unit."
+  [cam]
+  (mapv (fn [[k var-name _]] [var-name (camera-var-value k (get cam k))]) camera-vars))
+
+(defn camera-property-rules
+  "The `@property` rules of the custom properties of a camera (see
+  `camera-vars`): registered, so an animation moves them smoothly and
+  the layers in a board read them from it."
+  []
+  (str/join "\n"
+            (map (fn [[_ var-name syntax]]
+                   (str "@property " var-name " {\n"
+                        "  syntax: \"" syntax "\";\n"
+                        "  inherits: true;\n"
+                        "  initial-value: " (if (= "<angle>" syntax) "0deg" "0px") ";\n"
+                        "}"))
+                 camera-vars)))
+
+(defn camera-plays-in?
+  "Whether the camera of `board` moves as `values` (its values at a
+  frame, see `values-at`) play: a part of it does, or, while it is off
+  where it rests, its perspective (its viewer, which it turns round)."
+  [board values]
+  (and (= :frame (:type board))
+       (or (some #(contains? values %) gtl/camera-attrs)
+           (and (gtl/camera-moved? board)
+                (cta/has? values :perspective :perspective-x :perspective-y)))))
+
+(defn camera-plays?
+  "Whether the camera of `board` plays in `track` (its track, keyframes of
+  its styles resolved): as `camera-plays-in?`, by the properties of its
+  keyframes."
+  [board track]
+  (camera-plays-in? board (into {} (map (juxt :property (constantly true))) (:keyframes track))))
+
+(defn camera-layer?
+  "Whether the camera of the board `shape` of `objects` is right in (its
+  parent) moves it, as the canvas draws it (see `gtl/camera-view`): a
+  board that is no 3D space of an outer one (see `gtl/space-node?`)."
+  [objects shape]
+  (let [parent (get objects (:parent-id shape))]
+    (and (some? parent)
+         (= :frame (:type parent))
+         (not= (:id parent) (:id shape))
+         (some? (:selrect parent))
+         (not (gtl/space-node? objects parent)))))
+
+(defn camera-origin
+  "Where a layer `shape` right in `board` turns, at the fractions `fx`,
+  `fy` of its box: `[x y]` px in the box of the board."
+  [board shape fx fy]
+  (let [b (:selrect board)
+        s (:selrect shape)]
+    [(- (+ (:x s) (* fx (:width s))) (:x b))
+     (- (+ (:y s) (* fy (:height s))) (:y b))]))
+
+(defn camera-transform
+  "The camera of the board of a layer right in it (see `camera-layer?`) as
+  CSS functions to write before the transform of the layer, which turns
+  about `origin` (`[x y]` px in the box of the board, see `camera-origin`):
+  `gtl/camera-view` about it. CSS has no camera: the turn and move of the
+  camera undone on what it sees, round its viewer. With `cam` (see
+  `camera-values`) in numbers, nothing for a camera at rest; without, read
+  from the custom properties of the board (see `camera-vars`), as a
+  camera that plays moves them."
+  [[ox oy] cam]
+  (if (some? cam)
+    (let [{:keys [camera-x camera-y camera-z camera-pan camera-tilt camera-roll eye-x eye-y eye-d]} cam
+          px  #(str (fmt %) "px")
+          deg #(str (fmt %) "deg")]
+      (cond
+        (every? mth/almost-zero? (map cam gtl/camera-attrs))
+        nil
+
+        (every? mth/almost-zero? [camera-pan camera-tilt camera-roll])
+        (str "translate3d(" (px (- camera-x)) ", " (px (- camera-y)) ", " (px (- camera-z)) ")")
+
+        :else
+        (str "translate3d(" (px (- eye-x ox)) ", " (px (- eye-y oy)) ", " (px eye-d) ") "
+             "rotateZ(" (deg (- camera-roll)) ") rotateX(" (deg camera-tilt) ") rotateY(" (deg camera-pan) ") "
+             "translate3d(" (px (- ox eye-x camera-x)) ", " (px (- oy eye-y camera-y)) ", "
+             (px (- (+ eye-d camera-z))) ")")))
+    (str "translate3d(calc(var(--penpot-eye-x) - " (fmt ox) "px), "
+         "calc(var(--penpot-eye-y) - " (fmt oy) "px), var(--penpot-eye-d)) "
+         "rotateZ(calc(-1 * var(--penpot-camera-roll))) "
+         "rotateX(var(--penpot-camera-tilt)) rotateY(var(--penpot-camera-pan)) "
+         "translate3d(calc(" (fmt ox) "px - var(--penpot-eye-x) - var(--penpot-camera-x)), "
+         "calc(" (fmt oy) "px - var(--penpot-eye-y) - var(--penpot-camera-y)), "
+         "calc(-1 * (var(--penpot-eye-d) + var(--penpot-camera-z))))")))
+
 (def ^:private css-transform-properties
   "The properties the CSS of an animation plays through `transform`."
   #{:x :y :width :height :scale-x :scale-y :rotation :rotate-x :rotate-y :translate-z})
@@ -193,7 +333,9 @@
   rest, `:lift` (`[dx dy dz]` px, see `gtl/lift`); one that comes out of
   the plane its `:translate-z` (px, towards the viewer). A board whose camera
   plays (see `cta/camera-properties`) has `:perspective` (px) and
-  `:perspective-origin` (CSS, shares of its box). A layer the light or the
+  `:perspective-origin` (CSS, shares of its box), and one whose camera
+  moves (see `camera-plays-in?`) its `:camera` (see `camera-values`). A
+  layer the light or the
   depth cues of its board show (`:scene` of `values`, see `scene-layers`)
   has its `:opacity` faded, its `:blur` with theirs and its `:brightness`."
   ([shape values origin]
@@ -339,7 +481,12 @@
            (not (true? (:orthographic shape))))
       (assoc :perspective (get values :perspective (cta/camera-rest shape :perspective))
              :perspective-origin (str (fmt (* 100 (get values :perspective-x (cta/camera-rest shape :perspective-x)))) "% "
-                                      (fmt (* 100 (get values :perspective-y (cta/camera-rest shape :perspective-y)))) "%")))))
+                                      (fmt (* 100 (get values :perspective-y (cta/camera-rest shape :perspective-y)))) "%"))
+
+      ;; where the camera of a board is and looks, for the layers in it
+      ;; (see `camera-transform`)
+      (camera-plays-in? shape values)
+      (assoc :camera (camera-values shape values)))))
 
 (declare svg-group-declarations css-declarations)
 
@@ -353,13 +500,14 @@
   layer plays its transform, opacity and blur, as a CSS `filter`; its
   fills, strokes, corners and trim play on its elements (see
   `svg-appearance-css`), its shadows and the corners CSS can not play by
-  SMIL (see `svg-smil`)."
+  SMIL (see `svg-smil`). A layer right in a board whose camera moved
+  sees it first (`camera`, see `css-declarations`)."
   ([shape values origin rest-transform]
-   (values->declarations shape values origin rest-transform false nil))
-  ([shape values origin rest-transform svg? pivot]
+   (values->declarations shape values origin rest-transform false nil nil))
+  ([shape values origin rest-transform svg? pivot camera]
    (if svg?
      (svg-group-declarations shape values origin)
-     (css-declarations shape values origin rest-transform pivot))))
+     (css-declarations shape values origin rest-transform pivot camera))))
 
 (defn- svg-group-declarations
   "The declarations of the group of a layer of an SVG: a turned shape
@@ -394,8 +542,13 @@
   after the turn it rests at (`rest-transform`, flat) and before its
   scale, lifted to its pivot (see `frame-values`); the unit of a text
   that turns in 3D seen from its `:unit-perspective` (px) in front of its
-  middle, as render-wasm draws it (see `tilt::unit_matrix`)."
-  [shape values origin rest-transform pivot]
+  middle, as render-wasm draws it (see `tilt::unit_matrix`). A layer
+  right in a board whose camera left where it rests or plays, `camera`
+  (`{:board :vars?}`), sees it before the rest (see `camera-transform`):
+  as the board rests, or, `:vars?`, from the custom properties of the
+  board, which it writes as it plays (`:camera` of its frame, see
+  `camera-declarations`)."
+  [shape values origin rest-transform pivot camera]
   (let [{:keys [translate-x translate-y rotate scale-x scale-y opacity border-radius
                 background-color border-color border-width box-shadow backdrop-blur
                 color text-stroke-color text-stroke-width lift perspective perspective-origin]
@@ -404,6 +557,11 @@
     (cond-> []
       (contains? frame :translate-x)
       (conj (str "transform: "
+                 (when-let [{:keys [board vars?]} camera]
+                   (let [{px :x py :y} (or pivot cta/default-transform-origin)]
+                     (some-> (camera-transform (camera-origin board shape px py)
+                                               (when-not vars? (camera-values board)))
+                             (str " "))))
                  (when-let [distance (and (contains? frame :rotate-x) (:unit-perspective shape))]
                    (str "perspective(" (fmt distance) "px) "))
                  "translate(" (fmt translate-x) "px, " (fmt translate-y) "px) "
@@ -487,7 +645,10 @@
 
       (contains? frame :perspective)
       (conj (str "perspective: " (fmt perspective) "px;")
-            (str "perspective-origin: " perspective-origin ";")))))
+            (str "perspective-origin: " perspective-origin ";"))
+
+      (contains? frame :camera)
+      (into (camera-declarations (:camera frame))))))
 
 (defn unit-perspective
   "How far in front of its middle a unit of the text `text` of `objects`
@@ -684,8 +845,9 @@
   of the stretch to the next. `scene`, the light and the depth cues of
   its board (see `scene-layers`), plays with it. `declarations`, if any,
   gives the declarations of the values at a stop in place of the ones of
-  a box (see `values->declarations`)."
-  [timeline shape track kf-name origin rest-transform & {:keys [svg? sized? eased? scene declarations]}]
+  a box (see `values->declarations`). `camera`, the camera `shape` is
+  seen by first (see `css-declarations`)."
+  [timeline shape track kf-name origin rest-transform & {:keys [svg? sized? eased? scene declarations camera]}]
   (let [duration (max 1 (:duration timeline))
         sid      (:shape-id track)
         kfs      (:keyframes track)
@@ -710,7 +872,7 @@
                          decls (cond-> (if (some? declarations)
                                          (vec (declarations (values t)))
                                          (values->declarations shape (values t) origin rest-transform svg?
-                                                               (cta/track-origin track)))
+                                                               (cta/track-origin track) camera))
                                  (and seg-timing (< t duration))
                                  (conj (str "animation-timing-function: " seg-timing ";")))]
                      (str "  " pct "% { " (str/join " " decls) " }")))]
@@ -783,6 +945,32 @@
                           (prop (str "at-" k) "<percentage>" "0%")])
                        (range most))))))
 
+(defn- camera-rest-declarations
+  "The declarations of `board`, whose camera plays, as it rests: its
+  perspective (none orthographic) and the custom properties of its camera
+  (see `camera-declarations`), which the layers in it read without the
+  animation too (reduced motion)."
+  [board]
+  (cond-> []
+    (not (true? (:orthographic board)))
+    (conj (str "perspective: " (fmt (cta/camera-rest board :perspective)) "px;")
+          (str "perspective-origin: " (fmt (* 100 (cta/camera-rest board :perspective-x))) "% "
+               (fmt (* 100 (cta/camera-rest board :perspective-y))) "%;"))
+
+    :always
+    (into (camera-declarations (camera-values board)))))
+
+(defn camera-rest-transform
+  "The `transform` of `shape`, right in `board` whose camera plays, as it
+  rests, the value: the camera first, from the custom properties of the
+  board (see `camera-transform`), then the transform it rests at,
+  `rest-transform` of the code it is in and its tilt, turning about
+  `pivot` (fractions of its box)."
+  [shape pivot rest-transform board]
+  (let [decl (first (css-declarations shape {:rotation (or (:rotation shape) 0)} nil rest-transform pivot
+                                      {:board board :vars? true}))]
+    (-> decl (str/replace #"^transform: " "") (str/replace #";$" ""))))
+
 (defn timeline->css
   "Generate a CSS string (`@keyframes` blocks + per-shape `animation`
   rules) for `timeline`, using the base geometry from `objects`. Pure.
@@ -813,7 +1001,11 @@
   trim of its strokes dashes, `[selector declarations]` each,
   `declarations` a function of its values then (see
   `app.common.animation.svg/trim-declarations`); they play the trim on
-  their own. Without it, as on a box, no trim plays."
+  their own. Without it, as on a box, no trim plays. A board whose camera
+  plays (see `camera-plays?`) sets its custom properties (registered, see
+  `camera-property-rules`), as it rests and as it plays; each layer right
+  in it reads them first in its transform (see `camera-transform`), in
+  its keyframes and in a rule of its own, which holds without them."
   ([timeline objects]
    (timeline->css timeline objects nil))
   ([timeline objects {:keys [ids selector origin transform units svg? sized trims]}]
@@ -853,6 +1045,22 @@
                     "1 both")
          selector (or selector #(str "." (shape-css-class (:id %))))
          origin   (or origin (fn [_ track] (origin-css (cta/track-origin track))))
+         ;; the boards whose camera plays (an SVG draws 3D flat), and the
+         ;; camera a layer right in a board sees (see `css-declarations`)
+         cameras  (if svg?
+                    #{}
+                    (into #{}
+                          (keep (fn [[sid track]]
+                                  (let [shape (get objects sid)]
+                                    (when (and (some? shape) (camera-plays? shape track))
+                                      sid))))
+                          (:tracks timeline)))
+         camera   (fn [shape]
+                    (let [parent (get objects (:parent-id shape))]
+                      (when (and (not svg?) (camera-layer? objects shape))
+                        (cond
+                          (contains? cameras (:id parent)) {:board parent :vars? true}
+                          (gtl/camera-moved? parent)       {:board parent :vars? false}))))
          ;; each unit of a split text, a layer in it (see `unit-timelines`)
          unit-rules
          (when (some? units)
@@ -922,22 +1130,46 @@
                                                                 :svg? svg?
                                                                 :eased? (or svg? (fn? (get scenes sid)))
                                                                 :sized? (contains? sized sid)
-                                                                :scene (get scenes sid)) "\n\n"
+                                                                :scene (get scenes sid)
+                                                                :camera (camera shape)) "\n\n"
                                           selector " {\n  animation: " kf-name " "
                                           duration "ms linear " iter ";\n"
                                           "  transform-origin: "
                                           (origin shape track) ";\n"
                                           (str/join "" (map #(str "  " % "\n") (first gradient)))
+                                          (when (contains? cameras sid)
+                                            (str/join "" (map #(str "  " % "\n") (camera-rest-declarations shape))))
                                           "}")
                                      gradient]))))
                         (:tracks timeline))
          gradients (keep #(nth % 2) rules)
-         rules    (-> rules (into unit-rules) (into trim-rules))]
+         rules    (-> rules (into unit-rules) (into trim-rules))
+         ;; the layers right in a board whose camera plays, as they rest
+         ;; seen by it: under their animation, and without (reduced motion)
+         camera-rules
+         (for [bid   cameras
+               :let  [board (get objects bid)]
+               :when (or (nil? ids) (contains? ids bid))
+               cid   (:shapes board)
+               :let  [child (get objects cid)
+                      track (get-in timeline [:tracks cid])]
+               :when (and (some? child) (or (nil? ids) (contains? ids cid)) (camera-layer? objects child))]
+           (str (css-comment (str (or (:name child) cid) ", seen by the camera of " (or (:name board) bid))) "\n"
+                (selector child) " {\n  transform: "
+                (camera-rest-transform child
+                                       (if (some? track) (cta/track-origin track) cta/default-transform-origin)
+                                       (when transform (transform child))
+                                       board)
+                ";\n}"))]
      (if (empty? rules)
        ""
-       (str (when (seq gradients)
+       (str (when (seq cameras)
+              (str (camera-property-rules) "\n\n"))
+            (when (seq gradients)
               (str (gradient-properties gradients) "\n\n"))
             (str/join "\n\n" (map second rules))
+            (when (seq camera-rules)
+              (str "\n\n" (str/join "\n\n" camera-rules)))
             "\n\n@media (prefers-reduced-motion: reduce) {\n  "
             (str/join ",\n  " (map first rules))
             " {\n    animation: none;\n  }\n}")))))

@@ -242,6 +242,30 @@
                                 :transform))
           "at its middle as without one"))))
 
+(deftest the-camera-of-a-board-goes-before-the-transform-of-its-layers
+  (testing "a camera that moved from where it rests, as the canvas sees it"
+    (let [pid  (uuid/next)
+          cid  (uuid/next)
+          c    (child cid pid
+                      :frame-id pid
+                      :selrect (grc/make-rect 50 50 100 100)
+                      :points (pts 50 50 100 100))
+          b    (frame pid :shapes [cid] :perspective 800 :camera-x 30 :camera-z -200)
+          objs (objects b c)]
+      (is (= "translate3d(-30px, 0px, 200px)" (css/get-css-value objs c :transform))
+          "a camera that only moves: the layer moves back")
+      (is (= "800px" (css/get-css-value objs b :perspective))
+          "the board sees its flat layers with its perspective, as the camera moved")
+      (is (= "100px 100px" (css/get-css-value objs b :perspective-origin)))
+      (let [b    (assoc b :camera-pan 15)
+            objs (assoc objs pid b)]
+        (is (= (str "translate3d(0px, 0px, 800px) rotateZ(0deg) rotateX(0deg) rotateY(15deg) "
+                    "translate3d(-30px, 0px, -600px)")
+               (css/get-css-value objs c :transform))
+            "a turn about the viewer, the layer at the middle of the board"))
+      (is (nil? (css/get-css-value (assoc objs pid (dissoc b :camera-x :camera-z)) c :transform))
+          "at rest, nothing"))))
+
 (deftest an-orthographic-board-writes-no-perspective
   (testing "its tilted layers seen without perspective, as CSS without one"
     (let [pid  (uuid/next)
