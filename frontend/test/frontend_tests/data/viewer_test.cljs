@@ -10,9 +10,13 @@
    [app.common.uuid :as uuid]
    [app.main.data.viewer :as dv]
    [app.main.router :as rt]
+   [app.main.store :as st]
+   [app.main.ui.viewer.shapes :as viewer-shapes]
+   [app.util.dom :as dom]
    [app.util.storage :as storage]
    [beicon.v2.core :as rx]
    [cljs.test :as t]
+   [frontend-tests.helpers.mock :as mock]
    [potok.v2.core :as ptk]))
 
 (def ^:private page-id
@@ -363,6 +367,94 @@
                           (reduce (fn [kept [k v]] (if (some? v) (assoc kept k v) (dissoc kept k)))
                                   kept
                                   [[::dv/device (first before)] [::dv/device-color (second before)]])))))
+
+(t/deftest the-fit-of-the-device-goes-in-the-url-and-for-the-next-time
+  (let [before (get storage/user ::dv/device-fit)
+        state  (device-state "ipad" 834 1194 417 {})
+        url    (fn [event state]
+                 (let [after (ptk/update event state)]
+                   [after (some-> (watch-events (first (watch-events event after)) after) first deref :params)]))]
+    (let [[fitted params] (url (dv/set-device-fit "whole") state)]
+      (t/is (= "whole" (:fit (dv/device fitted))))
+      (t/is (= "whole" (:device-fit params)) "in the URL")
+      (let [[back params] (url (dv/set-device-fit "width") (assoc-in fitted [:route :params :query :device-fit] "whole"))]
+        (t/is (= "width" (:fit (dv/device back))))
+        (t/is (not (contains? params :device-fit)) "the default leaves it out"))
+      (t/is (= "whole" (:fit (dv/device (ptk/update (dv/set-device "iphone-island" "dark") fitted))))
+            "another device keeps it"))
+    (t/is (= "width" (:fit (dv/device (ptk/update (dv/set-device-fit "sideways") state))))
+          "one it does not know is the width")
+
+    (ptk/effect (dv/set-device-fit "height") state nil)
+    (t/is (= "height" (get storage/user ::dv/device-fit)) "kept for the next time")
+    (ptk/effect (dv/set-device-fit "whole") (assoc state :viewer-preview {}) nil)
+    (t/is (= "height" (get storage/user ::dv/device-fit)) "not the one of the preview")
+
+    (t/testing "it starts with the fit of its URL, else the one kept"
+      (let [init (fn [query] (:fit (dv/device (ptk/update (dv/initialize {:file-id page-id})
+                                                          {:route {:params {:query query}}}))))]
+        (t/is (= "height" (init {})))
+        (t/is (= "whole" (init {:device "ipad" :device-fit "whole"})))
+        (t/is (= "width" (init {:device "ipad"})) "a URL with a device says its fit")
+        (t/is (= "width" (init {:device "ipad" :device-fit "sideways"})))))
+    (swap! storage/user #(if (some? before) (assoc % ::dv/device-fit before) (dissoc % ::dv/device-fit)))))
+
+(t/deftest a-fitted-board-zooms-to-the-screen-it-fits
+  ;; a board as tall as the screen of a tablet, its width fitted: the
+  ;; zoom shows the screen of the device as wide as the viewport
+  (let [state  (device-state "ipad" 834 1194 417 {})
+        fitted (assoc-in state [:viewer-local :device :fit] "height")
+        zoom   #(get-in (ptk/update dv/zoom-to-device %) [:viewer-local :zoom])]
+    (t/is (some? (dv/device-shown fitted)))
+    (t/is (= (/ 417 (:screen-w (dv/device-shown fitted))) (zoom fitted))
+          "the viewport by the screen as it is fitted")))
+
+;; --- The board that leaves as it showed
+
+(def ^:private dissolve
+  {:animation-type :dissolve :duration 300 :easing :linear})
+
+(defn- navigating-state
+  "The first board of a page shown, a second one to go to."
+  []
+  (let [from (uuid/custom 5 1)]
+    {:route {:query-params {:page-id (str page-id) :index "0"}}
+     :viewer {:pages {page-id {:frames [{:id from} {:id (uuid/custom 5 2)}]}}}}))
+
+(t/deftest a-board-left-by-an-animation-keeps-how-far-it-was-scrolled
+  (let [state (navigating-state)
+        from  (uuid/custom 5 1)
+        to    (uuid/custom 5 2)]
+    (t/is (= 120 (get-in (ptk/update (dv/go-to-frame to dissolve 120) state)
+                         [:viewer-animations from :nav-shift]))
+          "its animation carries it")
+    (t/is (empty? (:viewer-animations (ptk/update (dv/go-to-frame to nil 120) state)))
+          "no animation, nothing to keep")))
+
+(t/deftest a-navigation-shifts-the-board-it-leaves-by-what-the-next-one-keeps
+  ;; scrolled 300 px: kept by the next board (preserve scroll), the one
+  ;; that leaves is where it was; else it leaves 300 px further up
+  (let [state    (navigating-state)
+        from     (uuid/custom 5 1)
+        to       (uuid/custom 5 2)
+        activate @#'viewer-shapes/activate-interaction
+        shift    (fn [preserve?]
+                   (let [emitted (atom [])]
+                     (with-redefs [dom/get-element    (mock/stub (fn [_] #js {}))
+                                   dom/get-scroll-pos (mock/stub (fn [_] 300))
+                                   ;; called with two events: its variadic arity
+                                   st/emit!           (fn
+                                                        ([] nil)
+                                                        ([event] (swap! emitted conj event))
+                                                        ([event & more] (swap! emitted into (cons event more))))]
+                       (activate {:action-type :navigate :destination to :animation dissolve
+                                  :preserve-scroll preserve?}
+                                 nil nil nil {} nil))
+                     (let [after (reduce #(ptk/update %2 %1) state @emitted)]
+                       [(get-in after [:viewer-local :nav-scroll])
+                        (get-in after [:viewer-animations from :nav-shift])])))]
+    (t/is (= [300 0] (shift true)) "the next one as far scrolled: no shift")
+    (t/is (= [0 300] (shift false)) "the next one at its top: the one that leaves 300 px")))
 
 ;; --- Scroll of containers (Penpot Motion, see `app.main.data.viewer.scroll`)
 
