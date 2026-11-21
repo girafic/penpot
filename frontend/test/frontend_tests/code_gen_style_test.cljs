@@ -285,6 +285,23 @@
       (is (some? inner))
       (is (not (str/includes? inner "translate3d")) "the layer itself without the camera"))))
 
+(deftest a-turned-layout-child-that-is-a-3d-space-keeps-it-in-its-wrapper
+  (testing "a group of layers in depth, flat itself, needs the perspective of the board through its wrapper"
+    (let [pid   (uuid/next)
+          cid   (uuid/next)
+          c     (child cid pid
+                       :type :group
+                       :frame-id pid
+                       :preserve-depth true
+                       :selrect (grc/make-rect 50 50 100 100)
+                       :points (pts 50 50 100 100)
+                       :transform (gmt/rotate-matrix 30))
+          b     (grid-frame pid cid :shapes [cid] :perspective 800)
+          out   (css/get-shape-css-selector (objects b c) c)
+          wrap  (first (filter #(str/includes? % "-wrapper {") (str/split out "}")))]
+      (is (some? wrap))
+      (is (str/includes? wrap "transform-style: preserve-3d;")))))
+
 (deftest an-orthographic-board-writes-no-perspective
   (testing "its tilted layers seen without perspective, as CSS without one"
     (let [pid  (uuid/next)

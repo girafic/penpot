@@ -177,7 +177,9 @@ body {
         (some? camera)
         (conj [:transform camera])
 
-        (or (some? camera) (gtl/three-d? shape))
+        ;; it keeps the layer in the 3D of its board: one in 3D, or a 3D
+        ;; space whose layers need the perspective of the board
+        (or (some? camera) (gtl/three-d? shape) (gtl/three-d-space? shape))
         (conj [:transform-style "preserve-3d"])))))
 
 (defn shape->wrapper-child-css-properties
