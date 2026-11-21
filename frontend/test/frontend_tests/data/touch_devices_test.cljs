@@ -547,7 +547,15 @@
                                        [:resize-point :top-left] [:resize-point :top-right]])
           "the other sides and the corners stay")
     (t/is (contains? (handles true false) [:resize-side :top]) "a board with no name shown keeps it")
-    (t/is (contains? (handles false true) [:resize-side :top]) "a mouse's lies on the edge, under the name")))
+    (t/is (contains? (handles false true) [:resize-side :top]) "a mouse's lies on the edge, under the name")
+    (t/testing "a mouse on a small board, its handles outside it, keeps it too"
+      (with-redefs [touch/touch-ui (atom false)]
+        (t/is (some #(= [:resize-side :top] [(.-type %) (.-position %)])
+                    (calculate-handlers {:x 0 :y 0 :width 20 :height 20} {:type :frame} 1 false true)))))
+    (t/testing "a finger on a board turned upside down: its name lies along its local bottom"
+      (with-redefs [touch/touch-ui (atom true)]
+        (t/is (some #(= [:resize-side :top] [(.-type %) (.-position %)])
+                    (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame :rotation 180} 1 false true)))))))
 
 (defn- emitted-by
   "The events the event `event` emits in `state`, by their types."

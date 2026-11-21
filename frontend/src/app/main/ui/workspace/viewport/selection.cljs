@@ -117,7 +117,11 @@
                            :outside
                            :inside)
 
-        top-side?        (not (and ^boolean titled? (= align :outside)))
+        ;; a finger taps the name over the top side of an upright board;
+        ;; a mouse grabs the top side under it, on a small board too, and
+        ;; the name of a turned board lies along another side
+        upright?         (let [r (mod (or (:rotation shape) 0) 360)] (or (< r 45) (> r 315)))
+        top-side?        (not (and ^boolean titled? ^boolean upright? (touch/touch-ui?)))
 
         result           #js [#js {:type :rotation
                                    :position :top-left
