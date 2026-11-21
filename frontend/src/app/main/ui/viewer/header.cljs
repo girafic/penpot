@@ -25,6 +25,7 @@
    [app.main.ui.viewer.interactions :refer [flows-menu* interactions-menu*]]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
+   [app.util.keyboard :as kbd]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
 
@@ -134,6 +135,43 @@
            [:span {:class (stl/css :shortcut-key)
                    :key (dm/str "zoom-fullscreen-" sc)} sc])]]]]]))
 
+(mf/defc more-menu*
+  "The menu of what a narrow header has no room for (`items`, `[label
+  on-select]`), as a menu works by keyboard: its first item focused as
+  it opens, the arrows go from one to the next, Enter or Space picks one
+  (`on-close` first), Escape closes it (the dropdown)."
+  {::mf/private true}
+  [{:keys [items on-close]}]
+  (let [list-ref (mf/use-ref nil)
+        entries  #(some-> (mf/ref-val list-ref) (.querySelectorAll "[role=menuitem]") (js/Array.from))
+        on-key-down
+        (mf/use-fn
+         (fn [event]
+           (let [all   (entries)
+                 index (.indexOf all (dom/get-target event))
+                 step  (cond (kbd/down-arrow? event) 1 (kbd/up-arrow? event) -1)]
+             (when (and (some? step) (seq all))
+               (dom/prevent-default event)
+               (dom/focus! (nth all (mod (+ index step) (count all))))))))]
+    (mf/with-effect []
+      (some-> (entries) first dom/focus!))
+    [:ul {:class (stl/css :dropdown-more)
+          :role "menu"
+          :ref list-ref
+          :on-key-down on-key-down}
+     (for [[label on-select] items]
+       (let [pick (fn [] (on-close) (on-select))]
+         [:li {:key label
+               :class (stl/css :dropdown-element)
+               :role "menuitem"
+               :tab-index -1
+               :on-click pick
+               :on-key-down (fn [event]
+                              (when (or (kbd/enter? event) (kbd/space? event))
+                                (dom/prevent-default event)
+                                (pick)))}
+          [:span {:class (stl/css :label)} label]]))]))
+
 (mf/defc header-options
   [{:keys [section zoom page file index permissions interactions-mode share device framed turns]}]
   (let [;; back to the workspace and share, in a menu of their own in a
@@ -234,15 +272,9 @@
                           :icon i/menu
                           :on-click toggle-more}]
         [:& dropdown {:show more? :on-close close-more}
-         [:ul {:class (stl/css :dropdown-more) :role "menu"}
-          [:li {:class (stl/css :dropdown-element)
-                :role "menuitem"
-                :on-click (fn [] (close-more) (go-to-workspace))}
-           [:span {:class (stl/css :label)} (tr "labels.edit")]]
-          [:li {:class (stl/css :dropdown-element)
-                :role "menuitem"
-                :on-click (fn [] (close-more) (open-share-dialog))}
-           [:span {:class (stl/css :label)} (tr "labels.share")]]]]])
+         [:> more-menu* {:items [[(tr "labels.edit") go-to-workspace]
+                                 [(tr "labels.share") open-share-dialog]]
+                         :on-close close-more}]]])
 
      (when-not (:is-logged permissions)
        [:> button* {:variant "ghost"
