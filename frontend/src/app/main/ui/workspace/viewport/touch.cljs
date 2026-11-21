@@ -192,6 +192,21 @@
                   (dw/show-shape-context-menu {:position position})
                   (dw/show-context-menu {:position position}))))))
 
+(defn tool-hears
+  "Who hears `heard` (`:up`, `:click` or `:menu`) of a finger: `:tool`,
+  the tool of the canvas; `:part`, the part of the canvas the finger is
+  on with its own handler (its own menu, see `menu-on-part!`); `:wait`, a
+  click that comes before its tap reached the tool (it waits for it);
+  `:none`, neither, what the finger is on having taken it (`taken?`, a
+  guide, see `take-replay!`): its release and its click would select the
+  shape under it, its menu open over it. `tapping?` whether a tap waits
+  for the shape under it, `other?` whether the finger is on such a part."
+  [heard {:keys [taken? tapping? other?]}]
+  (case heard
+    :up    (if taken? :none :tool)
+    :click (cond tapping? :wait taken? :none :else :tool)
+    :menu  (cond taken? :none other? :part :else :tool)))
+
 (defn- end-tool!
   "The tool a finger started ended where it is: a second finger makes a
   gesture of it."
@@ -280,12 +295,12 @@
             (set! (.-held g) nil)
             (set! (.-mode g) :menu)
             (touch/menu-opened!)
-            (cond
-              ;; a guide picked or dragged has none
-              (.-taken g) nil
-              ;; on a title or a handle, its own (see `menu-on-part!`)
-              (.-other g) (menu-on-part! (.-press g))
-              :else       ((handler "menu") (.-press g)))))
+            ;; a guide picked or dragged has none; a title or a handle
+            ;; its own (see `menu-on-part!`)
+            (case (tool-hears :menu {:taken? (.-taken g) :other? (.-other g)})
+              :none nil
+              :part (menu-on-part! (.-press g))
+              ((handler "menu") (.-press g)))))
 
         ;; the press of the finger to what it is on: the canvas, or a
         ;; part of it with its own handler, which hears whether the finger
@@ -478,7 +493,7 @@
                    ;; lifted before its tool got it: it ends once it starts
                    ;; (see `start-tool!`)
                    :starting (set! (.-lifted g) event)
-                   :tool    (when-not (.-taken g)
+                   :tool    (when (= :tool (tool-hears :up {:taken? (.-taken g)}))
                               ((handler "up") event))
                    nil)
                  (if (empty? (.-points g))
@@ -503,15 +518,11 @@
         on-tap-click
         (mf/use-fn
          (fn [event]
-           (cond
-             (.-tapping g)
-             (set! (.-click g) event)
-
-             ;; the finger whose press a guide took (see `take-replay!`)
-             (.-taken g)
-             (set! (.-taken g) false)
-
-             :else
+           (case (tool-hears :click {:tapping? (.-tapping g) :taken? (.-taken g)})
+             :wait (set! (.-click g) event)
+             ;; the finger whose press a guide took (see `take-replay!`):
+             ;; the next click is the tool's again
+             :none (set! (.-taken g) false)
              (do ((handler "click") event)
                  (deliver-double!)))))
 

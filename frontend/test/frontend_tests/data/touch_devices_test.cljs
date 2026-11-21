@@ -24,6 +24,7 @@
    [app.main.ui.ds.tooltip.tooltip :as tooltip]
    [app.main.ui.workspace.phone-link :as phone-link]
    [app.main.ui.workspace.touch-bar :as touch-bar]
+   [app.main.ui.workspace.viewport.guides :as guides]
    [app.main.ui.workspace.viewport.selection :as selection]
    [app.main.ui.workspace.viewport.touch :as vtouch]
    [app.util.dom.dnd :as dnd]
@@ -517,6 +518,29 @@
         (t/is (false? (touch/touch-ui?)) "a computer without a touch screen drops them")
         (on-pointer-down #js {:pointerType "touch"})
         (t/is (true? (touch/touch-ui?)) "a finger again brings them back")))))
+
+(t/deftest what-a-guide-takes-the-tool-hears-none-of
+  ;; a guide tapped by a finger took its press as the canvas gave it late:
+  ;; the tool heard its release and its click, and selected the board
+  ;; under it, which the Delete key of the touch bar then removed
+  (t/is (= :tool (vtouch/tool-hears :up {})))
+  (t/is (= :none (vtouch/tool-hears :up {:taken? true})) "no release of a finger a guide took")
+  (t/is (= :wait (vtouch/tool-hears :click {:tapping? true})) "a click before its tap waits for it")
+  (t/is (= :none (vtouch/tool-hears :click {:taken? true})) "no click of it")
+  (t/is (= :tool (vtouch/tool-hears :click {})))
+  (t/is (= :none (vtouch/tool-hears :menu {:taken? true :other? true})) "no menu over a guide picked")
+  (t/is (= :part (vtouch/tool-hears :menu {:other? true})) "a title or a handle opens its own")
+  (t/is (= :tool (vtouch/tool-hears :menu {}))))
+
+(t/deftest a-guide-takes-the-press-of-a-finger-and-is-picked-by-a-tap
+  (t/is (= #{:take :drag} (guides/guide-press true true false))
+        "the press the canvas gave late, the finger still down: the guide takes it and drags")
+  (t/is (= #{:take :pick} (guides/guide-press true true true))
+        "a tap, its release gone: picked, nothing drags")
+  (t/is (= #{:drag} (guides/guide-press true false false)) "a mouse drags it")
+  (t/is (= #{} (guides/guide-press false true true)) "off a guide, nothing")
+  (t/is (every? guides/picks-guide? ["touch" "pen"]) "a finger or a pen picks it, letting the shapes go")
+  (t/is (not (guides/picks-guide? "mouse")) "a mouse's click leaves the hover for a double click"))
 
 (def ^:private calculate-handlers @#'selection/calculate-handlers)
 

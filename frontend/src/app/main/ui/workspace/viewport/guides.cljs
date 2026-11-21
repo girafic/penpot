@@ -659,6 +659,27 @@
                    :is-hover true
                    :hover-frame frame}])]))
 
+(defn guide-press
+  "What the press of a pointer on a guide does (see
+  `use-wasm-guide-interaction`): `:take`, the guide takes the finger the
+  canvas gave it late (`replayed?`, see `vtouch/take-replay!`), the tool
+  hearing no more of it; `:pick`, a tap whose release went already
+  (`lifted?`): the guide is picked, the shapes selected let go, nothing
+  drags; `:drag`, it drags the guide. None off a guide (`guide?`)."
+  [guide? replayed? lifted?]
+  (cond-> #{}
+    (and guide? replayed?)       (conj :take)
+    (and guide? lifted?)         (conj :pick)
+    (and guide? (not lifted?))   (conj :drag)))
+
+(defn picks-guide?
+  "Whether a guide pressed and let go by a pointer of `pointer-type`
+  without a move is picked: by a finger or a pen, which hover nothing,
+  the shapes selected let go, so the Delete key of the touch bar removes
+  the guide (a mouse's click leaves the hover state for a double click)."
+  [pointer-type]
+  (contains? #{"touch" "pen"} pointer-type))
+
 (defn- capture-pointer!
   "The pointer of `event` captured by `viewport`, or released (`on?`
   false), if it still can be: the press of a finger on a part of the
@@ -872,7 +893,7 @@
                     ;; tapped by a finger or a pen, which hover nothing:
                     ;; the guide is what is picked, the shapes selected let
                     ;; go, so the Delete key of the touch bar removes it
-                    (when (contains? #{"touch" "pen"} (.-pointerType event))
+                    (when (picks-guide? (.-pointerType event))
                       (st/emit! (dw/deselect-all))))))))
 
         drag-move
@@ -975,18 +996,23 @@
               (pointer-move-hover event)
               (let [client-pos (dom/get-client-position event)
                     guide (visible-guide-at-event event)
-                    {:keys [id axis position frame-id]} guide]
+                    {:keys [id axis position frame-id]} guide
+                    ;; its event is the native one, a late press marked
+                    ;; (see `vtouch/replay!`)
+                    press (guide-press (some? guide)
+                                       (true? (.-penpotReplay event))
+                                       (vtouch/lifted-replay? event))]
                 ;; the press of a finger the canvas gave late (on the
                 ;; selection over the guide): the guide takes the finger,
                 ;; the tool of the canvas hears no more of it
-                (when (some? guide)
+                (when (contains? press :take)
                   (vtouch/take-replay! event))
-                (when (and (some? guide) (vtouch/lifted-replay? event))
+                (when (contains? press :pick)
                   ;; a tap, its release gone already: the guide is picked
                   ;; (see `finish-drag`), nothing drags
                   (dom/stop-propagation event)
                   (st/emit! (dw/deselect-all)))
-                (when (and (some? guide) (not (vtouch/lifted-replay? event)))
+                (when (contains? press :drag)
                   (when-let [viewport @uwvv/viewport-ref]
                     (capture-pointer! viewport event true))
                   (dom/stop-propagation event)
