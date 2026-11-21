@@ -196,33 +196,44 @@
   [objects shape-id hide-ids opts]
   (:bytes (shoot-shape-at-rest objects shape-id hide-ids opts)))
 
+(defn- transparent?
+  "Whether a pixel of the RGBA `data` is not fully opaque."
+  [data]
+  (let [len (alength data)]
+    (loop [i 3]
+      (cond
+        (>= i len) false
+        (< (aget data i) 255) true
+        :else (recur (+ i 4))))))
+
 (defn flatten-rgba
-  "Composite `data` (RGBA) onto `[r g b]`. Returns a map with opaque pixels."
+  "Composite `data` (RGBA) onto `[r g b]`. Returns a map with opaque
+  pixels: `data` itself when all of them are (most frames of a video)."
   [data width height [r g b]]
-  (let [len (alength data)
-        out (js/Uint8ClampedArray. len)]
-    (loop [i 0]
-      (when (< i len)
-        (let [a  (/ (aget data (+ i 3)) 255.0)
-              ia (- 1.0 a)]
-          (aset out i       (js/Math.round (+ (* (aget data i) a) (* r ia))))
-          (aset out (+ i 1) (js/Math.round (+ (* (aget data (+ i 1)) a) (* g ia))))
-          (aset out (+ i 2) (js/Math.round (+ (* (aget data (+ i 2)) a) (* b ia))))
-          (aset out (+ i 3) 255)
-          (recur (+ i 4)))))
-    {:data out :width width :height height}))
+  (if-not (transparent? data)
+    {:data data :width width :height height}
+    (let [len (alength data)
+          out (js/Uint8ClampedArray. len)]
+      (loop [i 0]
+        (when (< i len)
+          (let [alpha (aget data (+ i 3))]
+            (if (== alpha 255)
+              (do (aset out i (aget data i))
+                  (aset out (+ i 1) (aget data (+ i 1)))
+                  (aset out (+ i 2) (aget data (+ i 2))))
+              (let [a  (/ alpha 255.0)
+                    ia (- 1.0 a)]
+                (aset out i       (js/Math.round (+ (* (aget data i) a) (* r ia))))
+                (aset out (+ i 1) (js/Math.round (+ (* (aget data (+ i 1)) a) (* g ia))))
+                (aset out (+ i 2) (js/Math.round (+ (* (aget data (+ i 2)) a) (* b ia))))))
+            (aset out (+ i 3) 255)
+            (recur (+ i 4)))))
+      {:data out :width width :height height})))
 
 (defn- even-dim
   [n]
   (let [n (int n)]
     (if (even? n) n (inc n))))
-
-(defn- clamp8
-  [n]
-  (cond
-    (< n 0) 0
-    (> n 255) 255
-    :else n))
 
 (def ^:private video-color-space
   "The color space of the frames `rgba->i420` makes: the sRGB of the
@@ -248,29 +259,42 @@
         ch    (quot h 2)
         u-sz  (* cw ch)
         out   (js/Uint8Array. (+ y-sz u-sz u-sz))]
-    (dotimes [y h]
-      (dotimes [x w]
-        (let [sx (min x (dec src-w))
-              sy (min y (dec src-h))
-              i  (* 4 (+ (* sy src-w) sx))
-              r  (aget data i)
-              g  (aget data (+ i 1))
-              b  (aget data (+ i 2))
-              Y  (+ 16 (unsigned-bit-shift-right (+ (* 11966 r) (* 40254 g) (* 4064 b) 32768) 16))]
-          (aset out (+ (* y w) x) (clamp8 Y)))))
-    (dotimes [cy ch]
-      (dotimes [cx cw]
-        (let [sx (min (* cx 2) (dec src-w))
-              sy (min (* cy 2) (dec src-h))
-              i  (* 4 (+ (* sy src-w) sx))
-              r  (aget data i)
-              g  (aget data (+ i 1))
-              b  (aget data (+ i 2))
-              U  (+ 128 (bit-shift-right (+ (* -6597 r) (* -22187 g) (* 28784 b) 32768) 16))
-              V  (+ 128 (bit-shift-right (+ (* 28784 r) (* -26147 g) (* -2637 b) 32768) 16))
-              oi (+ (* cy cw) cx)]
-          (aset out (+ y-sz oi) (clamp8 U))
-          (aset out (+ y-sz u-sz oi) (clamp8 V)))))
+    ;; the luma of each pixel, row by row; the weights keep it within 16
+    ;; to 235 (and the chroma within 16 to 240), so nothing clamps
+    (loop [y 0]
+      (when (< y src-h)
+        (let [row (* y w)]
+          (loop [x 0 i (* 4 y src-w)]
+            (when (< x src-w)
+              (aset out (+ row x)
+                    (+ 16 (unsigned-bit-shift-right
+                           (+ (* 11966 (aget data i)) (* 40254 (aget data (+ i 1)))
+                              (* 4064 (aget data (+ i 2))) 32768)
+                           16)))
+              (recur (inc x) (+ i 4))))
+          ;; an odd width pads with its last column
+          (when (> w src-w)
+            (aset out (+ row src-w) (aget out (+ row src-w -1)))))
+        (recur (inc y))))
+    ;; an odd height pads with its last row
+    (when (> h src-h)
+      (.copyWithin out (* w src-h) (* w (dec src-h)) (* w src-h)))
+    ;; the chroma of the top left pixel of each two by two, which lies
+    ;; within the picture however it pads
+    (loop [cy 0]
+      (when (< cy ch)
+        (let [row (* cy cw)]
+          (loop [cx 0 i (* 8 cy src-w)]
+            (when (< cx cw)
+              (let [r (aget data i)
+                    g (aget data (+ i 1))
+                    b (aget data (+ i 2))]
+                (aset out (+ y-sz row cx)
+                      (+ 128 (bit-shift-right (+ (* -6597 r) (* -22187 g) (* 28784 b) 32768) 16)))
+                (aset out (+ y-sz u-sz row cx)
+                      (+ 128 (bit-shift-right (+ (* 28784 r) (* -26147 g) (* -2637 b) 32768) 16))))
+              (recur (inc cx) (+ i 8)))))
+        (recur (inc cy))))
     {:data out :width w :height h :format "I420"}))
 
 (defn alpha->i420
@@ -304,16 +328,6 @@
     (.set out color)
     (.set out (.subarray alpha 0 y-sz) (.-length color))
     (assoc yuv :data out :format "I420A")))
-
-(defn- transparent?
-  "Whether a pixel of the RGBA `data` is not fully opaque."
-  [data]
-  (let [len (alength data)]
-    (loop [i 3]
-      (cond
-        (>= i len) false
-        (< (aget data i) 255) true
-        :else (recur (+ i 4))))))
 
 (defn board-backdrop
   [board]

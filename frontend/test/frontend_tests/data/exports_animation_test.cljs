@@ -195,6 +195,42 @@
     (t/is (= 2 (:height out)))
     (t/is (= 6 (.-length (:data out))))))
 
+(defn- i420-by-pixel
+  "`dea/rgba->i420` as the sums of each pixel: the reference its rows keep."
+  [data src-w src-h]
+  (let [even #(if (even? %) % (inc %))
+        w    (even src-w)
+        h    (even src-h)
+        cw   (quot w 2)
+        ch   (quot h 2)
+        at   (fn [x y k] (aget data (+ k (* 4 (+ (* (min y (dec src-h)) src-w) (min x (dec src-w)))))))]
+    (vec (concat
+          (for [y (range h) x (range w)]
+            (+ 16 (unsigned-bit-shift-right (+ (* 11966 (at x y 0)) (* 40254 (at x y 1)) (* 4064 (at x y 2)) 32768) 16)))
+          (for [cy (range ch) cx (range cw)]
+            (+ 128 (bit-shift-right (+ (* -6597 (at (* 2 cx) (* 2 cy) 0)) (* -22187 (at (* 2 cx) (* 2 cy) 1))
+                                       (* 28784 (at (* 2 cx) (* 2 cy) 2)) 32768) 16)))
+          (for [cy (range ch) cx (range cw)]
+            (+ 128 (bit-shift-right (+ (* 28784 (at (* 2 cx) (* 2 cy) 0)) (* -26147 (at (* 2 cx) (* 2 cy) 1))
+                                       (* -2637 (at (* 2 cx) (* 2 cy) 2)) 32768) 16)))))))
+
+(t/deftest rgba->i420-gives-the-sums-of-each-pixel
+  (doseq [[w h] [[4 2] [5 3] [1 1] [7 4] [6 5]]]
+    (let [data (js/Uint8ClampedArray. (* 4 w h))]
+      (dotimes [i (alength data)]
+        (aset data i (mod (+ (* i 37) (quot (* i i) 7)) 256)))
+      (t/is (= (i420-by-pixel data w h) (vec (js/Array.from (:data (dea/rgba->i420 data w h)))))
+            (str w " × " h)))))
+
+(t/deftest flatten-rgba-leaves-an-opaque-picture-as-it-is
+  (let [data (js/Uint8ClampedArray. #js [255 0 0 255 1 2 3 255])
+        out  (dea/flatten-rgba data 2 1 [0 255 0])]
+    (t/is (identical? data (:data out)) "no copy")
+    (t/testing "and a transparent one where it is opaque"
+      (let [data (js/Uint8ClampedArray. #js [9 8 7 255 0 0 0 0])
+            out  (dea/flatten-rgba data 2 1 [0 255 0])]
+        (t/is (= [9 8 7 255 0 255 0 255] (vec (js/Array.from (:data out)))))))))
+
 (defn- fake-gif
   "A gifenc encoder that notes the `repeat` of its frames in `repeat` and
   how many it wrote in `written`."
