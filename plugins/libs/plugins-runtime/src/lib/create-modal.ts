@@ -3,6 +3,7 @@ import type { Theme } from '@penpot/plugin-types';
 import type { PluginModalElement } from './modal/plugin-modal.js';
 
 import { parseTranslate } from './parse-translate';
+import { MIN_RESIZE_HEIGHT, MIN_RESIZE_WIDTH } from './resize-handler.js';
 
 export function createModal(
   name: string,
@@ -64,9 +65,6 @@ export function resizeModal(
   width: number = 335,
   height: number = 590,
 ) {
-  const minPluginWidth = 200;
-  const minPluginHeight = 200;
-
   const wrapper = modal.shadowRoot?.querySelector('.wrapper');
   let curX = 0;
   let curY = 0;
@@ -81,8 +79,9 @@ export function resizeModal(
   width = Math.min(width, maxWidth);
   height = Math.min(height, maxHeight);
 
-  width = Math.max(width, minPluginWidth);
-  height = Math.max(height, minPluginHeight);
+  // as small as the grip of the window lets it be (see `resize-handler`)
+  width = Math.max(width, MIN_RESIZE_WIDTH);
+  height = Math.max(height, MIN_RESIZE_HEIGHT);
 
   let deltax = 0;
   if (curX + width > maxWidth) {
