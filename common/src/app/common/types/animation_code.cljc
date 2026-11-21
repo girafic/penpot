@@ -915,7 +915,9 @@
                              (:keyframes (get-in played [:tracks (:id layer)]))))]
     {:id (:id layer)
      :template? (or template? (:template? units))
-     :attrs (when (seq values)
+     ;; one that plays only its units or the trim of its stroke still sees
+     ;; the camera that plays
+     :attrs (when (or (seq values) (seq style))
               (fn [indent]
                 (str indent "style={{ originX: " (react-number (:x origin)) ", originY: " (react-number (:y origin))
                      (str/join "" (map #(str ", " %) style)) " }}\n"

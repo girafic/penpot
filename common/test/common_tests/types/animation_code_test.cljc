@@ -813,6 +813,20 @@
     (t/is (cstr/includes? react "style={{ transform: \"translate3d(calc(var(--penpot-eye-x) - 120px)")
           "one that plays nothing sees it in its style")))
 
+(t/deftest react-gives-the-camera-to-a-layer-that-trims-its-stroke-only
+  (let [[objects code] (board-scene #(-> %
+                                         (cta/add-keyframe (thi/id :board) {:time 0 :property :camera-pan :value 0})
+                                         (cta/add-keyframe (thi/id :board) {:time 1200 :property :camera-pan :value 30})
+                                         (cta/add-keyframe (thi/id :b) {:time 0 :property :trim-end :value 0})
+                                         (cta/add-keyframe (thi/id :b) {:time 1200 :property :trim-end :value 1})))
+        seen   (atom nil)
+        _      (react-code code objects :markup (fn [_ layers] (reset! seen layers) ""))
+        b      (get @seen (thi/id :b))]
+    (t/is (some? (:trim b)) "it trims its stroke")
+    (t/is (some? (:attrs b)) "and has props of its own")
+    (t/is (cstr/includes? ((:attrs b) "") "transform: \"translate3d(calc(var(--penpot-eye-x)")
+          "which see the camera as it plays")))
+
 (t/deftest react-gives-the-camera-to-the-wrapper-of-a-layer
   (let [[objects code] (board-scene #(-> %
                                          (cta/add-keyframe (thi/id :board) {:time 0 :property :camera-pan :value 0})
