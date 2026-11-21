@@ -9,11 +9,14 @@
   (`wasm.modifiers/property-changes`): with what the frame before pushed
   shown still, only the shapes that change."
   (:require
+   [app.common.render-wasm.api.select :as wselect]
    [app.common.types.modifiers :as ctm]
    [app.common.uuid :as uuid]
+   [app.render-wasm.api :as api]
    [app.render-wasm.modifiers :as wasm.modifiers]
    [app.render-wasm.shape :as wasm.shape]
-   [cljs.test :as t :include-macros true]))
+   [cljs.test :as t :include-macros true]
+   [frontend-tests.helpers.mock :as mock]))
 
 (def ^:private a (uuid/next))
 (def ^:private b (uuid/next))
@@ -79,3 +82,16 @@
   (t/is (= [:camera-x :perspective :fills :r1 :rotate-x]
            (wasm.shape/setter-properties [:camera-x :camera-pan :camera-z :perspective :perspective-x
                                           :fills :r2 :r1 :rotate-y :tilt-pivot]))))
+
+(t/deftest any-property-of-a-group-pushes-the-whole-group
+  ;; the setter of a group stands for each of its properties: a corner
+  ;; pushes all four, a turn of the camera the camera
+  (let [pushed (atom [])
+        board  {:id a :type :frame :r1 1 :r2 2 :r3 3 :r4 4 :camera-roll 5}]
+    (with-redefs [api/initialized?      (constantly true)
+                  wselect/use-shape     (mock/stub (fn [& _] nil))
+                  api/set-shape-corners (mock/stub (fn [corners] (swap! pushed conj [:corners corners])))
+                  api/set-shape-camera  (mock/stub (fn [shape] (swap! pushed conj [:camera (:camera-roll shape)])))]
+      (wasm.shape/set-shape-properties! board [:r3 :camera-roll]))
+    (t/is (= [[:corners [1 2 3 4]] [:camera 5]] @pushed))))
+

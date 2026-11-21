@@ -128,6 +128,22 @@
 ;; for example: font loading when changing a text, this is an async operation that will
 ;; resolve eventually.
 ;; The `set-wasm-attr!` can return a list of callbacks to be executed in a second pass.
+
+(def ^:private shared-setters
+  "The properties a setter pushes together, by the first of each group,
+  which stands for it: `set-wasm-attr!` sends the whole group for any of
+  them, and `setter-properties` sends each group once."
+  (into {}
+        (for [group [[:rotate-x :rotate-y :backface-hidden :tilt-pivot :tilt-origin]
+                     [:perspective :perspective-x :perspective-y :orthographic]
+                     [:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll]
+                     [:light :depth-fade :depth-blur :depth-focus]
+                     [:translate-z :preserve-depth]
+                     [:trim-start :trim-end :trim-offset]
+                     [:r1 :r2 :r3 :r4]]
+              property group]
+          [property (first group)])))
+
 (defn- set-wasm-attr!
   [shape k]
   (when (api/initialized?)
@@ -137,7 +153,8 @@
                   shape)
           v  (get shape k)
           id (get shape :id)]
-      (case k
+      ;; a property a setter pushes with others by the first of its group
+      (case (get shared-setters k k)
         :parent-id
         (api/set-parent-id v)
 
@@ -185,26 +202,26 @@
         :opacity
         (api/set-shape-opacity v)
 
-        (:trim-start :trim-end :trim-offset)
+        :trim-start
         (api/set-shape-trim (:trim-start shape) (:trim-end shape) (:trim-offset shape))
 
         ;; the 3D rotation (Penpot Motion, see `app.common.geom.tilt`)
-        (:rotate-x :rotate-y :backface-hidden :tilt-pivot :tilt-origin)
+        :rotate-x
         (api/set-shape-tilt shape)
 
-        (:perspective :perspective-x :perspective-y :orthographic)
+        :perspective
         (when (cfh/frame-shape? shape)
           (api/set-shape-perspective shape))
 
-        (:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
+        :camera-x
         (when (cfh/frame-shape? shape)
           (api/set-shape-camera shape))
 
-        (:light :depth-fade :depth-blur :depth-focus)
+        :light
         (when (cfh/frame-shape? shape)
           (api/set-shape-scene shape))
 
-        (:translate-z :preserve-depth)
+        :translate-z
         (api/set-shape-depth shape)
 
         ;; the units of a text a split animation poses (Penpot Motion)
@@ -234,31 +251,10 @@
 
         :r1
         (api/set-shape-corners
-         [v
-          (dm/get-prop shape :r2)
-          (dm/get-prop shape :r3)
-          (dm/get-prop shape :r4)])
-
-        :r2
-        (api/set-shape-corners
-         [(dm/get-prop shape :r1)
-          v
-          (dm/get-prop shape :r3)
-          (dm/get-prop shape :r4)])
-
-        :r3
-        (api/set-shape-corners
-         [(dm/get-prop shape :r1)
-          (dm/get-prop shape :r2)
-          v
-          (dm/get-prop shape :r4)])
-
-        :r4
-        (api/set-shape-corners
          [(dm/get-prop shape :r1)
           (dm/get-prop shape :r2)
           (dm/get-prop shape :r3)
-          v])
+          (dm/get-prop shape :r4)])
 
         :svg-attrs
         (do
@@ -349,20 +345,6 @@
 
         ;; Property not in WASM
         nil))))
-
-(def ^:private shared-setters
-  "The properties a setter pushes together (`set-wasm-attr!` sends the
-  whole group for any of them), by the one that stands for the group."
-  (into {}
-        (for [group [[:rotate-x :rotate-y :backface-hidden :tilt-pivot :tilt-origin]
-                     [:perspective :perspective-x :perspective-y :orthographic]
-                     [:camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll]
-                     [:light :depth-fade :depth-blur :depth-focus]
-                     [:translate-z :preserve-depth]
-                     [:trim-start :trim-end :trim-offset]
-                     [:r1 :r2 :r3 :r4]]
-              property group]
-          [property (first group)])))
 
 (defn setter-properties
   "`properties`, each group a setter pushes together once (see

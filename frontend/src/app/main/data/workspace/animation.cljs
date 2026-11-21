@@ -495,8 +495,7 @@
 (def camera-properties
   "The camera of a board (see `cta/camera-properties`), in the order of
   the rows of the dock."
-  [:perspective :perspective-x :perspective-y
-   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll])
+  (into [:perspective :perspective-x :perspective-y] gtl/camera-attrs))
 
 (def light-properties
   "The light of a board (see `cta/light-properties`), in the order of the

@@ -3268,12 +3268,13 @@
   units of a text (`:text-units`, see `text-unit-entries`), and the
   outline of a path (`:content`, where it rests). Its geometry takes the
   transform path."
-  #{:opacity :r1 :r2 :r3 :r4 :fills :strokes :shadow :blur :background-blur
-    :trim-start :trim-end :trim-offset :text-units :content
-    ;; the tilt, drawn and not kept in the geometry (see `app.common.geom.tilt`)
-    :rotate-x :rotate-y :tilt-pivot :translate-z
-    :perspective :perspective-x :perspective-y
-    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll :light})
+  (into #{:opacity :r1 :r2 :r3 :r4 :fills :strokes :shadow :blur :background-blur
+          :trim-start :trim-end :trim-offset :text-units :content
+          ;; the tilt, drawn and not kept in the geometry (see `app.common.geom.tilt`)
+          :rotate-x :rotate-y :tilt-pivot :translate-z
+          :perspective :perspective-x :perspective-y :light}
+        ;; and the camera of a board
+        gtl/camera-attrs))
 
 (defn appearance-changes
   "`{attr value}` of the `appearance-attrs` that `modifiers` change, or nil.
@@ -5217,15 +5218,15 @@
 (def ^:private edit-properties
   "Properties an edit of a shape records as keyframes. Scale stays a
   timeline value; width and height follow a resize."
-  [:x :y :width :height :rotation :rotate-x :rotate-y :translate-z :opacity :r1 :r2 :r3 :r4
-   :perspective :perspective-x :perspective-y
-   :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll])
+  (into [:x :y :width :height :rotation :rotate-x :rotate-y :translate-z :opacity :r1 :r2 :r3 :r4
+         :perspective :perspective-x :perspective-y]
+        gtl/camera-attrs))
 
 (def ^:private edit-absolute-properties
   "Properties an edit records as they end up, not as a change of the
   value shown."
-  #{:opacity :width :height :r1 :r2 :r3 :r4 :perspective :perspective-x :perspective-y
-    :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll})
+  (into #{:opacity :width :height :r1 :r2 :r3 :r4 :perspective :perspective-x :perspective-y}
+        gtl/camera-attrs))
 
 (defn- angle-delta
   "The turn from `from` to `to` degrees the short way round: a shape

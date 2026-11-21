@@ -132,6 +132,24 @@
         (set! (.-opacity board) 1)
         (t/is (= [] (js->clj (.-flattenedBy board))) "a 3D space")))))
 
+(t/deftest the-camera-of-a-board-reads-and-writes
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [store       (ths/setup-store (cthf/sample-file :file1 :page-label :page1))
+            ^js context (api/create-context plugin-id)
+            _           (set! st/state store)
+            ^js board   (.createBoard context)]
+        (t/is (= 0 (.-cameraPan board)) "at rest")
+        (set! (.-cameraX board) 40)
+        (set! (.-cameraPan board) 15)
+        (set! (.-cameraRoll board) -5)
+        (t/is (= [40 15 -5] [(.-cameraX board) (.-cameraPan board) (.-cameraRoll board)]))
+        (t/is (= 15 (:camera-pan (stored store context board))))
+        (set! (.-cameraPan board) "far")
+        (t/is (= 15 (.-cameraPan board)) "not a number: kept")
+        (set! (.-cameraPan board) nil)
+        (t/is (= 0 (.-cameraPan board)) "nil is at rest")))))
+
 (t/deftest the-vanishing-point-of-a-board-reads-and-writes
   (thw/with-wasm-mocks*
     (fn []
