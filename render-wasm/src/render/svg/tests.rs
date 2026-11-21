@@ -3847,6 +3847,67 @@ fn raster_export_of_board_crops_overflowing_child_but_keeps_own_shadow() {
     );
 }
 
+/// The pixels of a raster export as they are (`RasterFormat::Rgba`, the
+/// frames of a video) are those of its PNG decoded: no encode and decode.
+#[test]
+fn raster_rgba_pixels_are_those_of_the_png() {
+    let mut pool = ShapesPool::new();
+    let frame_id = uid(1);
+    let child = uid(2);
+    add_frame(
+        &mut pool,
+        frame_id,
+        Uuid::nil(),
+        (0.0, 0.0, 64.0, 48.0),
+        skia::Color::from_argb(128, 40, 90, 200),
+        true,
+    );
+    pool.get_mut(&frame_id).unwrap().add_child(child);
+    add_solid_rect(
+        &mut pool,
+        child,
+        frame_id,
+        (10.5, 7.25, 41.0, 30.5),
+        skia::Color::from_rgb(255, 80, 0),
+    );
+
+    let raster = |format| {
+        let mut resources =
+            crate::render::RenderResources::try_new_headless().expect("headless resources");
+        crate::render::raster::render_to_raster(&mut resources, &frame_id, &pool, 1.0, format)
+            .expect("raster export")
+    };
+    let (png, w, h) = raster(crate::render::raster::RasterFormat::Png);
+    let (rgba, rw, rh) = raster(crate::render::raster::RasterFormat::Rgba);
+    assert_eq!((rw, rh), (w, h));
+    assert_eq!(
+        rgba.len(),
+        (w * h * 4) as usize,
+        "4 bytes a pixel, row by row"
+    );
+
+    let image = skia::Image::from_encoded(skia::Data::new_copy(&png)).expect("decode png");
+    let info = skia::ImageInfo::new(
+        (w, h),
+        skia::ColorType::RGBA8888,
+        skia::AlphaType::Unpremul,
+        None,
+    );
+    let mut decoded = vec![0u8; (w * h * 4) as usize];
+    assert!(image.read_pixels(
+        &info,
+        &mut decoded,
+        (w * 4) as usize,
+        (0, 0),
+        skia::image::CachingHint::Disallow
+    ));
+    assert_eq!(decoded, rgba);
+    assert!(
+        rgba.chunks(4).any(|px| px[3] > 0 && px[3] < 255),
+        "a half clear backdrop, unpremultiplied"
+    );
+}
+
 #[test]
 fn exported_child_inherits_ancestor_group_fill() {
     let pool = group_with_empty_path(vec![Fill::Solid(SolidColor(INHERITED_GROUP_COLOR))]);

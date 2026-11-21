@@ -1783,6 +1783,28 @@
                     (t/is (= 1 (count (filter vector? @(:calls scene)))) "one frame taken")))
           (.finally (finish done))))))
 
+(t/deftest an-export-takes-the-pixels-of-wasm
+  ;; no PNG to encode in WASM and decode here: the pixels as they are
+  (t/async
+    done
+    (let [scene  (export-scene 100)
+          calls  (:calls scene)
+          bridge (assoc (:bridge scene)
+                        :render-shape-rgba (fn [id scale]
+                                             (swap! calls conj [:rgba id scale])
+                                             {:data (.fill (js/Uint8ClampedArray. 16) 255) :width 2 :height 2}))
+          {:keys [promise]}
+          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+                          {:format :gif :quality :low :fps 30 :scale 1})]
+      (-> promise
+          (.then (fn [result]
+                   (t/is (= :ok (:status result)))
+                   (t/is (= 4 (count (filter #(and (vector? %) (= :rgba (first %))) @calls)))
+                         "100 ms at 30 fps, both ends, as pixels")
+                   (t/is (not-any? #(and (vector? %) (= :pixels (first %))) @calls) "no PNG")))
+          (.catch (fn [cause] (t/is false (ex-message cause))))
+          (.finally (finish done))))))
+
 (t/deftest the-shots-of-a-raster-export
   (let [{:keys [bid cid]} (test-objects)
         tl    (-> (cta/make-timeline {:board-id bid :duration 1000 :playback :ping-pong})

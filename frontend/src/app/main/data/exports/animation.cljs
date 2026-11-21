@@ -69,6 +69,7 @@
    :use-shape wselect/use-shape
    :set-shape-hidden wasm.api/set-shape-hidden
    :render-shape-pixels wasm.api/render-shape-pixels
+   :render-shape-rgba wasm.api/render-shape-rgba
    :get-shape-extrect wasm.api/get-shape-extrect
    :shape-to-path wasm.api/shape-to-path
    :text-unit-outlines wasm.api/text-unit-outlines
@@ -137,11 +138,14 @@
 (defn render-shape-at-time
   "Apply the timeline pose at `time` silently, on the way back of
   ping-pong with `back?` (see `ctaf/timeline->modif-tree`), rasterize
-  `shape-id`, then leave WASM on that pose. The caller restores the
+  `shape-id`, then leave WASM on that pose: a PNG, or with `pixels?` its
+  pixels (see `wasm.api/render-shape-rgba`). The caller restores the
   playhead."
-  [objects timeline shape-id time {:keys [bridge scale back?] :or {bridge (default-bridge) scale 1}}]
+  [objects timeline shape-id time {:keys [bridge scale back? pixels?] :or {bridge (default-bridge) scale 1}}]
   (apply-pose! objects (ctaf/timeline->modif-tree timeline objects time :back? back?) {:bridge bridge})
-  ((:render-shape-pixels bridge) shape-id scale :png))
+  (if pixels?
+    ((:render-shape-rgba bridge) shape-id scale)
+    ((:render-shape-pixels bridge) shape-id scale :png)))
 
 (defn shoot-shape-at-rest
   "Rasterize `shape-id` in rest pose, hiding `hide-ids` for the shot:
@@ -1646,13 +1650,18 @@
   4.7 MB decoded. `on-frame` hears each as it is decoded: the picture,
   the box it covers (nil without a way to know it) and its scale.
 
+  The pictures come as pixels from WASM (`:render-shape-rgba` of the
+  bridge), with no PNG to encode there and decode here; as PNGs through
+  `decode` where the bridge has no pixels or a `decode` is given (tests).
+
   The first picture tells whether a frame has a pixel that is not fully
   opaque (`:transparent?`), unless `alpha?` says so. With
   `check-alpha?`, a later picture that has one where the first had none
   throws `:alpha-later`: the export takes its frames again, transparent
   (see `raster-export`)."
   [{:keys [objects timeline board-id shots bridge on-frame decode scale alpha? check-alpha?]}]
-  (let [decode  (or decode decode-png)
+  (let [pixels? (and (nil? decode) (some? (:render-shape-rgba bridge)))
+        decode  (or decode decode-png)
         scale   (or scale 1)
         extrect (:get-shape-extrect bridge)
         selrect (:selrect (get objects board-id))
@@ -1660,11 +1669,12 @@
         last-rect (atom nil)
         shoot   (fn [i]
                   (let [[t back?] (nth shots i)
-                        bytes     (render-shape-at-time objects timeline board-id t
-                                                        {:bridge bridge :scale scale :back? back?})
+                        shot      (render-shape-at-time objects timeline board-id t
+                                                        {:bridge bridge :scale scale :back? back? :pixels? pixels?})
+                        picture   (if pixels? (js/Promise.resolve shot) (decode shot))
                         ;; where the picture is, as posed
                         rect      (when extrect (extrect board-id))]
-                    (-> (decode bytes)
+                    (-> picture
                         (.then (fn [image]
                                  (when on-frame
                                    (on-frame image rect scale))

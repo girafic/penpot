@@ -3096,6 +3096,33 @@
                          (sr/translate-raster-format format))]
       (read-raster-result offset))))
 
+(defn render-shape-rgba
+  "The pixels of a shape subtree as `render-shape-pixels` renders it,
+  without an encode and a decode (the frames of a video):
+  `{:data :width :height}`, `:data` a `Uint8ClampedArray` of RGBA, 8 bits
+  a channel, not premultiplied, row by row, as an `ImageData` holds them."
+  [shape-id scale]
+  (when (initialized?)
+    (let [buffer  (uuid/get-u32 shape-id)
+          offset  (h/call wasm/internal-module "_render_shape_pixels"
+                          (aget buffer 0)
+                          (aget buffer 1)
+                          (aget buffer 2)
+                          (aget buffer 3)
+                          scale
+                          (sr/translate-raster-format :rgba))
+          heapu32 (mem/get-heap-u32)
+          base    (mem/->offset-32 offset)
+          length  (aget heapu32 base)
+          width   (aget heapu32 (+ base 1))
+          height  (aget heapu32 (+ base 2))
+          ;; a copy, out of the heap of WASM, which the next call may move
+          bytes   (dr/read-image-bytes (mem/get-heap-u8) (+ offset 12) length)]
+      (mem/free)
+      {:data (js/Uint8ClampedArray. (.-buffer ^js bytes))
+       :width width
+       :height height})))
+
 (defn get-shape-extrect
   [shape-id]
   (when (initialized?)

@@ -3380,12 +3380,8 @@ impl RenderState {
         self.surfaces.flush_and_submit(target_surface);
 
         let image = self.surfaces.snapshot(target_surface);
-        let data = image
-            .encode(
-                Some(&mut get_gpu_state().context),
-                format.encoded(),
-                format.quality(),
-            )
+        let data = format
+            .image_bytes(&image, &mut get_gpu_state().context)
             .unwrap_or_else(|| panic!("{format:?} encode failed"));
         let skia::ISize { width, height } = image.dimensions();
 
@@ -3418,7 +3414,7 @@ impl RenderState {
                 .update_render_context(self.render_area, workspace_scale);
         }
 
-        Ok((data.as_bytes().to_vec(), width, height))
+        Ok((data, width, height))
     }
 
     /// Anchor the progressive render budget to wall-clock now when the

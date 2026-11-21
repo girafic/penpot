@@ -20,13 +20,17 @@ const MAX_WEBP_SIDE: i32 = 16383;
 
 /// Encoded output format for [`render_to_raster`] and `render_shape_pixels`.
 /// `ToJs` publishes the discriminants to `api/shared.js`, so the CLJS side
-/// reads them from here instead of hardcoding the codes.
+/// reads them from here instead of hardcoding the codes. `Rgba` is no
+/// encoding: the pixels as they are (see [`RasterFormat::image_bytes`]),
+/// for a caller that wants pixels (the frames of a video) and would decode
+/// whatever it got.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ToJs)]
 pub enum RasterFormat {
     Png = 0,
     Jpeg = 1,
     Webp = 2,
+    Rgba = 3,
 }
 
 impl RasterFormat {
@@ -36,17 +40,56 @@ impl RasterFormat {
             0 => Ok(Self::Png),
             1 => Ok(Self::Jpeg),
             2 => Ok(Self::Webp),
+            3 => Ok(Self::Rgba),
             _ => Err(Error::CriticalError(format!(
                 "Unknown raster format: {value}"
             ))),
         }
     }
 
-    pub fn encoded(self) -> skia::EncodedImageFormat {
+    /// The encoder of this format; `None` for `Rgba`, which encodes nothing.
+    pub fn encoded(self) -> Option<skia::EncodedImageFormat> {
         match self {
-            Self::Png => skia::EncodedImageFormat::PNG,
-            Self::Jpeg => skia::EncodedImageFormat::JPEG,
-            Self::Webp => skia::EncodedImageFormat::WEBP,
+            Self::Png => Some(skia::EncodedImageFormat::PNG),
+            Self::Jpeg => Some(skia::EncodedImageFormat::JPEG),
+            Self::Webp => Some(skia::EncodedImageFormat::WEBP),
+            Self::Rgba => None,
+        }
+    }
+
+    /// The bytes of `image` in this format: encoded, or, `Rgba`, its pixels
+    /// row by row, RGBA, 8 bits a channel, not premultiplied (as a browser
+    /// gives the pixels of a decoded PNG). `context` reads a GPU image.
+    pub fn image_bytes<'a>(
+        self,
+        image: &skia::Image,
+        context: impl Into<Option<&'a mut skia::gpu::DirectContext>>,
+    ) -> Option<Vec<u8>> {
+        match self.encoded() {
+            Some(encoder) => image
+                .encode(context, encoder, self.quality())
+                .map(|data| data.as_bytes().to_vec()),
+            None => {
+                let skia::ISize { width, height } = image.dimensions();
+                let info = skia::ImageInfo::new(
+                    (width, height),
+                    skia::ColorType::RGBA8888,
+                    skia::AlphaType::Unpremul,
+                    None,
+                );
+                let row_bytes = width.max(0) as usize * 4;
+                let mut pixels = vec![0u8; row_bytes * height.max(0) as usize];
+                image
+                    .read_pixels_with_context(
+                        context,
+                        &info,
+                        &mut pixels,
+                        row_bytes,
+                        (0, 0),
+                        skia::image::CachingHint::Disallow,
+                    )
+                    .then_some(pixels)
+            }
         }
     }
 
@@ -78,7 +121,7 @@ impl RasterFormat {
 
     pub fn fits_raster(self, width: i32, height: i32) -> bool {
         let max_side = match self {
-            Self::Png => MAX_PNG_SIDE,
+            Self::Png | Self::Rgba => MAX_PNG_SIDE,
             Self::Jpeg => MAX_JPEG_SIDE,
             Self::Webp => MAX_WEBP_SIDE,
         };
@@ -122,14 +165,9 @@ pub fn render_to_raster(
         vector::render_tree(shared, canvas, id, tree, scale, bounds)?;
     }
 
-    let data = surface
-        .image_snapshot()
-        .encode(
-            None::<&mut skia::gpu::DirectContext>,
-            format.encoded(),
-            format.quality(),
-        )
+    let data = format
+        .image_bytes(&surface.image_snapshot(), None)
         .ok_or_else(|| Error::CriticalError(format!("{format:?} encode failed")))?;
 
-    Ok((data.as_bytes().to_vec(), width, height))
+    Ok((data, width, height))
 }

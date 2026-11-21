@@ -1109,7 +1109,7 @@ pub extern "C" fn get_shape_extrect(a: u32, b: u32, c: u32, d: u32) -> Result<*m
 }
 
 /// Raster image via the GPU surface. Returns `[len][width][height][bytes]`
-/// (LE). `format` selects the encoder: 0 = PNG, 1 = JPEG, 2 = WEBP (see
+/// (LE). `format` selects the encoder: 0 = PNG, 1 = JPEG, 2 = WEBP, 3 = RGBA pixels (see
 /// `RasterFormat`).
 #[no_mangle]
 #[wasm_error]
@@ -1297,7 +1297,7 @@ pub extern "C" fn render_shapes_svg(scale: f32) -> Result<*mut u8> {
 
 /// Raster image via CPU (no GPU/WebGL). Returns `[len][width][height][bytes]`
 /// (LE), same layout as `render_shape_pixels`. `format` selects the encoder:
-/// 0 = PNG, 1 = JPEG, 2 = WEBP (see `RasterFormat`).
+/// 0 = PNG, 1 = JPEG, 2 = WEBP, 3 = RGBA pixels (see `RasterFormat`).
 #[no_mangle]
 #[wasm_error]
 pub extern "C" fn render_shape_raster(
