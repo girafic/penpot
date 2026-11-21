@@ -1382,6 +1382,102 @@
               p)))))
     point))
 
+;; what a point of the canvas hits
+
+(defn- space-layer
+  "`[space-id layer]`: the 3D space `shape` of `objects` sorts in by depth
+  (see `depth-sorted`), the nearest one it is in, and the layer of it that
+  holds `shape`, it or a group or board it is in. A space that opens into
+  the one it is in draws nothing (see `space-layers`): its layers sort
+  with those of that one. Nil for a shape in none, and for one that opens
+  into its space, which draws nothing of its own."
+  [objects shape]
+  (let [in-space? (fn [shape]
+                    (let [parent (get objects (:parent-id shape))]
+                      (and (opens-into-space? objects shape)
+                           (some? parent)
+                           (three-d-space? parent))))]
+    (when-not (in-space? shape)
+      (loop [layer  shape
+             parent (get objects (:parent-id shape))]
+        (cond
+          (or (nil? parent) (= uuid/zero (:id parent)))
+          nil
+
+          (and (three-d-space? parent) (in-space? parent))
+          (recur layer (get objects (:parent-id parent)))
+
+          (three-d-space? parent)
+          [(:id parent) layer]
+
+          :else
+          (recur parent (get objects (:parent-id parent))))))))
+
+(defn- depth-at
+  "How far the point of the layer `shape` of `objects` that shows at
+  `point` (page, see `plane-point`) comes towards the viewer of its 3D
+  space, px (see `depth`): of the layers of one space that show at a
+  point, the one that comes furthest shows. Nil where none of it shows."
+  [objects shape point]
+  (when-let [p (plane-point objects shape point)]
+    (let [[m _] (viewed-chain objects shape)]
+      (if (some? m)
+        (nth (apply44 m [(dm/get-prop p :x) (dm/get-prop p :y) 0]) 2)
+        0))))
+
+(defn- back-hidden?
+  "Whether `shape` of `objects`, or a group or board it is in below the
+  space `space-id`, hides its back and shows it (see `back-facing?`):
+  none of it shows."
+  [objects shape space-id]
+  (loop [shape shape]
+    (cond
+      (or (nil? shape) (= space-id (:id shape))) false
+      (and (:backface-hidden shape) (back-facing? objects shape)) true
+      :else (recur (get objects (:parent-id shape))))))
+
+(defn front-first
+  "`ids`, shapes of `objects` that `point` (page) hits, from the top one
+  down, with those of a 3D space in the order they show there: of the
+  layers of one space (see `space-layer`), the one that comes furthest
+  towards the viewer at `point` first (see `depth-at`), as the renderer
+  draws them by depth, crossing layers too; one that shows nothing there,
+  or hides its back and shows it, last. The others, and the shapes of one
+  layer among themselves, keep their places. `ids` itself when nothing
+  changes."
+  [objects ids point]
+  (let [spaces (into {}
+                     (keep (fn [id]
+                             (when-let [found (some->> (get objects id) (space-layer objects))]
+                               [id found])))
+                     ids)]
+    (if (empty? spaces)
+      ids
+      (let [ids    (vec ids)
+            depths (volatile! {})
+            ;; by the hundredth of a px: layers in one plane keep their order
+            depth  (fn [layer]
+                     (let [id (:id layer)]
+                       (if (contains? @depths id)
+                         (get @depths id)
+                         (let [z (some-> (depth-at objects layer point) (* 100) mth/round)]
+                           (vswap! depths assoc id z)
+                           z))))
+            key-of (fn [id]
+                     (let [[space-id layer] (get spaces id)]
+                       (if (back-hidden? objects (get objects id) space-id)
+                         ##-Inf
+                         (or (depth layer) ##-Inf))))
+            result (reduce (fn [out [space-id members]]
+                             ;; the places of its layers, filled from the front
+                             (let [slots (keep-indexed (fn [i id] (when (= space-id (first (get spaces id))) i)) ids)]
+                               (reduce (fn [out [i id]] (assoc out i id))
+                                       out
+                                       (map vector slots (sort-by key-of > members)))))
+                           ids
+                           (group-by #(first (get spaces %)) (filter #(contains? spaces %) ids)))]
+        (if (= result ids) ids result)))))
+
 (def ^:private gizmo-steps
   "How many lines a ring of the gizmo is drawn with."
   64)

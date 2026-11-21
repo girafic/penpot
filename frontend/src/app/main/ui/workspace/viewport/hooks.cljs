@@ -12,6 +12,7 @@
    [app.common.files.helpers :as cfh]
    [app.common.geom.rect :as grc]
    [app.common.geom.shapes :as gsh]
+   [app.common.geom.tilt :as gtl]
    [app.common.types.component :as ctk]
    [app.common.types.shape-tree :as ctt]
    [app.common.uuid :as uuid]
@@ -301,7 +302,11 @@
                    (mf/set-ref-val! sorted-ids-cache (assoc cached-ids [mod? ids] sorted-ids))
                    sorted-ids))
 
-               ids (or (get cached-ids [mod? ids]) (make-sorted-ids mod? ids))
+               ids (let [sorted (or (get cached-ids [mod? ids]) (make-sorted-ids mod? ids))
+                         ;; the layers of a 3D space as they show at the point:
+                         ;; the one in front, not the one on top in the tree
+                         front  (gtl/front-first objects sorted @last-point-ref)]
+                     (if (identical? front sorted) sorted (into (d/ordered-set) front)))
 
                grouped?
                (fn [id]

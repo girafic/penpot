@@ -911,3 +911,57 @@
     (t/is (= 100 (gtl/share->perspective range -1)))
     (doseq [d [100 237 1000 4321 10000]]
       (t/is (mth/close? d (gtl/share->perspective range (gtl/perspective->share range d)) 1) "there and back"))))
+
+(defn- space
+  "A 3D space group in the board (800 px of perspective) that holds
+  `layers`, the shapes of `objects`."
+  [& layers]
+  (apply objects
+         (board 0 0 400 400 :perspective 800 :shapes [group-id])
+         (-> (cts/setup-shape {:type :group :x 0 :y 0 :width 400 :height 400})
+             (merge {:id group-id :parent-id board-id :frame-id board-id
+                     :shapes (mapv :id (filter #(= group-id (:parent-id %)) layers))
+                     :preserve-depth true}))
+         layers))
+
+(t/deftest a-point-hits-the-layer-of-a-3d-space-in-front-first
+  (let [[back-id front-id other-id] (map #(uuid/custom 2 %) [1 2 3])
+        layer (fn [id & {:as attrs}]
+                (merge (rect 100 100 200 200 :parent-id group-id) {:id id} attrs))
+        at    (gpt/point 200 200)]
+    (t/testing "the one in front, not the one on top in the tree"
+      (let [objs (space (layer back-id) (layer front-id :translate-z 50))]
+        (t/is (= [front-id back-id] (gtl/front-first objs [back-id front-id] at)))
+        (t/is (= [front-id back-id] (gtl/front-first objs [front-id back-id] at)))))
+
+    (t/testing "what is in no 3D space keeps its place"
+      (let [objs (assoc (space (layer back-id) (layer front-id :translate-z 50))
+                        other-id (merge (rect 150 150 100 100) {:id other-id}))]
+        (t/is (= [other-id front-id back-id] (gtl/front-first objs [other-id back-id front-id] at)))))
+
+    (t/testing "crossing layers: the one in front where the point is"
+      ;; turned 40° each way about their middle: the left half of the one
+      ;; comes forward, the right half of the other
+      (let [objs (space (layer back-id :rotate-y 40) (layer front-id :rotate-y -40))]
+        (t/is (= [back-id front-id] (gtl/front-first objs [front-id back-id] (gpt/point 150 200))))
+        (t/is (= [front-id back-id] (gtl/front-first objs [back-id front-id] (gpt/point 250 200))))))
+
+    (t/testing "the shapes of a flat group in the space keep their order"
+      (let [inner-id (uuid/custom 2 4)
+            objs     (space (-> (cts/setup-shape {:type :group :x 100 :y 100 :width 200 :height 200})
+                                (merge {:id other-id :parent-id group-id :frame-id board-id
+                                        :shapes [back-id inner-id]}))
+                            (merge (rect 100 100 200 200 :parent-id other-id) {:id back-id})
+                            (merge (rect 150 150 100 100 :parent-id other-id) {:id inner-id})
+                            (layer front-id :translate-z 30))]
+        (t/is (= [front-id inner-id back-id other-id]
+                 (gtl/front-first objs [inner-id back-id other-id front-id] at)))))
+
+    (t/testing "one that hides its back and shows it comes last"
+      (let [objs (space (layer back-id) (layer front-id :translate-z 50 :rotate-y 180 :backface-hidden true))]
+        (t/is (= [back-id front-id] (gtl/front-first objs [front-id back-id] at)))))
+
+    (t/testing "nothing in a 3D space: the same ids"
+      (let [objs (objects (board 0 0 400 400) (rect 100 100 200 200))
+            ids  [rect-id board-id]]
+        (t/is (identical? ids (gtl/front-first objs ids at)))))))
