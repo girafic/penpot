@@ -1673,8 +1673,7 @@
   the box it covers (nil without a way to know it) and its scale.
 
   The pictures come as pixels from WASM (`:render-shape-rgba` of the
-  bridge), with no PNG to encode there and decode here; as PNGs through
-  `decode` where the bridge has no pixels or a `decode` is given (tests).
+  bridge), with no PNG to encode there and decode here.
   Where the bridge reads them off the GPU (`:render-shape-framebuffer`,
   see `readback`), the next frame draws there while one is read and
   encoded: a frame of a big 3D scene waited 85 ms for the GPU.
@@ -1684,10 +1683,8 @@
   `check-alpha?`, a later picture that has one where the first had none
   throws `:alpha-later`: the export takes its frames again, transparent
   (see `raster-export`)."
-  [{:keys [objects timeline board-id shots bridge on-frame decode scale alpha? check-alpha?]}]
-  (let [pixels? (and (nil? decode) (some? (:render-shape-rgba bridge)))
-        gpu?    (and pixels? (some? (:render-shape-framebuffer bridge)) (some? (:start-read bridge)))
-        decode  (or decode decode-png)
+  [{:keys [objects timeline board-id shots bridge on-frame scale alpha? check-alpha?]}]
+  (let [gpu?    (and (some? (:render-shape-framebuffer bridge)) (some? (:start-read bridge)))
         scale   (or scale 1)
         extrect (:get-shape-extrect bridge)
         selrect (:selrect (get objects board-id))
@@ -1738,17 +1735,12 @@
                      (reset! ahead (when (< (inc i) n) (draw (inc i))))
                      (drawn i taken)))
         shoot   (fn [i]
-                  (let [picture (cond
-                                  gpu?    (take-gpu i)
-                                  pixels? (let [[t back?] (nth shots i)
-                                                shot      (render-shape-at-time objects timeline board-id t
-                                                                                {:bridge bridge :scale scale :back? back? :pixels? true})]
-                                            (js/Promise.resolve [shot (when extrect (extrect board-id))]))
-                                  :else   (let [[t back?] (nth shots i)
-                                                shot      (render-shape-at-time objects timeline board-id t
-                                                                                {:bridge bridge :scale scale :back? back?})
-                                                rect      (when extrect (extrect board-id))]
-                                            (.then (decode shot) (fn [image] [image rect]))))]
+                  (let [picture (if gpu?
+                                  (take-gpu i)
+                                  (let [[t back?] (nth shots i)
+                                        shot      (render-shape-at-time objects timeline board-id t
+                                                                        {:bridge bridge :scale scale :back? back? :pixels? true})]
+                                    (js/Promise.resolve [shot (when extrect (extrect board-id))])))]
                     (-> picture
                         (.then (fn [[image rect]]
                                  (when on-frame
@@ -1936,7 +1928,7 @@
   none takes the frames again, transparent, for the formats that keep
   transparency."
   [{:keys [page files board-id format quality fps scale loop? audio? bridge
-           decode on-progress on-frame can-encode]
+           on-progress on-frame can-encode]
     :or {audio? true}
     :as opts}]
   (let [tl       (dwa/board-export-timeline page files board-id)
@@ -1981,7 +1973,6 @@
                                               :shots shots
                                               :bridge bridge
                                               :on-frame on-frame
-                                              :decode decode
                                               :scale (* scale fit)
                                               :alpha? alpha?
                                               :check-alpha? alpha-ok?})
@@ -2420,13 +2411,13 @@
   `files` `board-id`, the `:time` the shapes show (undone for the
   pictures of the markup exports), `:preview?` for the Lottie the export
   tab plays of a dotLottie (see `markup-file`), and may replace the
-  `:bridge` to WASM, `:decode`,
-  `:yield` and the GIF encoder (`:gif-encoder` `:quantize`
+  `:bridge` to WASM, `:decode` (the PNGs of the pictures of a markup
+  export), `:yield` and the GIF encoder (`:gif-encoder` `:quantize`
   `:apply-palette`, see `encode-gif`); `:on-progress` hears `{:phase
   :current :total}` (see `progress-percent`), `:on-frame` the pictures
-  of the board as they are taken (decoded, as `:decode` does, with the
-  box each covers and its scale: each frame of a raster export, once
-  the board at its end for a markup export). Neither reads nor changes
+  of the board as they are taken (pixels, with the box each covers and
+  its scale: each frame of a raster export, once the board at its end
+  for a markup export). Neither reads nor changes
   the workspace.
 
   `{:promise :cancel}`: the promise of the result, `{:status :ok :blob

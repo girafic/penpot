@@ -1760,11 +1760,16 @@
               :apply-shape-properties (fn [_ _] nil)
               :render-shape-pixels (fn [id _ _]
                                      (swap! calls conj [:pixels id])
-                                     (js/Uint8Array. #js [137 80 78 71]))}}))
+                                     (js/Uint8Array. #js [137 80 78 71]))
+              ;; the frames of a raster export, as WASM gives them
+              :render-shape-rgba (fn [id _]
+                                   (swap! calls conj [:rgba id])
+                                   {:data (js/Uint8ClampedArray. 16) :width 2 :height 2})}}))
 
 (defn- export-ctx
-  "What `run-export` takes for the scene: the page and no files, frames
-  decoded as 2x2 px, no turn for the page, a fake GIF encoder."
+  "What `run-export` takes for the scene: the page and no files, the
+  pictures of a markup export decoded as 2x2 px, no turn for the page, a
+  fake GIF encoder."
   [{:keys [page bid bridge]} & {:as more}]
   (merge {:page page
           :files {}
@@ -1802,7 +1807,7 @@
                    (t/is (= [:frames] (distinct (map :phase @progress))) "each frame taken and encoded")
                    (t/is (= 100 (dea/progress-percent (last @progress))) "100 % at the end only")
                    (t/is (every? #(< (dea/progress-percent %) 100) (butlast @progress)))
-                   (t/is (some #{[:pixels (:bid scene)]} @(:calls scene)) "through the bridge")
+                   (t/is (some #{[:rgba (:bid scene)]} @(:calls scene)) "its pixels through the bridge")
                    (t/is (= (count (filter vector? @(:calls scene))) @frames)
                          "each picture as it is taken")))
           (.catch (fn [cause] (t/is false (ex-message cause))))
@@ -1857,7 +1862,7 @@
                                              (swap! calls conj [:rgba id scale])
                                              {:data (.fill (js/Uint8ClampedArray. 16) 255) :width 2 :height 2}))
           {:keys [promise]}
-          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+          (dea/run-export (export-ctx scene :bridge bridge)
                           {:format :gif :quality :low :fps 30 :scale 1})]
       (-> promise
           (.then (fn [result]
@@ -1882,7 +1887,7 @@
                          :apply-shape-properties (fn [shape props] (swap! applied conj [(:show-content shape) props]))
                          :render-shape-rgba (fn [_ _] (throw (ex-info "the GPU is gone" {}))))
           {:keys [promise]}
-          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+          (dea/run-export (export-ctx scene :bridge bridge)
                           {:format :gif :quality :low :fps 30 :scale 1})]
       (-> promise
           (.then (fn [result]
@@ -1915,7 +1920,7 @@
                                        (frame 255))
                         :cancel-read (fn [{:keys [fbo]}] (swap! calls conj [:cancel fbo])))
           {:keys [promise]}
-          (dea/run-export (dissoc (export-ctx scene :bridge bridge) :decode)
+          (dea/run-export (export-ctx scene :bridge bridge)
                           {:format :gif :quality :low :fps 30 :scale 1})]
       (-> promise
           (.then (fn [result]
@@ -1961,10 +1966,11 @@
           {:keys [promise]}
           (dea/run-export (export-ctx scene
                                       :gif-encoder (noting-gif log)
-                                      :decode (fn [_]
-                                                (swap! log conj :decode)
-                                                (js/Promise.resolve {:data (js/Uint8ClampedArray. 16)
-                                                                     :width 2 :height 2})))
+                                      :bridge (assoc (:bridge scene)
+                                                     :render-shape-rgba (fn [_ _]
+                                                                          (swap! log conj :decode)
+                                                                          {:data (js/Uint8ClampedArray. 16)
+                                                                           :width 2 :height 2})))
                           {:format :gif :quality :low :fps 30 :scale 1})]
       (-> promise
           (.then (fn [result]
@@ -1987,12 +1993,13 @@
           {:keys [promise]}
           (dea/run-export (merge (export-ctx scene
                                              :on-progress #(swap! progress conj %)
-                                             :decode (fn [_]
-                                                       (let [i (dec (swap! taken inc))]
-                                                         ;; the third frame is the first clear one
-                                                         (js/Promise.resolve
-                                                          {:data (.fill (js/Uint8ClampedArray. 16) (if (= i 2) 0 255))
-                                                           :width 2 :height 2}))))
+                                             :bridge (assoc (:bridge scene)
+                                                            :render-shape-rgba
+                                                            (fn [_ _]
+                                                              (let [i (dec (swap! taken inc))]
+                                                                ;; the third frame is the first clear one
+                                                                {:data (.fill (js/Uint8ClampedArray. 16) (if (= i 2) 0 255))
+                                                                 :width 2 :height 2}))))
                                  (recording-gif seen))
                           {:format :gif :quality :low :fps 30 :scale 1})]
       (-> promise
