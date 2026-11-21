@@ -412,6 +412,24 @@
             "further behind than any output latency: stale at once, no jump later"))
     (audio/use-context! nil)))
 
+(t/deftest an-output-timestamp-at-0-is-none-yet
+  ;; a context reports 0 until its first samples reach the speakers, which
+  ;; takes a while through Bluetooth: that is no stamp standing still
+  (let [clock (atom 0.2)
+        stamp (atom 0)
+        ctx   (live-context clock (atom []) :output-latency 0.2)]
+    (set! (.-getOutputTimestamp ctx) (fn [] #js {:contextTime @stamp :performanceTime 0}))
+    (audio/use-context! ctx)
+    (t/is (zero? (js/Math.round (audio/now-ms))) "its current time less its latency, at 0")
+    (reset! clock 0.3)
+    (t/is (= 100 (js/Math.round (audio/now-ms))) "still none after a while")
+    (reset! stamp 0.11)
+    (t/is (= 110 (js/Math.round (audio/now-ms))) "then its stamp, which moves")
+    (reset! clock 0.4)
+    (reset! stamp 0.21)
+    (t/is (= 210 (js/Math.round (audio/now-ms))) "and keeps it")
+    (audio/use-context! nil)))
+
 (t/deftest stale-stamps
   (let [ctx #js {}]
     (t/is (not (audio/stale-stamp? nil ctx 0.009 0.2)) "seen first")

@@ -451,9 +451,11 @@
   (when-let [^js ctx (running)]
     (let [current   (.-currentTime ctx)
           ^js stamp (when (fn? (.-getOutputTimestamp ctx)) (.getOutputTimestamp ctx))
-          stamped   (some-> stamp .-contextTime)
+          ;; 0 until the first samples reach the speakers (a while
+          ;; through Bluetooth): no stamp yet, which cannot stand still
+          stamped   (some-> stamp .-contextTime (as-> t (when (pos? t) t)))
           stale?    (and (some? stamped) (stale-stamp? @stamp-seen ctx stamped current))
-          time      (if (and (some? stamped) (pos? stamped) (not stale?))
+          time      (if (and (some? stamped) (not stale?))
                       stamped
                       (- current
                          (or (.-outputLatency ctx) 0)
