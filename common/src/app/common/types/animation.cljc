@@ -1260,11 +1260,16 @@
    [0 1] [0.5 1] [1 1]])
 
 (defn track-origin
-  "Normalized `{ :x :y }` pivot of `track`. Missing values are center."
-  [track]
-  (let [origin (:origin track)]
-    {:x (double (or (:x origin) 0.5))
-     :y (double (or (:y origin) 0.5))}))
+  "Normalized `{ :x :y }` pivot of `track`, the animation of `shape`: its
+  own, else the point `shape` tilts about at rest (its `:tilt-origin`,
+  see `app.common.geom.tilt/tilt-origin`), else the middle. Without a
+  shape, the middle when the track has none."
+  ([track]
+   (track-origin track nil))
+  ([track shape]
+   (let [origin (or (:origin track) (:tilt-origin shape))]
+     {:x (double (or (:x origin) 0.5))
+      :y (double (or (:y origin) 0.5))})))
 
 (defn box-point
   "The point at the normalized `origin` of the box of `shape` (its
@@ -1288,6 +1293,12 @@
       point
       (gpt/rotate point (box-point shape default-transform-origin) rotation))))
 
+(defn pivot-point
+  "Where `shape` turns and scales about as `timeline` plays it: the point
+  at its pivot (see `track-origin`) as it lies (see `origin-point`)."
+  [timeline shape]
+  (origin-point shape (track-origin (get-track timeline (:id shape)) shape)))
+
 (defn- ensure-track
   [timeline shape-id]
   (if (get-track timeline shape-id)
@@ -1310,14 +1321,18 @@
 
 (defn set-track-origin
   "Set the scale/rotation pivot of `shape-id`. Values are 0–1 and
-  clamped. The default (center) is stored as absence."
-  [timeline shape-id ox oy]
-  (let [ox       (mth/clamp (double ox) 0.0 1.0)
-        oy       (mth/clamp (double oy) 0.0 1.0)
-        timeline (ensure-track timeline shape-id)]
-    (if (and (mth/close? ox 0.5) (mth/close? oy 0.5))
-      (d/update-in-when timeline [:tracks shape-id] dissoc :origin)
-      (assoc-in timeline [:tracks shape-id :origin] {:x ox :y oy}))))
+  clamped. The pivot it has without one (see `track-origin`; of `shape`,
+  the layer, when given, else the middle) is stored as absence."
+  ([timeline shape-id ox oy]
+   (set-track-origin timeline shape-id ox oy nil))
+  ([timeline shape-id ox oy shape]
+   (let [ox       (mth/clamp (double ox) 0.0 1.0)
+         oy       (mth/clamp (double oy) 0.0 1.0)
+         default  (track-origin nil shape)
+         timeline (ensure-track timeline shape-id)]
+     (if (and (mth/close? ox (:x default)) (mth/close? oy (:y default)))
+       (d/update-in-when timeline [:tracks shape-id] dissoc :origin)
+       (assoc-in timeline [:tracks shape-id :origin] {:x ox :y oy})))))
 
 (def ^:private follow-defaults
   {:from :start :position true :rotation true :scale true :tilt true :opacity false :delay 0})
@@ -3575,7 +3590,8 @@
 (defn shape->modifiers
   "Build a single modifiers record for `shape` from the interpolated
   `values` (positions relative to `origin`), turning and scaling around
-  its normalized `pivot` (see `track-origin`; its middle when nil).
+  its normalized `pivot` (see `track-origin`; when nil, the point it
+  tilts about at rest, else its middle).
   Position/scale/rotation become geometry modifiers; opacity becomes a
   `:change-property` structure modifier so it rides the same modifier
   pipeline in every renderer (SVG via `transform-shape`, WASM via
@@ -3614,9 +3630,9 @@
         sx       (axis-scale base-w values :width :scale-x)
         sy       (axis-scale base-h values :height :scale-y)
         target-r (get values :rotation base-r)
-        fraction (or pivot default-transform-origin)
+        fraction (or pivot (track-origin nil shape))
         box      (box-point shape fraction)
-        pivot    (origin-point shape (or pivot default-transform-origin))
+        pivot    (origin-point shape fraction)
         turned?  (and (some? (:transform shape)) (not (gmt/unit? (:transform shape))))
         ;; a scale scales what the shape holds, its strokes, shadows and
         ;; text too, as the scale tool does and the exports play it; a

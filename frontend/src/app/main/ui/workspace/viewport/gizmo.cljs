@@ -570,8 +570,7 @@
         origin   (mf/with-memo [objects primary timeline pivot? motion?]
                    (when (and pivot? (some? primary))
                      (if motion?
-                       (let [o (cta/track-origin (cta/get-track timeline (:id primary)))]
-                         (gtl/shown-point objects primary (cta/origin-point primary o)))
+                       (gtl/shown-point objects primary (cta/pivot-point timeline primary))
                        (gtl/shown-point objects (untilted primary) (tilt-origin-point primary)))))
 
         active*  (mf/use-state nil)

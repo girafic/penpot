@@ -116,6 +116,29 @@
            (t/is (= {:x 0 :y 0.5} (get-in objects [card :tilt-origin])) "the hinge on the left edge")
            (t/is (not (contains? (get objects other) :tilt-origin)) "the middle is none")))))))
 
+(t/deftest the-pivot-of-an-animation-is-the-tilt-origin-without-one
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          card  (thi/id :card)
+          other (thi/id :other)]
+      (fths/run-store
+       store done
+       [(dwa/set-active-board (thi/id :board-a))
+        (dwa/set-tilt-origin [card other] 0 0.5)
+        (dwa/set-track-origin card 0.5 0.5)
+        (dwa/set-track-origin other 0.25 0.25)
+        (dwa/set-track-origin other 0 0.5)]
+       (fn [state]
+         (let [page   (thf/current-page (fths/get-file-from-state state))
+               tracks (get-in page [:timelines (thi/id :board-a) :tracks])]
+           (t/is (= {:x 0.5 :y 0.5} (get-in tracks [card :origin]))
+                 "the middle, which it would not turn about, is kept")
+           (t/is (nil? (get-in tracks [other :origin]))
+                 "its tilt origin, which it turns about anyway, is none")
+           (t/is (= {:x 0.0 :y 0.5} (cta/track-origin (get tracks other) (get-in page [:objects other]))))))))))
+
 (t/deftest the-3d-of-layers-hides-and-shows-again
   (t/async
     done

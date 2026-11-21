@@ -265,11 +265,16 @@
   (and (mth/close? (:x origin) x) (mth/close? (:y origin) y)))
 
 (mf/defc origin-fields*
-  "Transform-origin picker: 3×3 snap grid plus X/Y percent."
+  "Transform-origin picker: 3×3 snap grid plus X/Y percent. Without a
+  pivot of its own the layer turns about its 3D pivot (see
+  `cta/track-origin`)."
   {::mf/private true}
   [{:keys [shape-id]}]
   (let [timeline (mf/deref ref:timeline)
-        origin   (cta/track-origin (cta/get-track timeline shape-id))
+        tilt-ref (mf/with-memo [shape-id]
+                   (l/derived #(dm/get-in % [shape-id :tilt-origin]) ref:objects))
+        tilt     (mf/deref tilt-ref)
+        origin   (cta/track-origin (cta/get-track timeline shape-id) {:tilt-origin tilt})
         open*    (mf/use-state false)
         open?    (deref open*)
         box-ref  (mf/use-ref nil)

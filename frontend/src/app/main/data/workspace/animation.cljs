@@ -960,7 +960,7 @@
         (if (and (some? tl) (some? shape) (some? (ctaf/ik-links tl objects shape-id)))
           (let [board-id (:board-id tl)
                 shown    (or (get (dsh/lookup-shown-shapes state) shape-id) shape)
-                pivot    (cta/origin-point shown (cta/track-origin (cta/get-track tl shape-id)))
+                pivot    (cta/pivot-point tl shown)
                 half     (/ goal-size 2)
                 ring     (cts/setup-shape {:type :circle
                                            :name (dm/str (:name shape) " goal")
@@ -1416,8 +1416,8 @@
 (defn set-tilt-origin
   "Set the point the 3D rotation of the layers `ids` turns them about at
   rest to the fractions `fx`, `fy` of their boxes (see
-  `gtl/tilt-origin`): their middle is none. Animations keep their own
-  pivot (see `set-track-origin`)."
+  `gtl/tilt-origin`): their middle is none. Their animations turn about
+  it too unless they have a pivot of their own (see `set-track-origin`)."
   [ids fx fy]
   (ptk/reify ::set-tilt-origin
     ptk/WatchEvent
@@ -1627,13 +1627,15 @@
 
 (defn set-track-origin
   "Set the scale/rotation pivot of `shape-id` (normalized 0–1): a board
-  with no animation yet gets its timeline."
+  with no animation yet gets its timeline. The one it has without one
+  (see `cta/track-origin`) is stored as none."
   [shape-id ox oy]
   (ptk/reify ::set-track-origin
     ptk/WatchEvent
     (watch [it state _]
       (if-let [tl (current-or-new-timeline state)]
-        (let [tl' (cta/set-track-origin tl shape-id ox oy)]
+        (let [shape (get (dsh/lookup-page-objects state) shape-id)
+              tl'   (cta/set-track-origin tl shape-id ox oy shape)]
           (rx/of (commit-timeline it state (:board-id tl') tl')
                  (apply-preview)))
         (rx/empty)))))

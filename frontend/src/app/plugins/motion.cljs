@@ -1854,7 +1854,8 @@
       :originOf
       (fn [shape]
         (when-let [shape-id (layer :originOf shape)]
-          (let [{:keys [x y]} (cta/track-origin (dm/get-in (locate) [:tracks shape-id]))]
+          (let [{:keys [x y]} (cta/track-origin (dm/get-in (locate) [:tracks shape-id])
+                                                (get (u/locate-objects file-id page-id) shape-id))]
             #js {:x x :y y})))
 
       :setOrigin
@@ -1863,7 +1864,8 @@
           (let [x (when (object? origin) (obj/get origin "x"))
                 y (when (object? origin) (obj/get origin "y"))]
             (if (and (number? x) (number? y) (<= 0 x 1) (<= 0 y 1))
-              (write! :setOrigin #(cta/set-track-origin % shape-id x y))
+              (write! :setOrigin #(cta/set-track-origin % shape-id x y
+                                                        (get (u/locate-objects file-id page-id) shape-id)))
               (u/not-valid plugin-id :setOrigin "The origin should be { x, y }, each from 0 to 1")))))
 
       ;; How the trim of a group draws the layers in it: all at once or

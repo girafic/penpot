@@ -373,7 +373,7 @@
         sizes    (filterv #(svg-size-properties (:property %)) kfs)
         animated (into #{} (map :property) sizes)
         {:keys [x y width height]} (:selrect group)
-        origin   (cta/track-origin track)
+        origin   (cta/track-origin track group)
         px       (+ x (* width (:x origin)))
         py       (+ y (* height (:y origin)))
         kids     (mapv #(get objects %) (:shapes group))
@@ -507,7 +507,7 @@
                  children (filterv layer? (:shapes holder))]
           :when (and (some? holder) (seq kfs) (seq children))
           :let  [{:keys [width height]} (:selrect holder)
-                 pivot  (cta/box-point holder (cta/track-origin track))
+                 pivot  (cta/box-point holder (cta/track-origin track holder))
                  values (acss/shape-values timeline hid)
                  size   #(let [v (values %)] [(get v :width width) (get v :height height)])
                  poses  (for [[t kf] (acss/eased-stops #(mapv double (size %))

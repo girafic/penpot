@@ -185,7 +185,7 @@
   first radius clamped as Lottie clamps it."
   [shape track ox oy]
   (let [{:keys [x y width height]} (:selrect shape)
-        pivot  (cta/box-point shape (cta/track-origin track))
+        pivot  (cta/box-point shape (cta/track-origin track shape))
         values (acss/shape-values {:tracks {(:id shape) track}} (:id shape))]
     (fn [t]
       (let [v (values t)
@@ -569,7 +569,7 @@
   which sits where the pivot of the turned shape is (`lottie-pivot`)."
   [shape track ox oy origin]
   (let [by-prop (group-by :property (:keyframes track))
-        pivot   (cta/track-origin track)
+        pivot   (cta/track-origin track shape)
         [ax ay] (lottie-anchor shape ox oy pivot)
         [px py] (aexp/lottie-pivot shape ox oy pivot)
         [dx dy] (aexp/pivot-offset shape pivot)
@@ -600,7 +600,7 @@
   around its pivot as it is (see `lottie-pivot`)."
   [shape track ox oy origin]
   (let [by-prop (group-by :property (:keyframes track))
-        [px py] (aexp/lottie-pivot shape ox oy (cta/track-origin track))
+        [px py] (aexp/lottie-pivot shape ox oy (cta/track-origin track shape))
         base-r  (or (:rotation shape) 0)]
     (assoc (lottie-ks shape track ox oy origin)
            :r (lottie-prop-1d (by-prop :rotation) #(- % base-r) 0)
@@ -620,7 +620,7 @@
    :refId (:id asset)
    :sr 1
    :ks (let [by-prop (group-by :property (:keyframes track))
-             pivot   (cta/track-origin track)
+             pivot   (cta/track-origin track shape)
              [px py] (aexp/lottie-pivot shape ox oy pivot)
              sr      (:selrect shape)
              ix      (or (:x asset) (- (or (:x sr) 0) ox))
@@ -2001,7 +2001,7 @@
         fy       (if (:flip-y shape) -1 1)
         rest-x   (or (:rotate-x shape) 0)
         rest-y   (or (:rotate-y shape) 0)
-        {px :x py :y} (cta/track-origin track)
+        {px :x py :y} (cta/track-origin track shape)
         [lx ly lz]    (gtl/lift shape px py rest-x rest-y)
         r        (or (:r ks) {:a 0 :k 0})
         turns?   (or (= 1 (:a r)) (not (mth/almost-zero? (:k r))) (not (mth/almost-zero? baked)))

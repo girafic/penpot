@@ -347,7 +347,7 @@
        (let [rest-x (or (:rotate-x shape) 0)
              rest-y (or (:rotate-y shape) 0)
              rest-z (or (:translate-z shape) 0)
-             {px :x py :y} (or pivot cta/default-transform-origin)
+             {px :x py :y} (or pivot (cta/track-origin nil shape))
              lift   (gtl/lift shape px py rest-x rest-y)
              z      (get values :translate-z rest-z)]
          (cond-> (assoc frame
@@ -558,7 +558,7 @@
       (contains? frame :translate-x)
       (conj (str "transform: "
                  (when-let [{:keys [board vars?]} camera]
-                   (let [{px :x py :y} (or pivot cta/default-transform-origin)]
+                   (let [{px :x py :y} (or pivot (cta/track-origin nil shape))]
                      (some-> (camera-transform (camera-origin board shape px py)
                                                (when-not vars? (camera-values board)))
                              (str " "))))
@@ -872,7 +872,7 @@
                          decls (cond-> (if (some? declarations)
                                          (vec (declarations (values t)))
                                          (values->declarations shape (values t) origin rest-transform svg?
-                                                               (cta/track-origin track) camera))
+                                                               (cta/track-origin track shape) camera))
                                  (and seg-timing (< t duration))
                                  (conj (str "animation-timing-function: " seg-timing ";")))]
                      (str "  " pct "% { " (str/join " " decls) " }")))]
@@ -1047,7 +1047,7 @@
                     :ping-pong "infinite alternate"
                     "1 both")
          selector (or selector #(str "." (shape-css-class (:id %))))
-         origin   (or origin (fn [_ track] (origin-css (cta/track-origin track))))
+         origin   (or origin (fn [shape track] (origin-css (cta/track-origin track shape))))
          ;; the boards whose camera plays (an SVG draws 3D flat), and the
          ;; camera a layer right in a board sees (see `css-declarations`)
          cameras  (if svg?
@@ -1166,7 +1166,7 @@
                        "  transform-style: preserve-3d;\n}")
                   (str (selector child) " {\n  transform: "
                        (camera-rest-transform child
-                                              (if (some? track) (cta/track-origin track) cta/default-transform-origin)
+                                              (if (some? track) (cta/track-origin track child) cta/default-transform-origin)
                                               (when transform (transform child))
                                               board)
                        ";\n}"))))]

@@ -252,7 +252,7 @@
   [shape track values]
   (when (some #(contains? values %) aexp/svg-size-properties)
     (let [{:keys [x y width height]} (:selrect shape)
-          pivot   (cta/box-point shape (cta/track-origin track))
+          pivot   (cta/box-point shape (cta/track-origin track shape))
           span    (fn [from size pivot new-size]
                     (let [start (- pivot (* (- pivot from) (/ new-size size)))]
                       [(min start (+ start new-size)) (mth/abs new-size)]))
@@ -834,7 +834,7 @@
   `svg-smil-morph?`)."
   [shape track]
   (let [{:keys [x y width height]} (:selrect shape)
-        origin (cta/track-origin track)
+        origin (cta/track-origin track shape)
         morph? (svg-smil-morph? shape track)
         center (gpt/point (+ x (/ width 2)) (+ y (/ height 2)))
         pivot  (gpt/point (+ x (* width (:x origin))) (+ y (* height (:y origin))))
@@ -869,7 +869,7 @@
         morph? (svg-smil-morph? shape track)]
     (when (or sized? morph?)
       (let [values   (acss/shape-values timeline sid)
-            origin   (cta/track-origin track)
+            origin   (cta/track-origin track shape)
             duration (max 1 (:duration timeline))
             {:keys [x y width height]} (:selrect shape)
             turn     (when-let [transform (:transform shape)]
@@ -1076,7 +1076,7 @@
   (let [sid    (:id shape)
         track  (dm/get-in timeline [:tracks sid])
         values (acss/shape-values timeline sid)
-        origin (cta/track-origin track)
+        origin (cta/track-origin track shape)
         sized? (aexp/svg-outline-sized? shape track)
         morph? (svg-smil-morph? shape track)
         kfs    (filterv #(or (aexp/svg-radius-properties (:property %))
@@ -1607,7 +1607,7 @@
                                                   ;; groups resize on their layers
                                                   (into (aexp/sized-groups timeline)))
                                        :origin (fn [shape track]
-                                                 (let [[x y] (aexp/lottie-pivot shape ox oy (cta/track-origin track))]
+                                                 (let [[x y] (aexp/lottie-pivot shape ox oy (cta/track-origin track shape))]
                                                    (str (acss/fmt x) "px " (acss/fmt y) "px")))
                                        :units (when (seq unit-texts)
                                                 {:kinds #{:char :word :line}

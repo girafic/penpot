@@ -143,7 +143,7 @@
                                                   :back (when back? #{board}))
                          at    #(or (get moved %) (get objects %))]
                      {:from (grc/rect->center (:selrect (at shape-id)))
-                      :to   (cta/origin-point (at leader) (cta/track-origin (cta/get-track timeline leader)))})))]
+                      :to   (cta/pivot-point timeline (at leader))})))]
     (when-let [{:keys [from to]} ends]
       [:g {:class "follow-line"}
        [:line {:x1 (:x from) :y1 (:y from) :x2 (:x to) :y2 (:y to)

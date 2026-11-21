@@ -34,7 +34,7 @@
      (if-let [shape (get objects shape-id)]
        (let [board-origin (cta/position-origin timeline objects shape-id)
              track        (cta/get-track timeline shape-id)
-             pivot        (cta/track-origin track)]
+             pivot        (cta/track-origin track shape)]
          (assoc acc shape-id (cta/shape->modifiers shape values board-origin pivot track)))
        acc))
    {}
@@ -228,7 +228,7 @@
         dy     (- (tilt played leader :rotate-y) (tilt start leader :rotate-y))]
     (if (and (mth/almost-zero? dx) (mth/almost-zero? dy))
       mods
-      (let [{:keys [x y]} (cta/track-origin track)]
+      (let [{:keys [x y]} (cta/track-origin track shape)]
         (-> mods
             (ctm/change-property :rotate-x (+ (tilt mods shape :rotate-x) dx))
             (ctm/change-property :rotate-y (+ (tilt mods shape :rotate-y) dy))
@@ -417,7 +417,7 @@
                                    (first-frame-modifiers key objects chain)
                                    (own-modifiers chain objects %)))
             matrix     #(if (some? %) (ctm/modifiers->transform %) (gmt/matrix))
-            rested     (fn [id] (cta/origin-point (get objects id) (cta/track-origin (cta/get-track timeline id))))
+            rested     (fn [id] (cta/pivot-point timeline (get objects id)))
             cache      (volatile! {})
             cached     (fn [k f]
                          (if (contains? @cache k)
@@ -580,7 +580,7 @@
           tree  (timeline->modif-tree free objects 0)
           pivot (fn [x]
                   (let [mods  (dm/get-in tree [x :modifiers])
-                        point (cta/origin-point (get objects x) (cta/track-origin (cta/get-track timeline x)))]
+                        point (cta/pivot-point timeline (get objects x))]
                     (cond-> point
                       (some? mods) (gpt/transform (ctm/modifiers->transform mods)))))
           s     (pivot a)
@@ -644,7 +644,7 @@
   [timeline objects id values own played]
   (let [shape   (get objects id)
         origin  (cta/position-origin timeline objects id)
-        origin* (cta/track-origin (cta/get-track timeline id))
+        origin* (cta/track-origin (cta/get-track timeline id) shape)
         pivot   (cta/origin-point shape origin*)
         matrix  #(if (some? %) (ctm/modifiers->transform %) (gmt/matrix))
         total   (matrix played)

@@ -1070,11 +1070,17 @@
                      (cta/add-keyframe sid {:time 1000 :property :x :value 100}))
             css  (acss/timeline->css move {sid (assoc shape :rotate-x 20)})]
         (t/is (str/includes? css "rotate(0deg) rotateX(20deg) rotateY(0deg) scale(1, 1);"))
-        (t/testing "about its tilt origin"
-          (let [hinged (assoc shape :rotate-y 30 :tilt-origin {:x 0 :y 0.5})]
-            ;; its middle, 50 px right of the hinge, goes 25 px back
-            (t/is (str/includes? (acss/timeline->css move {sid hinged})
-                                 "translate3d(-6.699px, 0px, -25px) rotateX(0deg) rotateY(30deg)"))
+        (t/testing "about its tilt origin, which its animation turns about too"
+          (let [hinged (assoc shape :rotate-y 30 :tilt-origin {:x 0 :y 0.5})
+                css    (acss/timeline->css move {sid hinged})]
+            (t/is (str/includes? css "transform-origin: 0% 50%;"))
+            (t/is (str/includes? css "rotate(0deg) rotateX(0deg) rotateY(30deg) scale(1, 1);"))
+            (t/is (not (str/includes? css "translate3d(")) "no lift about the same point")
+            (t/testing "or about the middle, given as its pivot"
+              ;; its middle, 50 px right of the hinge, goes 25 px back
+              (t/is (str/includes? (acss/timeline->css (cta/set-track-origin move sid 0.5 0.5 hinged)
+                                                       {sid hinged})
+                                   "translate3d(-6.699px, 0px, -25px) rotateX(0deg) rotateY(30deg)")))
             (t/is (not (str/includes? (acss/timeline->css door {sid hinged}) "translate3d("))
                   "an animation turning it about the same point needs no lift")))))))
 
@@ -2634,6 +2640,45 @@
     (let [tl2 (cta/set-track-origin tl sid 0.5 0.5)]
       (t/is (nil? (:origin (cta/get-track tl2 sid))))
       (t/is (= {:x 0.5 :y 0.5} (cta/track-origin (cta/get-track tl2 sid)))))))
+
+(t/deftest track-origin-defaults-to-the-tilt-origin
+  (let [shape {:tilt-origin {:x 0 :y 0.5}}]
+    (t/is (= {:x 0.0 :y 0.5} (cta/track-origin nil shape))
+          "a layer turned about a point of its own in 3D plays about it too")
+    (t/is (= {:x 1.0 :y 1.0} (cta/track-origin {:origin {:x 1 :y 1}} shape))
+          "unless its animation has a pivot of its own")
+    (t/is (= {:x 0.5 :y 0.5} (cta/track-origin nil {})) "the middle without either")))
+
+(t/deftest set-track-origin-drops-the-tilt-origin-and-keeps-the-middle
+  (let [shape (cts/setup-shape {:type :rect :x 0 :y 0 :width 40 :height 40})
+        shape (assoc shape :tilt-origin {:x 0 :y 0.5})
+        sid   (:id shape)
+        tl    (cta/set-track-origin (mk-timeline) sid 0 0.5 shape)]
+    (t/is (nil? (:origin (cta/get-track tl sid))) "the pivot it has anyway is none")
+    (let [tl (cta/set-track-origin tl sid 0.5 0.5 shape)]
+      (t/is (= {:x 0.5 :y 0.5} (:origin (cta/get-track tl sid)))
+            "the middle, which is not its pivot without one, is kept")
+      (t/is (= {:x 0.5 :y 0.5} (cta/track-origin (cta/get-track tl sid) shape))))))
+
+(t/deftest an-animation-turns-about-the-tilt-origin
+  (let [shape (-> (cts/setup-shape {:type :rect :x 0 :y 0 :width 100 :height 40})
+                  (assoc :tilt-origin {:x 0 :y 0.5}))
+        sid   (:id shape)
+        tl    (-> (mk-timeline)
+                  (cta/add-keyframe sid {:time 0 :property :rotate-y :value 0})
+                  (cta/add-keyframe sid {:time 1000 :property :rotate-y :value -80})
+                  (cta/add-keyframe sid {:time 0 :property :rotation :value 0})
+                  (cta/add-keyframe sid {:time 1000 :property :rotation :value 90}))
+        mods  (get-in (ctaf/timeline->modif-tree tl {sid shape} 1000) [sid :modifiers])
+        props (into {} (map (juxt :property :value)) (:structure-parent mods))
+        turned (gsh/transform-shape shape mods)]
+    (t/is (= {:x 0.0 :y 0.5 :rest-x 0 :rest-y 0} (:tilt-pivot props))
+          "a door that opens on its left edge")
+    (t/is (mth/close? 0.0 (double (:x (grc/rect->center (:selrect turned)))) 0.01)
+          "and turns on it in the plane too: its middle goes round its left one")
+    (t/is (= {:x 0.0 :y 0.5} (cta/track-origin (cta/get-track tl sid) shape)))
+    (t/testing "the CSS turns it there"
+      (t/is (re-find #"transform-origin: 0% 50%;" (acss/timeline->css tl {sid shape}))))))
 
 (t/deftest scale-from-top-left-keeps-position
   (let [shape (cts/setup-shape {:type :rect :x 10 :y 20 :width 100 :height 40})

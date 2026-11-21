@@ -158,7 +158,7 @@
                          :source (cta/visible-track (dm/get-in timeline [:tracks id]))
                          :track  track
                          :rest   (cta/rest-pose timeline objects id)
-                         :origin (cta/track-origin track)}
+                         :origin (cta/track-origin track (get objects id))}
                   (some? head-id)       (assoc :copy {:head-id head-id
                                                       :name (dm/get-in objects [head-id :name])})
                   (contains? splits id) (assoc :split (get splits id))
