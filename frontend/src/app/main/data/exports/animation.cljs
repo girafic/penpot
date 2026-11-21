@@ -342,12 +342,6 @@
   [board]
   (clr/hex->rgb (or (-> board :fills first :fill-color) "#ffffff")))
 
-(defn- image-parts
-  [image]
-  (if (map? image)
-    [(:data image) (:width image) (:height image)]
-    [(.-data image) (.-width image) (.-height image)]))
-
 (defn yield-to-ui
   "A promise resolved by a task of a `MessageChannel` (`channel`, the
   browser's by default): the page draws and handles input before it,
@@ -371,11 +365,6 @@
   []
   (yield-to-ui))
 
-(defn- throw-if-cancelled
-  [cancelled?]
-  (when (and cancelled? (cancelled?))
-    (throw (ex-info "cancelled" {:type :export-cancelled}))))
-
 (defn- find-transparency
   "Promise of whether a pixel of `frames` (see `exf/frame-source`) is not
   fully opaque: what the source tells, else what its frames show. Gives
@@ -387,10 +376,10 @@
       (reduce (fn [p i]
                 (.then p (fn [found?]
                            (or found?
-                               (do (throw-if-cancelled cancelled?)
+                               (do (exf/throw-if-cancelled cancelled?)
                                    (-> (frame i)
                                        (.then (fn [image]
-                                                (let [found? (transparent? (first (image-parts image)))]
+                                                (let [found? (transparent? (first (exf/image-parts image)))]
                                                   (.then (yield) (constantly found?)))))))))))
               (js/Promise.resolve false)
               (range n)))))
@@ -424,11 +413,11 @@
                      (-> p
                          (.then
                           (fn [_]
-                            (throw-if-cancelled cancelled?)
+                            (exf/throw-if-cancelled cancelled?)
                             (frame i)))
                          (.then
                           (fn [image]
-                            (let [[data w h] (image-parts image)
+                            (let [[data w h] (exf/image-parts image)
                                   ^js palette (if alpha?
                                                 (quantize* data colors #js {:format "rgba4444"
                                                                             :oneBitAlpha true})
@@ -454,7 +443,7 @@
                    (range n))))
         (.then
          (fn [_]
-           (throw-if-cancelled cancelled?)
+           (exf/throw-if-cancelled cancelled?)
            (.finish gif)
            (let [bytes (.bytes gif)]
              {:status :ok
@@ -488,7 +477,7 @@
   "Return `{ :data :width :height :format }` for Mediabunny's BufferSource
   constructor. `ImageData` is not accepted."
   [image flatten-bg]
-  (let [[data w h] (image-parts image)
+  (let [[data w h] (exf/image-parts image)
         flat       (if flatten-bg
                      (flatten-rgba data w h flatten-bg)
                      {:data data :width w :height h})]
@@ -1072,7 +1061,7 @@
         quality-ctor    (:quality media)
         first-codec     (:first-codec media)
         audio-ctor      (:audio-source media)
-        [_ raw-w raw-h] (when (pos? n) (image-parts (:first frames)))
+        [_ raw-w raw-h] (when (pos? n) (exf/image-parts (:first frames)))
         w               (when raw-w (even-dim raw-w))
         h               (when raw-h (even-dim raw-h))]
     (if (or (nil? output-ctor) (nil? format-ctor) (nil? target-ctor)
@@ -1134,7 +1123,7 @@
                              (-> p
                                  (.then
                                   (fn [_]
-                                    (throw-if-cancelled cancelled?)
+                                    (exf/throw-if-cancelled cancelled?)
                                     (frame i)))
                                  (.then
                                   (fn [image]
@@ -1294,7 +1283,7 @@
                (select-keys params [:video-encoder :video-frame :write-avif]))
 
         {n :count frame :frame :as frames} (exf/frame-source frames)
-        [_ raw-w raw-h] (when (pos? n) (image-parts (:first frames)))
+        [_ raw-w raw-h] (when (pos? n) (exf/image-parts (:first frames)))
         w               (when raw-w (even-dim raw-w))
         h               (when raw-h (even-dim raw-h))]
     (if (or (nil? video-encoder) (nil? video-frame) (nil? w))
@@ -1340,7 +1329,7 @@
 
                               check!
                               (fn []
-                                (throw-if-cancelled cancelled?)
+                                (exf/throw-if-cancelled cancelled?)
                                 (when-let [cause @failure]
                                   (throw cause)))]
                           (-> (reduce
@@ -1468,7 +1457,7 @@
     (reduce
      (fn [p [i [text-id units]]]
        (.then p (fn [images]
-                  (throw-if-cancelled cancelled?)
+                  (exf/throw-if-cancelled cancelled?)
                   (let [shape    (get objects text-id)
                         outlines (try
                                    (apply-shape-properties (assoc shape :opacity 1
@@ -1562,7 +1551,7 @@
               (-> p
                   (.then
                    (fn [images]
-                     (throw-if-cancelled cancelled?)
+                     (exf/throw-if-cancelled cancelled?)
                      (let [image (layer-image objects id idset board bridge)]
                        (when on-progress (on-progress (inc i) n))
                        (-> (yield)
@@ -1611,7 +1600,7 @@
   [image rect selrect scale]
   (let [width      (mth/round (* scale (:width selrect)))
         height     (mth/round (* scale (:height selrect)))
-        [data w h] (image-parts image)
+        [data w h] (exf/image-parts image)
         [ox oy]    (board-offset selrect rect scale)]
     (if (and (zero? ox) (zero? oy) (= w width) (= h height))
       image
@@ -1772,7 +1761,7 @@
     (.then (shoot 0)
            (fn [first-image]
              (let [clear? (or (boolean alpha?)
-                              (transparent? (first (image-parts first-image))))
+                              (transparent? (first (exf/image-parts first-image))))
                    check? (and check-alpha? (not clear?))]
                {:count (count shots)
                 :first first-image
@@ -1783,7 +1772,7 @@
                            (cond-> (shoot i)
                              check?
                              (.then (fn [image]
-                                      (when (transparent? (first (image-parts image)))
+                                      (when (transparent? (first (exf/image-parts image)))
                                         (throw (ex-info "A frame is transparent where the first is not"
                                                         {:type :alpha-later})))
                                       image)))))})))))
@@ -1863,7 +1852,7 @@
                     ;; a JPG has no transparency
                     (= image :jpg)
                     (exf/map-frames (fn [frame]
-                                      (let [[data w h] (image-parts frame)]
+                                      (let [[data w h] (exf/image-parts frame)]
                                         (flatten-rgba data w h (board-backdrop board))))))
           :base base
           :image-format image
@@ -2080,7 +2069,7 @@
     (-> (sound-mix tl (:duration tl) (select-keys opts [:mix :load]))
         (.then
          (fn [buffer]
-           (throw-if-cancelled cancelled?)
+           (exf/throw-if-cancelled cancelled?)
            (if (nil? buffer)
              {:status :nothing}
              (do
@@ -2258,7 +2247,7 @@
             images
             (reduce (fn [p [i id]]
                       (.then p (fn [images]
-                                 (throw-if-cancelled cancelled?)
+                                 (exf/throw-if-cancelled cancelled?)
                                  (let [markup (svgv/layer-markup drawable id (dm/get-in resolved [:tracks id]))]
                                    (when on-progress (on-progress (inc i) n))
                                    (.then (yield) (fn [_] (assoc images id {:markup markup})))))))
@@ -2362,7 +2351,7 @@
                         :cancelled? cancelled?
                         :on-progress (fn [i _] (pictures i total))
                         :skip? skip?}))
-            units  (do (throw-if-cancelled cancelled?)
+            units  (do (exf/throw-if-cancelled cancelled?)
                        (collect-unit-vectors
                         objects tl texts
                         {:bridge bridge
@@ -2370,7 +2359,7 @@
                          :lottie? lottie?
                          :cancelled? cancelled?
                          :on-progress (fn [j _] (pictures (+ n-layers j) total))}))
-            result (do (throw-if-cancelled cancelled?)
+            result (do (exf/throw-if-cancelled cancelled?)
                        (markup-file mtl (if lottie? shapes (or (:objects vectors) objects)) board format
                                     (merge images units)
                                     {:ids? ids? :bbox? bbox? :fonts (:fonts vectors)

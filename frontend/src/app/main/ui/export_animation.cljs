@@ -12,6 +12,7 @@
    [app.config :as cf]
    [app.main.data.exports.animation :as dea]
    [app.main.data.exports.animation-formats :as daf]
+   [app.main.data.exports.animation-frames :as exf]
    [app.main.data.exports.animation-job :as job]
    [app.main.data.exports.animation-tab :as dat]
    [app.main.store :as st]
@@ -132,12 +133,6 @@
     (cond-> {:board board}
       (= :exporting status) (assoc :percent (or percent 0)))))
 
-(defn- image-data
-  [image]
-  (if (instance? js/ImageData image)
-    image
-    (js/ImageData. (:data image) (:width image) (:height image))))
-
 (mf/defc frame-canvas*
   "The pictures the export takes, as it takes them (see
   `dat/watch-frames!`), cut to the board, its `selrect`, on a canvas of
@@ -158,7 +153,7 @@
                                           (dea/board-offset {:x bx :y by} rect scale)
                                           [0 0])]
                             (.clearRect ctx 0 0 width height)
-                            (.putImageData ctx (image-data image) (- ox) (- oy))))))
+                            (.putImageData ctx (exf/image-data image) (- ox) (- oy))))))
             stop    (dat/watch-frames!
                      (fn [image rect scale]
                        (reset! pending [image rect scale])

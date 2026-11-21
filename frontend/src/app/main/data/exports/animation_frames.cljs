@@ -50,7 +50,9 @@
       (/ (- (peek times) (first times)) (dec (count times)))
       (/ 1000 (max 1 fps)))))
 
-(defn- image-parts
+(defn image-parts
+  "`[data width height]` of a frame: an `ImageData` or `{:data :width
+  :height}`."
   [image]
   (if (map? image)
     [(:data image) (:width image) (:height image)]
@@ -81,7 +83,7 @@
         (update :first #(some-> % f))
         (assoc :frame #(.then (frame %) f)))))
 
-(defn- image-data
+(defn image-data
   "`image` (ImageData or `{:data :width :height}`, RGBA) as an
   `ImageData`, which a canvas draws; as an object of its parts where
   there is none (in tests)."
@@ -120,7 +122,8 @@
   (or (some (fn [[format mtype]] (when (= mtype (.-type blob)) format)) image-mtypes)
       asked))
 
-(defn- cancelled!
+(defn throw-if-cancelled
+  "Throw the cancel of an export when `cancelled?` says it is."
   [cancelled?]
   (when (and cancelled? (cancelled?))
     (throw (ex-info "cancelled" {:type :export-cancelled}))))
@@ -178,7 +181,7 @@
                         (canvas-blob c mtype quality)))]
     (-> (reduce (fn [p i]
                   (.then p (fn [blobs]
-                             (cancelled! cancelled?)
+                             (throw-if-cancelled cancelled?)
                              (-> (frame i)
                                  (.then draw)
                                  (.then (fn [blob]
@@ -317,7 +320,7 @@
         (-> (reduce (fn [p [i [column row]]]
                       (-> p
                           (.then (fn [_]
-                                   (cancelled! cancelled?)
+                                   (throw-if-cancelled cancelled?)
                                    (frame i)))
                           (.then (fn [image]
                                    (.putImageData ctx (image-data image) (* column cell-w) (* row cell-h))
