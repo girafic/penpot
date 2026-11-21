@@ -7,6 +7,7 @@
 (ns frontend-tests.tokens.logic.token-remapping-test
   (:require
    [app.common.files.changes-builder :as pcb]
+   [app.common.geom.tilt :as gtl]
    [app.common.test-helpers.compositions :as ctho]
    [app.common.test-helpers.files :as cthf]
    [app.common.test-helpers.ids-map :as cthi]
@@ -155,6 +156,37 @@
                (:applied-tokens top-rect')))
       (t/is (= (zipmap cto/stroke-width-keys (repeat "sw-big"))
                (:applied-tokens all-rect'))))))
+
+(t/deftest test-remap-renames-the-tokens-a-hidden-3d-keeps
+  (t/testing "a token of a 3D a layer hides comes back renamed as it shows again"
+    (let [turn  {:id (cthi/new-id! :turn) :name "turn.door" :value "30" :type :rotation}
+          file  (-> (ctht/sample-file-with-tokens
+                     :lib-fn #(-> %
+                                  (ctob/add-set (ctob/make-token-set :id (cthi/new-id! :set-a)
+                                                                     :name "Set A"))
+                                  (ctob/add-token (cthi/id :set-a) (ctob/make-token turn))))
+                    (ctho/add-rect :card)
+                    (ctht/apply-token-to-shape :card "turn.door" [:rotate-y] [:rotate-y] 30))
+          file  (cths/update-shape file :card :rotate-y 30)
+          file  (cthf/apply-changes
+                 file
+                 (-> (pcb/empty-changes nil)
+                     (pcb/with-page (cthf/current-page file))
+                     (pcb/with-objects (:objects (cthf/current-page file)))
+                     (pcb/update-shapes [(cthi/id :card)] gtl/hide-tilt)))
+          _     (t/is (= {:rotate-y "turn.door"}
+                         (get-in (cths/get-shape file :card) [:tilt-hidden :applied-tokens]))
+                      "kept aside")
+          file  (update-in file [:data :tokens-lib]
+                           ctob/update-token (cthi/id :set-a) (cthi/id :turn)
+                           #(assoc % :name "turn.gate"))
+          scan  (dwtr/scan-workspace-token-references (:data file) "turn.door")
+          file' (cthf/apply-changes file (dwtr/build-remap-changes (:data file) "turn.door" "turn.gate"))
+          card' (cths/get-shape file' :card)]
+      (t/is (= 1 (count (:applied-tokens scan))) "found where it is kept")
+      (t/is (= {:rotate-y "turn.gate"} (get-in card' [:tilt-hidden :applied-tokens])))
+      (t/is (empty? (:applied-tokens card')) "none applied while hidden")
+      (t/is (= {:rotate-y "turn.gate"} (:applied-tokens (gtl/show-tilt card')))))))
 
 (defn- setup-file-with-component-copy-and-token
   "Create a file containing a component, an instance copy of it, and a single

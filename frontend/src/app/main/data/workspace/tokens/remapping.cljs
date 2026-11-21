@@ -8,6 +8,7 @@
   "Core logic for token remapping functionality"
   (:require
    [app.common.data :as d]
+   [app.common.data.macros :as dm]
    [app.common.files.changes-builder :as pcb]
    [app.common.files.tokens :as cft]
    [app.common.logging :as log]
@@ -32,16 +33,20 @@
 ;; ========================
 
 (defn scan-shape-applied-tokens
-  "Scan a shape for applied token references to a specific token name"
+  "Scan a shape for applied token references to a specific token name,
+  those of a 3D it hides too (`:hidden?`, kept aside in `:tilt-hidden`,
+  see `gtl/hide-tilt`)."
   [shape token-name container]
-  (when-let [applied-tokens (:applied-tokens shape)]
-    (for [[attribute applied-token-name] applied-tokens
-          :when (= applied-token-name token-name)]
-      {:type :applied-token
-       :shape-id (:id shape)
-       :attribute attribute
-       :token-name applied-token-name
-       :container container})))
+  (for [[hidden? applied-tokens] [[false (:applied-tokens shape)]
+                                  [true (dm/get-in shape [:tilt-hidden :applied-tokens])]]
+        [attribute applied-token-name] applied-tokens
+        :when (= applied-token-name token-name)]
+    {:type :applied-token
+     :shape-id (:id shape)
+     :attribute attribute
+     :token-name applied-token-name
+     :container container
+     :hidden? hidden?}))
 
 (defn scan-token-value-references
   "Scan a token value for references to a specific token name (alias), supporting complex token values."
@@ -156,9 +161,13 @@
          (fn [changes container refs]
            (let [;; Each shape keeps only the attributes it already had the
                  ;; token on, so the rename never applies the token to new
-                 ;; attributes (e.g. a stroke-width token on a single side).
-                 attributes-by-shape (update-vals (group-by :shape-id refs)
-                                                  #(into #{} (map :attribute) %))
+                 ;; attributes (e.g. a stroke-width token on a single side);
+                 ;; those of a 3D it hides where it keeps them
+                 attributes-of       (fn [hidden?]
+                                       (update-vals (group-by :shape-id (filter #(= hidden? (:hidden? %)) refs))
+                                                    #(into #{} (map :attribute) %)))
+                 attributes-by-shape (attributes-of false)
+                 hidden-by-shape     (attributes-of true)
                  ;; Find the correct token to apply (new or alias)
                  token               (or (some #(when (= (:name (:token %)) new-token-name) %) tokens-with-sets)
                                          (some #(when (= (:name (:token %)) old-token-name) %) tokens-with-sets))]
@@ -169,11 +178,18 @@
                      (-> (pcb/empty-changes)
                          (pcb/with-container container)
                          (pcb/with-file-data file-data)
-                         (pcb/update-shapes (keys attributes-by-shape)
+                         (pcb/update-shapes (into [] (distinct) (concat (keys attributes-by-shape)
+                                                                        (keys hidden-by-shape)))
                                             (fn [shape]
-                                              (let [attributes (get attributes-by-shape (:id shape))]
-                                                (update shape :applied-tokens
-                                                        #(merge % (cft/attributes-map attributes (:token token))))))
+                                              (let [attributes (get attributes-by-shape (:id shape))
+                                                    hidden     (get hidden-by-shape (:id shape))]
+                                                (cond-> shape
+                                                  (seq attributes)
+                                                  (update :applied-tokens
+                                                          #(merge % (cft/attributes-map attributes (:token token))))
+                                                  (seq hidden)
+                                                  (update-in [:tilt-hidden :applied-tokens]
+                                                             #(merge % (cft/attributes-map hidden (:token token)))))))
                                             {:ignore-touched true}))]
                  (pcb/concat-changes changes container-changes))
                changes)))
