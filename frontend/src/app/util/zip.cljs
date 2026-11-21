@@ -45,27 +45,42 @@
   (new zip/ZipWriter stream-writer))
 
 (defn add
-  [writer path content]
-  (assert (instance? zip/ZipWriter writer))
-  (cond
-    (instance? js/Uint8Array content)
-    (.add writer path (new zip/Uint8ArrayReader content))
+  "Add `content` (bytes, a blob or a text) to the ZIP of `writer` at
+  `path`. `opts` are those of zip.js: `{:level 0}` stores it as it is,
+  for what compresses no further (pictures, videos)."
+  ([writer path content]
+   (add writer path content nil))
+  ([writer path content opts]
+   (assert (instance? zip/ZipWriter writer))
+   (let [opts (some-> opts clj->js)]
+     (cond
+       (instance? js/Uint8Array content)
+       (.add writer path (new zip/Uint8ArrayReader content) opts)
 
-    (instance? js/ArrayBuffer content)
-    (.add writer path  (new zip/Uint8ArrayReader
-                            (new js/Uint8Array content)))
+       (instance? js/ArrayBuffer content)
+       (.add writer path (new zip/Uint8ArrayReader
+                              (new js/Uint8Array content))
+             opts)
 
-    (instance? js/Blob content)
-    (.add writer path  (new zip/BlobReader content))
+       (instance? js/Blob content)
+       (.add writer path (new zip/BlobReader content) opts)
 
+       (string? content)
+       (.add writer path (new zip/TextReader content) opts)
 
-    (string? content)
-    (.add writer path (new zip/TextReader content))
+       :else
+       (ex/raise :type :assertion
+                 :code :invalid-type
+                 :hint "invalid data received for zip/add fn")))))
 
-    :else
-    (ex/raise :type :assertion
-              :code :invalid-type
-              :hint "invalid data received for zip/add fn")))
+(defn stored?
+  "Whether `content` (see `add`) compresses no further: a picture other
+  than an SVG, a video, a sound or a ZIP, stored as it is."
+  [content]
+  (and (instance? js/Blob content)
+       (let [mtype (.-type ^js content)]
+         (and (some #(.startsWith mtype %) ["image/" "video/" "audio/" "application/zip"])
+              (not= mtype "image/svg+xml")))))
 
 (defn get-entry
   [reader path]

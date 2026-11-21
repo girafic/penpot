@@ -12,10 +12,10 @@
   TexturePacker writes it, with the `animations` of PixiJS) and the CSS
   that plays it on a page."
   (:require
-   ["@zip.js/zip.js" :as zip]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
    [app.util.webapi :as wapi]
+   [app.util.zip :as uz]
    [cuerdas.core :as str]))
 
 (def image-mtypes
@@ -132,15 +132,13 @@
   "A promise of the ZIP (a blob) of `entries`, `[[name blob-or-text]]`:
   the pictures stored as they are, which compress no further."
   [entries]
-  (let [^js writer (new zip/ZipWriter (new zip/BlobWriter "application/zip"))]
+  (let [writer (uz/writer (uz/blob-writer :mtype "application/zip"))]
     (-> (reduce (fn [p [fname content]]
                   (.then p (fn [_]
-                             (if (string? content)
-                               (.add writer fname (new zip/TextReader content))
-                               (.add writer fname (new zip/BlobReader content) #js {:level 0})))))
+                             (uz/add writer fname content (when-not (string? content) {:level 0})))))
                 (js/Promise.resolve nil)
                 entries)
-        (.then (fn [_] (.close writer))))))
+        (.then (fn [_] (uz/close writer))))))
 
 (defn- zip-result
   "The result of an export (see `dea/run-export`) of the files `entries`

@@ -2479,7 +2479,8 @@
     ;; a native promise, as the others (`p/then` makes one of promesa)
     (js/Promise.resolve
      (-> (reduce (fn [written [fname content]]
-                   (p/then written (fn [_] (uz/add writer fname content))))
+                   ;; pictures and videos stored as they are
+                   (p/then written (fn [_] (uz/add writer fname content (when (uz/stored? content) {:level 0})))))
                  (p/resolved nil)
                  files)
          (p/then (fn [_] (uz/close writer)))))))

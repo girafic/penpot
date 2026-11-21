@@ -1873,6 +1873,13 @@
           (.catch (fn [cause] (t/is false (ex-message cause))))
           (.finally (finish done))))))
 
+(t/deftest the-zip-of-several-exports-stores-pictures-and-videos-as-they-are
+  ;; they compress no further: deflating them again only costs time
+  (let [blob #(js/Blob. #js ["x"] #js {:type %})]
+    (t/is (every? uz/stored? (map blob ["image/png" "image/webp" "video/mp4" "audio/mp4" "application/zip"])))
+    (t/is (not-any? uz/stored? [(blob "image/svg+xml") (blob "application/json") "a text"])
+          "an SVG, a JSON or a text compresses")))
+
 (t/deftest a-board-is-put-back-when-its-first-frame-throws
   ;; the first frame renders as the export starts: a throw there left the
   ;; board clipped in WASM
