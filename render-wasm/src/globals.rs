@@ -103,9 +103,11 @@ macro_rules! with_current_shape_mut {
         use $crate::globals::get_design_state;
         let $state = get_design_state();
         $state.touch_current();
+        let space_before = $state.current_space_status();
         if let Some($shape) = $state.current_shape_mut() {
             $block
         }
+        $state.space_change_moves(space_before);
     };
 }
 

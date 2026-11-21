@@ -285,6 +285,31 @@ impl State {
         self.shapes.get_mut(&self.current_id?)
     }
 
+    /// How the current shape is seen in 3D: whether it is a 3D space and
+    /// whether it opens into the space it is in (see `Shape::three_d_space`,
+    /// `Shape::is_space_node`); `None` while nothing leaves the plane. Its
+    /// fills, strokes, clip, opacity, shadows, blur and blend decide them
+    /// too, so a change of any can move all it holds in 3D (see
+    /// `space_change_moves`).
+    pub fn current_space_status(&self) -> Option<(bool, bool)> {
+        if !self.shapes.has_tilts() {
+            return None;
+        }
+        let shape = self.current_shape()?;
+        Some((shape.three_d_space(), shape.is_space_node(&self.shapes)))
+    }
+
+    /// After a change of the current shape that was `before` in 3D (see
+    /// `current_space_status`): when it opened or closed a 3D space, what
+    /// it holds lies elsewhere, its extrects measured where it was.
+    pub fn space_change_moves(&mut self, before: Option<(bool, bool)>) {
+        if before.is_some() && self.current_space_status() != before {
+            if let Some(id) = self.current_id {
+                self.shapes.invalidate_seen_descendants(&id, true);
+            }
+        }
+    }
+
     pub fn current_shape(&self) -> Option<&Shape> {
         self.shapes.get(&self.current_id?)
     }
@@ -478,6 +503,65 @@ fn takes_parent(interactive: bool, current: Option<Uuid>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shapes::{Fill, Frame, Group, Rect, SolidColor, Type};
+
+    #[test]
+    fn a_fill_that_closes_a_board_open_in_a_3d_space_moves_what_it_holds() {
+        let mut state = State::new();
+        state.shapes.initialize(3);
+        let [space_id, board_id, rect_id] = [(); 3].map(|_| Uuid::new_v4());
+        {
+            let space = state.shapes.add_shape(space_id);
+            space.set_shape_type(Type::Group(Group::default()));
+            space.set_selrect(0.0, 0.0, 400.0, 400.0);
+            space.set_depth(0.0, true);
+            space.children = vec![board_id];
+        }
+        {
+            let board = state.shapes.add_shape(board_id);
+            board.set_shape_type(Type::Frame(Frame::default()));
+            board.set_selrect(100.0, 100.0, 300.0, 300.0);
+            board.set_parent(space_id);
+            board.set_clip(false);
+            board.set_depth(0.0, true);
+            board.children = vec![rect_id];
+        }
+        {
+            let rect = state.shapes.add_shape(rect_id);
+            rect.set_shape_type(Type::Rect(Rect::default()));
+            rect.set_selrect(120.0, 120.0, 180.0, 180.0);
+            rect.set_parent(board_id);
+            rect.set_depth(40.0, false);
+        }
+        state.shapes.mark_tilts();
+        state.current_id = Some(board_id);
+        let before = state.current_space_status();
+        assert_eq!(
+            before,
+            Some((true, true)),
+            "a 3D space open into the group's"
+        );
+        let rect = state.shapes.get(&rect_id).expect("rect");
+        let _ = rect.extrect(&state.shapes, 1.0);
+        assert!(rect.extrect_cache.borrow().is_some());
+
+        state
+            .current_shape_mut()
+            .expect("board")
+            .set_fills(vec![Fill::Solid(SolidColor(skia::Color::WHITE))]);
+        state.space_change_moves(before);
+        assert_eq!(
+            state.current_space_status(),
+            Some((true, false)),
+            "closed by its fill"
+        );
+        let rect = state.shapes.get(&rect_id).expect("rect");
+        assert!(
+            rect.extrect_cache.borrow().is_none(),
+            "its layer lies elsewhere now"
+        );
+    }
+
 
     #[test]
     fn a_shape_with_no_parent_takes_one_while_a_transform_runs() {
