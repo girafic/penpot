@@ -10622,6 +10622,10 @@ msgid "workspace.options.tilt-tool.origin"
 msgstr "Pivot"
 
 #: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
+msgid "workspace.options.tilt-tool.origin-cell"
+msgstr "Pivot at %s% from the left, %s% from the top"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/tilt_tool.cljs
 msgid "workspace.options.tilt-tool.origin-x"
 msgstr "Pivot from the left, % of the width"
 

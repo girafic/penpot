@@ -378,7 +378,11 @@
                           :data-ox (dm/str cx)
                           :data-oy (dm/str cy)
                           :data-testid "tilt-origin-cell"
-                          :aria-label (tr "workspace.options.tilt-tool.origin")
+                          ;; each cell by where it is, the screen reader
+                          ;; tells them apart
+                          :aria-label (tr "workspace.options.tilt-tool.origin-cell"
+                                          (dm/str (mth/precision (* 100 cx) 0))
+                                          (dm/str (mth/precision (* 100 cy) 0)))
                           :aria-pressed selected?
                           :on-click on-origin-cell}]))]
            [:> axis-field* {:label "X" :unit "%"
