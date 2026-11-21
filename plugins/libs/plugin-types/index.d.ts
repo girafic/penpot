@@ -6156,8 +6156,9 @@ export interface TimelineExportSettings {
 
   /**
    * The pictures of an image sequence: `png` (with transparency), `jpg`
-   * (none: where the board shows through it is white) or `webp`, which
-   * not every browser writes (Safari does not). `png` by default.
+   * (none: where the board shows through, its fill color, white when it
+   * has none) or `webp`, which not every browser writes (Safari does
+   * not). `png` by default.
    */
   imageFormat?: 'png' | 'jpg' | 'webp';
 

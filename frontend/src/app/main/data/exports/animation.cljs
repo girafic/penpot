@@ -2736,9 +2736,9 @@
 (defn export-animation
   "Export the animation of the active board, with the one of the
   component copies in it (see `dwa/export-timeline`), as `format`
-  (`:mp4` `:webm` `:gif` `:avif` `:svg` `:lottie` `:dotlottie`); with
-  the sound of its audio clips for MP4 and WebM unless `:audio?` is
-  false. Nothing while one runs: the canvas draws the frames of one."
+  (one of `daf/formats`: `:mp4` `:webm` `:gif` `:avif` `:sequence`
+  `:sprite` `:svg` `:lottie` `:dotlottie` `:audio`); with the sound of
+  its audio clips for MP4 and WebM unless `:audio?` is false. Nothing while one runs: the canvas draws the frames of one."
   [params]
   (ptk/reify ::export-animation
     ptk/WatchEvent

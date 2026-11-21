@@ -9427,7 +9427,7 @@ msgid "workspace.options.export.issue.jpg-alpha"
 msgstr "Transparency · Left out of %s"
 
 msgid "workspace.options.export.issue.jpg-alpha.text"
-msgstr "%s has no transparency: where the board shows through, the pictures are white. PNG and WebP keep it."
+msgstr "%s has no transparency: where the board shows through, the pictures take its fill color, white when it has none. PNG and WebP keep it."
 
 msgid "workspace.options.export.include-audio"
 msgstr "Include audio"
