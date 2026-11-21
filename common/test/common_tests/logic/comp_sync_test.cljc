@@ -10,6 +10,7 @@
    [app.common.files.changes-builder :as pcb]
    [app.common.geom.point :as gpt]
    [app.common.geom.shapes :as gsh]
+   [app.common.geom.tilt :as gtl]
    [app.common.logic.libraries :as cll]
    [app.common.logic.shapes :as cls]
    [app.common.test-helpers.components :as thc]
@@ -72,6 +73,43 @@
     (t/is (= (:fill-opacity fill') 1))
     (t/is (= (:touched copy-root') nil))
     (t/is (= (:touched copy-child') nil))))
+
+(t/deftest test-sync-the-3d-pivot-and-the-hidden-3d-of-a-main
+  ;; the copy takes the pivot of the 3D of the main and its 3D hidden,
+  ;; the tokens kept aside with it, and shows them again as the main does
+  (let [file       (-> (thf/sample-file :file1)
+                       (tho/add-simple-component-with-copy :component1
+                                                           :main-root
+                                                           :main-child
+                                                           :copy-root
+                                                           :main-child-params {:rotate-y 30
+                                                                               :applied-tokens {:rotate-y "turn.door"}}
+                                                           :copy-root-params {:children-labels [:copy-child]}))
+        sync       (fn [file f]
+                     (let [page    (thf/current-page file)
+                           changes (cls/generate-update-shapes (pcb/empty-changes nil (:id page))
+                                                               #{(thi/id :main-child)}
+                                                               f
+                                                               (:objects page)
+                                                               {})
+                           file    (thf/apply-changes file changes)]
+                       (thf/apply-changes file (cll/generate-sync-file-changes (pcb/empty-changes)
+                                                                               nil
+                                                                               :components
+                                                                               (:id file)
+                                                                               (thi/id :component1)
+                                                                               (:id file)
+                                                                               {(:id file) file}
+                                                                               (:id file)))))
+        hidden     (sync file #(-> % (assoc :tilt-origin {:x 0 :y 0.5}) gtl/hide-tilt))
+        copy-child (ths/get-shape hidden :copy-child)
+        shown      (ths/get-shape (sync hidden gtl/show-tilt) :copy-child)]
+    (t/is (= {:x 0 :y 0.5} (:tilt-origin copy-child)) "its pivot")
+    (t/is (gtl/tilt-hidden? copy-child) "its 3D hidden")
+    (t/is (= {:rotate-y "turn.door"} (get-in copy-child [:tilt-hidden :applied-tokens])) "the token kept aside")
+    (t/is (= [30 {:rotate-y "turn.door"}] [(:rotate-y shown) (:applied-tokens shown)])
+          "shown again as the main")
+    (t/is (nil? (:touched copy-child)))))
 
 (t/deftest test-sync-when-changing-attribute-from-library
   (let [;; ==== Setup

@@ -96,7 +96,7 @@
   one."
   1000)
 
-(defn- boards-range
+(defn boards-range
   "How near and how far the viewer of the boards `ids` of `objects` makes
   sense (see `gtl/perspective-range`): the nearest of their near ends that
   keeps every one clear of its layers, the farthest far end."
