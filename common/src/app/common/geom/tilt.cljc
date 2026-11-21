@@ -190,9 +190,12 @@
 (defn set-tilt-value
   "`shape` with its `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) at
   `value`, none at 0: a hidden 3D (see `hide-tilt`) shows again first, so
-  an edit shows."
+  an edit shows. A token applied to `attr` goes, the one kept aside while
+  hidden too: it would set the value it has again (the unapply of tokens
+  compares with the shape before, which had none applied)."
   [shape attr value]
-  (let [shape (show-tilt shape)]
+  (let [shape (-> (show-tilt shape)
+                  (d/update-when :applied-tokens dissoc attr))]
     (if (mth/almost-zero? value)
       (dissoc shape attr)
       (assoc shape attr value))))

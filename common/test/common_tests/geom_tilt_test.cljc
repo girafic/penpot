@@ -217,7 +217,16 @@
     (let [edited (gtl/set-tilt-value hidden :rotate-x 45)]
       (t/is (not (gtl/tilt-hidden? edited)) "an edit shows it again")
       (t/is (= [45 30 40] [(:rotate-x edited) (:rotate-y edited) (:translate-z edited)])))
-    (t/is (not (contains? (gtl/set-tilt-value card :rotate-y 0) :rotate-y)) "0 is none")))
+    (t/is (not (contains? (gtl/set-tilt-value card :rotate-y 0) :rotate-y)) "0 is none")
+    (t/testing "a value set where a token is applied, hidden or not, takes its place"
+      (let [edited (gtl/set-tilt-value hidden :rotate-y 45)]
+        (t/is (= 45 (:rotate-y edited)))
+        (t/is (= {:opacity "fade.half"} (:applied-tokens edited))
+              "the token would set 30 again"))
+      (t/is (= {:opacity "fade.half"} (:applied-tokens (gtl/set-tilt-value card :rotate-y 10))))
+      (t/is (= {:rotate-y "turn.door" :opacity "fade.half"}
+               (:applied-tokens (gtl/set-tilt-value hidden :rotate-x 10)))
+            "the token of another comes back"))))
 
 (t/deftest parallel-layers-draw-by-their-planes
   ;; turned 32° the small moon, 34 px in front of the picture but off its
