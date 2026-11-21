@@ -23,6 +23,7 @@
    [app.common.uuid :as uuid]
    [app.main.data.exports.animation :as dea]
    [app.main.data.exports.animation-formats :as daf]
+   [app.main.data.exports.animation-sound :as snd]
    [app.main.data.exports.animation-tab :as dat]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.lottie :as dwl]
@@ -831,7 +832,7 @@
   (t/async
     done
     (let [codec (fn [format encodable]
-                  (dea/audio-codec format {:first-audio-codec
+                  (snd/audio-codec format {:first-audio-codec
                                            (fn [codecs _]
                                              (js/Promise.resolve (some (set encodable) (array-seq codecs))))
                                            :quality fake-quality}))]
@@ -915,7 +916,7 @@
 (t/deftest an-aac-movie-gets-a-roll-group
   (let [{:keys [bytes picture sound]} (movie)
         before (.-buffer bytes)
-        after  (dea/add-aac-roll-group before)
+        after  (snd/add-aac-roll-group before)
         view   (js/DataView. after)
         tree   (box-tree after)
         [video audio] (find-boxes tree "stbl")
@@ -934,10 +935,10 @@
         (t/is (= [(+ 54 picture) (+ 54 sound)] [v a]))
         (t/is (= [7 9] [(aget bytes v) (aget bytes a)]))))
     (t/testing "once"
-      (t/is (identical? after (dea/add-aac-roll-group after))))
+      (t/is (identical? after (snd/add-aac-roll-group after))))
     (t/testing "a file that is no such movie stays as it is"
       (let [webm (.-buffer (js/Uint8Array. #js [26 69 223 163 0 0 0 0]))]
-        (t/is (identical? webm (dea/add-aac-roll-group webm)))))))
+        (t/is (identical? webm (snd/add-aac-roll-group webm)))))))
 
 (defn- clip-at
   [start duration]
@@ -956,22 +957,22 @@
                      (ctau/add-audio-clip (clip-at 800 600)))
           n      (count (cta/frame-times 1000 30))
           there  (count (cta/ping-pong-frames (range n) false))]
-      (-> (dea/export-audio tl n 30 :mix mix)
+      (-> (snd/export-audio tl n 30 :mix mix)
           (p/then
            (fn [sound]
              (t/is (= "mix" (.-name sound)))
              (t/is (= [[[200 0 300] [800 0 200]] (/ (* 1000 n) 30)] @mixed) "as long as the frames")
-             (dea/export-audio (assoc tl :playback :ping-pong) there 30 :mix mix)))
+             (snd/export-audio (assoc tl :playback :ping-pong) there 30 :mix mix)))
           (p/then
            (fn [_]
              (t/is (= [[[200 0 300] [800 0 200]] (/ (* 1000 there) 30)] @mixed)
                    "there and back, silent on the way back")
-             (dea/export-audio (assoc tl :playback :loop) n 30 :mix mix)))
+             (snd/export-audio (assoc tl :playback :loop) n 30 :mix mix)))
           (p/then
            (fn [_]
              (t/is (= [[200 0 300] [800 0 200]] (first @mixed)) "a loop plays its clips once")
              (reset! mixed nil)
-             (dea/export-audio (cta/make-timeline {:board-id (uuid/next) :duration 1000}) n 30 :mix mix)))
+             (snd/export-audio (cta/make-timeline {:board-id (uuid/next) :duration 1000}) n 30 :mix mix)))
           (p/then
            (fn [sound]
              (t/is (nil? sound) "no clip, no sound")
@@ -2475,7 +2476,7 @@
         right  (js/Float32Array. #js [0 2 -0.25])
         buffer #js {:numberOfChannels 2 :length 3 :sampleRate 48000
                     :getChannelData (fn [c] (if (zero? c) left right))}
-        out    (dea/audio-buffer->wav buffer)
+        out    (snd/audio-buffer->wav buffer)
         view   (js/DataView. out)
         text   (fn [offset] (apply str (map #(char (.getUint8 view (+ offset %))) (range 4))))]
     (t/is (= 56 (.-byteLength out)) "its header, then 3 frames of 2 channels of 2 bytes")
