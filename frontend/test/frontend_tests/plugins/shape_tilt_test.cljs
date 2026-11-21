@@ -92,6 +92,46 @@
         (t/is (not (contains? (stored store context board) :preserve-depth)))
         (t/is (undefined? (.-preserve3d rect)) "groups and boards only")))))
 
+(t/deftest the-3d-of-a-shape-hides-and-shows-again
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [store       (ths/setup-store (cthf/sample-file :file1 :page-label :page1))
+            ^js context (api/create-context plugin-id)
+            _           (set! st/state store)
+            ^js board   (.createBoard context)
+            ^js rect    (.createRectangle context)]
+        (.appendChild board rect)
+        (set! (.-rotateY rect) 30)
+        (set! (.-translateZ rect) 40)
+        (t/is (false? (.-tiltHidden rect)))
+        (set! (.-tiltHidden rect) true)
+        (t/is (true? (.-tiltHidden rect)))
+        (t/is (= [0 0] [(.-rotateY rect) (.-translateZ rect)]) "it shows flat")
+        (t/is (= {:rotate-y 30 :translate-z 40} (:tilt-hidden (stored store context rect))))
+        (set! (.-tiltHidden rect) "no")
+        (t/is (true? (.-tiltHidden rect)) "a wrong value changes nothing")
+        (set! (.-tiltHidden rect) false)
+        (t/is (= [30 40] [(.-rotateY rect) (.-translateZ rect)]) "they come back")
+        (set! (.-tiltHidden rect) true)
+        (set! (.-rotateX rect) 10)
+        (t/is (false? (.-tiltHidden rect)) "an edit shows it again")
+        (t/is (= [10 30 40] [(.-rotateX rect) (.-rotateY rect) (.-translateZ rect)]))))))
+
+(t/deftest a-3d-space-tells-what-flattens-it
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [store       (ths/setup-store (cthf/sample-file :file1 :page-label :page1))
+            ^js context (api/create-context plugin-id)
+            _           (set! st/state store)
+            ^js board   (.createBoard context)]
+        (t/is (= [] (js->clj (.-flattenedBy board))) "no 3D space")
+        (set! (.-preserve3d board) true)
+        (set! (.-opacity board) 0.5)
+        (t/is (= ["clip" "opacity"] (js->clj (.-flattenedBy board))))
+        (set! (.-clipContent board) false)
+        (set! (.-opacity board) 1)
+        (t/is (= [] (js->clj (.-flattenedBy board))) "a 3D space")))))
+
 (t/deftest the-vanishing-point-of-a-board-reads-and-writes
   (thw/with-wasm-mocks*
     (fn []

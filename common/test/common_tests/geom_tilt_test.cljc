@@ -170,6 +170,55 @@
     (t/is (false? (gtl/three-d-space? (assoc (board 0 0 10 10) :preserve-depth true))) "a board that clips")
     (t/is (true? (gtl/three-d-space? (assoc (board 0 0 10 10) :preserve-depth true :show-content true))))))
 
+(t/deftest what-flattens-a-3d-space-shows-and-goes
+  (let [group  (get (cube-corner :preserve-depth true) group-id)
+        shadow {:id (uuid/next) :style :drop-shadow :offset-x 4 :offset-y 4 :blur 4 :spread 0
+                :hidden false :color {:color "#000000" :opacity 0.2}}
+        blur   {:id (uuid/next) :type :layer-blur :value 4 :hidden false}
+        flat   (assoc group :opacity 0.5 :shadow [shadow] :blur blur :blend-mode :multiply
+                      :applied-tokens {:opacity "fade.half"})]
+    (t/is (= [] (gtl/flatteners group)))
+    (t/is (= [:opacity :shadow :blur :blend] (gtl/flatteners flat)))
+    (t/is (= [] (gtl/flatteners (dissoc flat :preserve-depth))) "only of a 3D space")
+    (t/is (= [:clip] (gtl/flatteners (assoc (board 0 0 10 10) :preserve-depth true))))
+    (t/is (= [:mask] (gtl/flatteners (assoc group :masked-group true))))
+    (t/is (= [] (gtl/flatteners (assoc flat :opacity 1 :shadow [(assoc shadow :hidden true)]
+                                       :blur (assoc blur :hidden true) :blend-mode :normal)))
+          "hidden shadows and blur do not")
+    (let [fixed (gtl/unflatten flat)]
+      (t/is (true? (gtl/three-d-space? fixed)))
+      (t/is (= 1 (:opacity fixed)))
+      (t/is (nil? (get-in fixed [:applied-tokens :opacity])) "no token sets the opacity again")
+      (t/is (= [(assoc shadow :hidden true)] (:shadow fixed)) "the shadow is kept, hidden")
+      (t/is (true? (get-in fixed [:blur :hidden])))
+      (t/is (= :normal (:blend-mode fixed))))
+    (t/is (true? (gtl/three-d-space? (gtl/unflatten (assoc (board 0 0 10 10) :preserve-depth true)))))
+    (t/is (= [:mask] (gtl/flatteners (gtl/unflatten (assoc flat :masked-group true))))
+          "a mask stays")
+    (t/is (= group (gtl/unflatten group)))))
+
+(t/deftest the-3d-of-a-layer-hides-and-shows-again
+  (let [card   (rect 100 100 200 200 :rotate-x 20 :rotate-y 30 :translate-z 40
+                     :backface-hidden true :tilt-origin {:x 0 :y 0.5}
+                     :applied-tokens {:rotate-y "turn.door" :opacity "fade.half"})
+        hidden (gtl/hide-tilt card)]
+    (t/is (gtl/tilt-hidden? hidden))
+    (t/is (not (gtl/three-d? hidden)) "it shows flat")
+    (t/is (= {:rotate-x 20 :rotate-y 30 :translate-z 40 :applied-tokens {:rotate-y "turn.door"}}
+             (:tilt-hidden hidden)))
+    (t/is (= {:opacity "fade.half"} (:applied-tokens hidden)) "no token sets the tilt again")
+    (t/is (= [true {:x 0 :y 0.5}] [(:backface-hidden hidden) (:tilt-origin hidden)]))
+    (t/is (cts/valid-shape? hidden))
+    (t/is (= card (gtl/show-tilt hidden)) "its tilt, depth and tokens come back")
+    (t/is (= card (gtl/show-tilt card)))
+    (t/is (= (rect 0 0 10 10) (gtl/hide-tilt (rect 0 0 10 10))) "a flat layer stays as it is")
+    (t/is (= 5 (:rotate-x (gtl/show-tilt (assoc hidden :rotate-x 5))))
+          "a value it got while hidden stays")
+    (let [edited (gtl/set-tilt-value hidden :rotate-x 45)]
+      (t/is (not (gtl/tilt-hidden? edited)) "an edit shows it again")
+      (t/is (= [45 30 40] [(:rotate-x edited) (:rotate-y edited) (:translate-z edited)])))
+    (t/is (not (contains? (gtl/set-tilt-value card :rotate-y 0) :rotate-y)) "0 is none")))
+
 (t/deftest parallel-layers-draw-by-their-planes
   ;; turned 32° the small moon, 34 px in front of the picture but off its
   ;; middle, is less deep by its middle: its plane tells
@@ -471,6 +520,8 @@
     (t/is (cts/valid-shape? (assoc shape :tilt-origin {:x 0 :y 0.5})))
     (t/is (not (cts/valid-shape? (assoc shape :tilt-origin {:x 0}))))
     (t/is (not (cts/valid-shape? (assoc shape :tilt-origin {:x "0" :y 0.5}))))
+    (t/is (cts/valid-shape? (assoc shape :tilt-hidden {:rotate-y 30 :applied-tokens {:rotate-y "turn"}})))
+    (t/is (not (cts/valid-shape? (assoc shape :tilt-hidden {:rotate-y "30"}))))
     (t/is (cts/valid-shape? (assoc frame :preserve-depth true)))
     (t/is (not (cts/valid-shape? (assoc frame :preserve-depth "yes"))))
     (t/is (not (cts/valid-shape? (assoc frame :perspective-x "0.5"))))

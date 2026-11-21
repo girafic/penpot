@@ -420,6 +420,14 @@ export interface Board extends ShapeBase {
   preserve3d: boolean;
 
   /**
+   * What makes the board show flat although `preserve3d` is on, in this
+   * order: `'clip'` (it clips its content), `'opacity'`, `'shadow'`,
+   * `'blur'`, `'blend'` (a blend mode). Empty when it is a 3D space or
+   * `preserve3d` is off. Penpot Motion.
+   */
+  readonly flattenedBy: string[];
+
+  /**
    * The grid layout configuration of the board, if applicable.
    */
   readonly grid?: GridLayout;
@@ -2791,6 +2799,14 @@ export interface Group extends ShapeBase {
    * a shadow or a mask flattens it. Penpot Motion.
    */
   preserve3d: boolean;
+
+  /**
+   * What makes the group show flat although `preserve3d` is on, in this
+   * order: `'mask'`, `'opacity'`, `'shadow'`, `'blur'`, `'blend'` (a blend
+   * mode). Empty when it is a 3D space or `preserve3d` is off. Penpot
+   * Motion.
+   */
+  readonly flattenedBy: string[];
 
   // Container Properties
   /**
@@ -7449,6 +7465,15 @@ export interface ShapeBase extends PluginData {
    * ```
    */
   tiltOrigin: { x: number; y: number } | null;
+
+  /**
+   * When true the 3D of the shape is hidden: it shows flat everywhere
+   * (canvas, view mode, exports), and its `rotateX`, `rotateY` and
+   * `translateZ` (and the tokens applied to them) are kept aside, reading
+   * 0 meanwhile. Set it back to false to bring them back; setting one of
+   * them shows the 3D again too. Animations still play. Penpot Motion.
+   */
+  tiltHidden: boolean;
 
   /**
    * The fills applied to the shape.

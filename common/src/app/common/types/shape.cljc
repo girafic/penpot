@@ -298,6 +298,14 @@
    ;; How far, px, the layer comes towards the viewer, in the space of its
    ;; parent (see `app.common.geom.tilt`). Absent is in the plane.
    [:translate-z {:optional true} ::sm/safe-number]
+   ;; The tilt and depth of a layer whose 3D is hidden, and the tokens
+   ;; applied to them, kept aside to come back (see `gtl/hide-tilt`).
+   [:tilt-hidden {:optional true}
+    [:map
+     [:rotate-x {:optional true} ::sm/safe-number]
+     [:rotate-y {:optional true} ::sm/safe-number]
+     [:translate-z {:optional true} ::sm/safe-number]
+     [:applied-tokens {:optional true} cto/schema:applied-tokens]]]
    ;; Whether a group or board is a 3D space: what it holds keeps its depth
    ;; there, drawn back to front (see `gtl/three-d-space?`).
    [:preserve-depth {:optional true} :boolean]
@@ -644,7 +652,7 @@
     :remote-synced :shape-ref :touched :blocked :collapsed :locked
     :hidden :masked-group :mask-mode :fills :proportion :proportion-lock :constraints-h
     :constraints-v :fixed-scroll :sticky-scroll :sticky-edge :sticky-offset :r1 :r2 :r3 :r4 :rotation :rotate-x :rotate-y :backface-hidden
-    :tilt-origin :translate-z :preserve-depth
+    :tilt-origin :tilt-hidden :translate-z :preserve-depth
     :opacity :grids :exports
     :strokes :blend-mode :interactions :shadow :blur :background-blur :grow-type :applied-tokens
     :plugin-data})

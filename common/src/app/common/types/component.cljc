@@ -93,6 +93,7 @@
    :blend-mode              :layer-effects-group
    :backface-hidden         :layer-effects-group
    :tilt-origin             :geometry-group
+   :tilt-hidden             :geometry-group
    :translate-z             :geometry-group
    :preserve-depth          :layer-effects-group
    :perspective             :layer-effects-group

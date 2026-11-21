@@ -344,6 +344,14 @@
                                           (dissoc % attr)
                                           (assoc % attr value))))))
 
+(defn- commit-tilt-value!
+  "Set `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) of the shape of
+  `self` to `value`, none at 0: a hidden 3D shows again (see
+  `gtl/set-tilt-value`)."
+  [self attr value]
+  (let [id (obj/get self "$id")]
+    (st/emit! (dwsh/update-shapes [id] #(gtl/set-tilt-value % attr value)))))
+
 (defn shape-proxy? [p]
   (obj/type-of? p "ShapeProxy"))
 
@@ -1123,7 +1131,7 @@
                 (u/not-valid plugin-id :rotateX "Cannot modify a page that is not currently active")
 
                 :else
-                (commit-tilt! self :rotate-x value 0)))}
+                (commit-tilt-value! self :rotate-x value)))}
 
            :rotateY
            {:this true
@@ -1141,7 +1149,7 @@
                 (u/not-valid plugin-id :rotateY "Cannot modify a page that is not currently active")
 
                 :else
-                (commit-tilt! self :rotate-y value 0)))}
+                (commit-tilt-value! self :rotate-y value)))}
 
            :translateZ
            {:this true
@@ -1159,7 +1167,26 @@
                 (u/not-valid plugin-id :translateZ "Cannot modify a page that is not currently active")
 
                 :else
-                (commit-tilt! self :translate-z value 0)))}
+                (commit-tilt-value! self :translate-z value)))}
+
+           :tiltHidden
+           {:this true
+            :get #(-> % u/proxy->shape gtl/tilt-hidden?)
+            :set
+            (fn [self value]
+              (cond
+                (not (boolean? value))
+                (u/not-valid plugin-id :tiltHidden value)
+
+                (not (r/check-permission plugin-id "content:write"))
+                (u/not-valid plugin-id :tiltHidden "Plugin doesn't have 'content:write' permission")
+
+                (not (u/page-active? page-id))
+                (u/not-valid plugin-id :tiltHidden "Cannot modify a page that is not currently active")
+
+                :else
+                (let [id (obj/get self "$id")]
+                  (st/emit! (dwsh/update-shapes [id] (if value gtl/hide-tilt gtl/show-tilt))))))}
 
            :backfaceHidden
            {:this true
@@ -2238,7 +2265,12 @@
                  (u/not-valid plugin-id :preserve3d "Cannot modify a page that is not currently active")
 
                  :else
-                 (commit-tilt! self :preserve-depth (when value true) nil)))}))
+                 (commit-tilt! self :preserve-depth (when value true) nil)))}
+
+            {:name "flattenedBy"
+             :get
+             (fn [self]
+               (->> self u/proxy->shape gtl/flatteners (map name) (apply array)))}))
 
          (cond-> (cfh/group-shape? data)
            (crc/add-properties!

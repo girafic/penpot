@@ -42,6 +42,7 @@
   turns to it, its depth cues fade those behind their focus and blur
   those off it."
   (:require
+   [app.common.data :as d]
    [app.common.data.macros :as dm]
    [app.common.geom.point :as gpt]
    [app.common.geom.shapes.common :as gco]
@@ -90,21 +91,111 @@
   [shape]
   (or (tilted? shape) (lifted? shape)))
 
-(defn three-d-space?
-  "Whether `shape` is a 3D space: a group or a board that does not clip,
-  set `:preserve-depth`, with nothing that would flatten what it holds into
-  its plane, as CSS flattens a `preserve-3d` element with a clip, an
-  opacity, a filter, a blend or a mask."
+(def ^:private flattener-checks
+  "What flattens a group or board into its plane, as CSS flattens a
+  `preserve-3d` element, each with whether `shape` has it: a clip (a board
+  that clips its content), a mask (a masked group), an opacity, a shadow,
+  a blur (a filter) and a blend mode."
+  [[:clip    #(and (= :frame (:type %)) (not (true? (:show-content %))))]
+   [:mask    #(and (= :group (:type %)) (boolean (:masked-group %)))]
+   [:opacity #(< (or (:opacity %) 1) 0.999)]
+   [:shadow  #(boolean (some (fn [s] (not (:hidden s))) (:shadow %)))]
+   [:blur    #(let [blur (:blur %)]
+                (and (some? blur) (not (:hidden blur)) (pos? (:value blur 0))))]
+   [:blend   #(not (contains? #{nil :normal} (:blend-mode %)))]])
+
+(defn- space-kind?
+  "Whether `shape` is a group or a board set to be a 3D space
+  (`:preserve-depth`)."
   [shape]
   (and (true? (:preserve-depth shape))
-       (case (:type shape)
-         :group (not (:masked-group shape))
-         :frame (true? (:show-content shape))
-         false)
-       (>= (or (:opacity shape) 1) 0.999)
-       (not (some #(not (:hidden %)) (:shadow shape)))
-       (not (and (some? (:blur shape)) (not (:hidden (:blur shape))) (pos? (:value (:blur shape) 0))))
-       (contains? #{nil :normal} (:blend-mode shape))))
+       (contains? #{:group :frame} (:type shape))))
+
+(defn flatteners
+  "What flattens the group or board `shape`, set to be a 3D space
+  (`:preserve-depth`), into its plane (see `three-d-space?`), in this
+  order: `:clip`, `:mask`, `:opacity`, `:shadow`, `:blur`, `:blend`. None
+  of a shape not set to be one."
+  [shape]
+  (if (space-kind? shape)
+    (into [] (keep (fn [[kind check]] (when (check shape) kind))) flattener-checks)
+    []))
+
+(defn three-d-space?
+  "Whether `shape` is a 3D space: a group or a board set
+  `:preserve-depth` with nothing that would flatten what it holds into its
+  plane (see `flatteners`)."
+  [shape]
+  (and (space-kind? shape)
+       (not-any? (fn [[_ check]] (check shape)) flattener-checks)))
+
+(defn unflatten
+  "`shape` without what flattens it (see `flatteners`) and can go: it
+  clips nothing, its opacity is full (no token sets it again), its
+  shadows and its blur are hidden (kept), its blend is normal. A mask
+  stays: it is what the group is."
+  [shape]
+  (let [kinds (set (flatteners shape))]
+    (cond-> shape
+      (kinds :clip)    (assoc :show-content true)
+      (kinds :opacity) (-> (assoc :opacity 1)
+                           (d/update-when :applied-tokens dissoc :opacity))
+      (kinds :shadow)  (update :shadow #(mapv (fn [s] (assoc s :hidden true)) %))
+      (kinds :blur)    (assoc-in [:blur :hidden] true)
+      (kinds :blend)   (assoc :blend-mode :normal))))
+
+(def hideable-attrs
+  "What hiding the 3D of a layer keeps aside (see `hide-tilt`): its tilt
+  and its depth."
+  [:rotate-x :rotate-y :translate-z])
+
+(defn tilt-hidden?
+  "Whether the 3D of `shape` is hidden (see `hide-tilt`)."
+  [shape]
+  (some? (:tilt-hidden shape)))
+
+(defn hide-tilt
+  "`shape` shown flat: its tilt and depth (see `hideable-attrs`) and the
+  tokens applied to them go aside into `:tilt-hidden`, to come back by
+  `show-tilt`. With none of them it has nothing to draw, hit or export in
+  3D. A shape with none stays as it is."
+  [shape]
+  (let [values (select-keys shape hideable-attrs)
+        tokens (select-keys (:applied-tokens shape) hideable-attrs)]
+    (if (and (empty? values) (empty? tokens))
+      shape
+      (cond-> (-> (apply dissoc shape hideable-attrs)
+                  (assoc :tilt-hidden
+                         (cond-> (merge (:tilt-hidden shape) values)
+                           (seq tokens)
+                           (update :applied-tokens merge tokens))))
+        (seq tokens)
+        (update :applied-tokens #(apply dissoc % hideable-attrs))))))
+
+(defn show-tilt
+  "`shape` with the tilt, depth and tokens `hide-tilt` kept aside back; a
+  value or token it got while hidden stays."
+  [shape]
+  (if-let [kept (:tilt-hidden shape)]
+    (let [tokens (:applied-tokens kept)]
+      (cond-> (reduce-kv (fn [shape attr value]
+                           (cond-> shape
+                             (not (contains? shape attr)) (assoc attr value)))
+                         (dissoc shape :tilt-hidden)
+                         (dissoc kept :applied-tokens))
+        (seq tokens)
+        (update :applied-tokens #(merge tokens %))))
+    shape))
+
+(defn set-tilt-value
+  "`shape` with its `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) at
+  `value`, none at 0: a hidden 3D (see `hide-tilt`) shows again first, so
+  an edit shows."
+  [shape attr value]
+  (let [shape (show-tilt shape)]
+    (if (mth/almost-zero? value)
+      (dissoc shape attr)
+      (assoc shape attr value))))
 
 (defn- space-group?
   "Whether `shape` is a group that is a 3D space (see `three-d-space?`):
