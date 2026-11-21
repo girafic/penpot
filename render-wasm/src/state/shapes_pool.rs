@@ -618,6 +618,19 @@ impl ShapesPoolImpl {
     }
 
     pub fn set_modifiers(&mut self, modifiers: HashMap<Uuid, skia::Matrix>) {
+        // the copies the modifiers before made are stale: a shape they moved
+        // may have no entry now (what a group left where it is holds, see
+        // `get_at`) and would show the copy of the move before. Its copy
+        // goes; one this frame restructures or scales starts anew.
+        let before: Vec<usize> = self.modifiers.keys().copied().collect();
+        for idx in before {
+            if self.structure.contains_key(&idx) || self.scale_content.contains_key(&idx) {
+                self.modified_shape_cache.insert(idx, OnceCell::new());
+            } else {
+                self.modified_shape_cache.remove(&idx);
+            }
+        }
+
         let mut ids = Vec::<Uuid>::new();
         let mut modifiers_with_idx = HashMap::with_capacity(modifiers.len());
 
@@ -1015,6 +1028,18 @@ mod tests {
         // moved, it moves what it holds
         pool.set_modifiers(HashMap::from([(group_id, Matrix::translate((10.0, 0.0)))]));
         assert_eq!(pool.get(&rect_id).expect("rect").selrect().left(), 30.0);
+
+        // and back where it is (a drag snapped back, a preview at rest), what
+        // it holds is there again, not where the move before left its copy
+        pool.set_modifiers(HashMap::from([(group_id, Matrix::new_identity())]));
+        assert_eq!(pool.get(&rect_id).expect("rect").selrect().left(), 20.0);
+        assert!(
+            std::ptr::eq(
+                pool.get(&rect_id).expect("rect"),
+                pool.get_raw(&rect_id).expect("rect")
+            ),
+            "served as it is"
+        );
     }
 
     #[test]
