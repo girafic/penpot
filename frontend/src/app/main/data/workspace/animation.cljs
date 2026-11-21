@@ -1415,17 +1415,22 @@
 (defn set-tilt-origin
   "Set the point the 3D rotation of the layers `ids` turns them about at
   rest to the fractions `fx`, `fy` of their boxes (see
-  `gtl/tilt-origin`): their middle is none. Their animations turn about
-  it too unless they have a pivot of their own (see `set-track-origin`)."
+  `gtl/tilt-origin`), an axis given as nil as each has it: their middle is
+  none. Their animations turn about it too unless they have a pivot of
+  their own (see `set-track-origin`)."
   [ids fx fy]
   (ptk/reify ::set-tilt-origin
     ptk/WatchEvent
     (watch [_ _ _]
-      (let [middle? (and (mth/close? fx 0.5) (mth/close? fy 0.5))]
-        (rx/of (dwsh/update-shapes (vec ids)
-                                   #(if middle?
-                                      (dissoc % :tilt-origin)
-                                      (assoc % :tilt-origin {:x fx :y fy}))))))))
+      (rx/of (dwsh/update-shapes
+              (vec ids)
+              (fn [shape]
+                (let [[ox oy] (gtl/tilt-origin shape)
+                      fx      (or fx ox)
+                      fy      (or fy oy)]
+                  (if (and (mth/close? fx 0.5) (mth/close? fy 0.5))
+                    (dissoc shape :tilt-origin)
+                    (assoc shape :tilt-origin {:x fx :y fy})))))))))
 
 (defn set-tilt-values
   "Set `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) of the layers

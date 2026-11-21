@@ -116,6 +116,24 @@
            (t/is (= {:x 0 :y 0.5} (get-in objects [card :tilt-origin])) "the hinge on the left edge")
            (t/is (not (contains? (get objects other) :tilt-origin)) "the middle is none")))))))
 
+(t/deftest an-axis-of-the-tilt-origin-keeps-the-other-of-each-layer
+  (t/async
+    done
+    (let [file  (tilt-file)
+          store (fths/setup-store file)
+          card  (thi/id :card)
+          other (thi/id :other)]
+      (fths/run-store
+       store done
+       [(dwa/set-tilt-origin [card] 0 0.2)
+        (dwa/set-tilt-origin [other] 1 0.8)
+        ;; the X field of the two, their Y differing
+        (dwa/set-tilt-origin [card other] 0.25 nil)]
+       (fn [state]
+         (let [objects (:objects (thf/current-page (fths/get-file-from-state state)))]
+           (t/is (= {:x 0.25 :y 0.2} (get-in objects [card :tilt-origin])))
+           (t/is (= {:x 0.25 :y 0.8} (get-in objects [other :tilt-origin])))))))))
+
 (t/deftest the-pivot-of-an-animation-is-the-tilt-origin-without-one
   (t/async
     done

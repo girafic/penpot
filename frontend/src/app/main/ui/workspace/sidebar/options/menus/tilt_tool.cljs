@@ -270,19 +270,21 @@
              (when (and (some? fx) (some? fy))
                (on-origin-change fx fy)))))
 
+        ;; an axis of the pivot, the other as each layer has it (nil):
+        ;; layers whose pivots differ keep theirs
         on-origin-x
         (mf/use-fn
-         (mf/deps on-origin-change oy)
+         (mf/deps on-origin-change origin oy)
          (fn [value]
            (when (number? value)
-             (on-origin-change (/ (mth/clamp value 0 100) 100) oy))))
+             (on-origin-change (/ (mth/clamp value 0 100) 100) (when (some? origin) oy)))))
 
         on-origin-y
         (mf/use-fn
-         (mf/deps on-origin-change ox)
+         (mf/deps on-origin-change origin ox)
          (fn [value]
            (when (number? value)
-             (on-origin-change ox (/ (mth/clamp value 0 100) 100)))))
+             (on-origin-change (when (some? origin) ox) (/ (mth/clamp value 0 100) 100)))))
 
         on-x     (mf/use-fn (mf/deps on-axis-change) #(on-axis-change :rotate-x %))
         on-y     (mf/use-fn (mf/deps on-axis-change) #(on-axis-change :rotate-y %))
