@@ -15,14 +15,17 @@
    [app.main.router :as rt]
    [app.main.store :as st]
    [app.main.ui.components.forms :as fm]
+   [app.main.ui.ds.controls.radio-buttons :refer [radio-buttons*]]
    [app.main.ui.ds.controls.switch :refer [switch*]]
    [app.main.ui.ds.foundations.assets.icon :refer [icon*]]
    [app.main.ui.ds.foundations.typography :as t]
    [app.main.ui.ds.foundations.typography.heading :refer [heading*]]
    [app.main.ui.ds.foundations.typography.text :refer [text*]]
+   [app.render-wasm.render-passes :as render-passes]
    [app.util.dom :as dom]
    [app.util.i18n :as i18n :refer [tr]]
    [app.util.theme :as theme]
+   [app.util.touch :as touch]
    [rumext.v2 :as mf]))
 
 
@@ -115,6 +118,47 @@
                    :on-change handle-render-change}]]
      [:> text* {:typography t/body-medium :class (stl/css :feedback)} [:a {:href "#" :on-click go-settings-feedback :class (stl/css :link)} (tr "dashboard.webgl-switch.feedback") [:> icon* {:icon-id "arrow-up-right" :size "s"}]]]]))
 
+(mf/defc render-passes-settings*
+  "How this device draws with the WebGL renderer: in fewer passes of the
+  GPU or the usual ones, or as the device chooses (see
+  `app.render-wasm.render-passes`). It keeps the choice, not the
+  profile: a computer and a tablet of one user choose apart."
+  []
+  (let [mode*     (mf/use-state render-passes/mode)
+        mode      (deref mode*)
+        here?     (render-passes/reduce? :auto (touch/phone?) (touch/tablet?))
+        on-change (mf/use-fn
+                   (fn [value]
+                     (let [mode (keyword value)]
+                       (render-passes/set-mode! mode)
+                       (reset! mode* mode)
+                       (st/emit! (ntf/success (tr "dashboard.render-passes.saved"))))))]
+    [:section {:class (stl/css :device-container)
+               :aria-labelledby "render-passes-title"}
+     [:> heading* {:id "render-passes-title"
+                   :class (stl/css :title)
+                   :level 2
+                   :typography t/title-large}
+      (tr "dashboard.render-passes.title")]
+     [:> text* {:class (stl/css :description) :typography t/body-medium}
+      (tr "dashboard.render-passes.description")]
+     [:> radio-buttons* {:name "render-passes"
+                         :selected mode
+                         :on-change on-change
+                         :options [{:id "render-passes-auto"
+                                    :label (tr "dashboard.render-passes.auto")
+                                    :value "auto"}
+                                   {:id "render-passes-on"
+                                    :label (tr "dashboard.render-passes.on")
+                                    :value "on"}
+                                   {:id "render-passes-off"
+                                    :label (tr "dashboard.render-passes.off")
+                                    :value "off"}]}]
+     [:> text* {:class (stl/css :description) :typography t/body-small}
+      (if here?
+        (tr "dashboard.render-passes.auto-here-on")
+        (tr "dashboard.render-passes.auto-here-off"))]]))
+
 (mf/defc options-page*
   []
   (let [profile (mf/deref refs/profile)
@@ -133,4 +177,5 @@
         (tr "labels.settings")]
        [:> options-form*]]
       (when (contains? cf/flags :render-switch)
-        [:> webgl-settings* {:renderer renderer}])]]))
+        [:> webgl-settings* {:renderer renderer}])
+      [:> render-passes-settings*]]]))

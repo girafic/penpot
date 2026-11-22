@@ -23,7 +23,8 @@
 
 /* Copied from profile.scss .form-container, but without included nested
    rules, since we want custom styles for it */
-.webgl-container {
+.webgl-container,
+.device-container {
   display: grid;
   grid-auto-rows: auto;
   gap: var(--sp-s);
@@ -35,7 +36,8 @@
 }
 
 // on a phone as wide as its screen, with a margin
-[data-phone="true"] .webgl-container {
+[data-phone="true"] .webgl-container,
+[data-phone="true"] .device-container {
   inline-size: auto;
   margin: var(--sp-xxl) var(--sp-l);
 }

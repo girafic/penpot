@@ -90,8 +90,8 @@
   no listeners.
 
   - `opts` has keys `module`, `context-id`, `css-width`, `css-height`, `dpr`,
-     `flags`, `browser`, `params` and `reduce-render-passes?` (on a phone: see
-     `GpuState::try_new` in render-wasm).
+     `flags`, `browser`, `params` and `reduce-render-passes?` (see
+     `app.render-wasm.render-passes`).
   - `module` is the Emscripten module object holding `GL`, `_init`,
     `_set_render_options`, and `_set_browser`. `context-id` is `\"webgl2\"`
     (or `\"fail\"` to force the debug failure path).

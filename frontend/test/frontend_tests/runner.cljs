@@ -133,6 +133,7 @@
    [frontend-tests.render-wasm.property-changes-test]
    [frontend-tests.render-wasm.readback-test]
    [frontend-tests.render-wasm.render-options-test]
+   [frontend-tests.render-wasm.render-passes-test]
    [frontend-tests.render-wasm.serialization-test]
    [frontend-tests.render-wasm.text-editor-apply-styles-test]
    [frontend-tests.render-wasm.text-editor-caret-color-test]
@@ -412,6 +413,7 @@
    'frontend-tests.render-wasm.process-objects-test
    'frontend-tests.render-wasm.property-changes-test
    'frontend-tests.render-wasm.render-options-test
+   'frontend-tests.render-wasm.render-passes-test
    'frontend-tests.render-wasm.serialization-test
    'frontend-tests.render-wasm.text-editor-apply-styles-test
    'frontend-tests.render-wasm.text-editor-caret-color-test

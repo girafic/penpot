@@ -1105,6 +1105,43 @@ msgstr "Want to remove your account?"
 msgid "dashboard.removed-from-team"
 msgstr "You are not part of the team “%s“ anymore."
 
+#: src/app/main/ui/settings/options.cljs:149
+msgid "dashboard.render-passes.auto"
+msgstr "Automatic"
+
+#: src/app/main/ui/settings/options.cljs:160
+msgid "dashboard.render-passes.auto-here-off"
+msgstr "On this device, Automatic draws with the usual passes."
+
+#: src/app/main/ui/settings/options.cljs:159
+msgid "dashboard.render-passes.auto-here-on"
+msgstr "On this device, Automatic draws in fewer passes."
+
+#: src/app/main/ui/settings/options.cljs:144
+msgid "dashboard.render-passes.description"
+msgstr ""
+"With WebGL rendering, Penpot can sort what it draws so that the graphics "
+"chip switches less often between the surfaces it draws on. Phones and "
+"tablets draw much faster that way; a computer can be a little slower. The "
+"choice is kept on this device only and applies the next time you open a "
+"file."
+
+#: src/app/main/ui/settings/options.cljs:155
+msgid "dashboard.render-passes.off"
+msgstr "Usual passes"
+
+#: src/app/main/ui/settings/options.cljs:152
+msgid "dashboard.render-passes.on"
+msgstr "Fewer passes"
+
+#: src/app/main/ui/settings/options.cljs:135
+msgid "dashboard.render-passes.saved"
+msgstr "Saved for this device. It applies the next time you open a file."
+
+#: src/app/main/ui/settings/options.cljs:142
+msgid "dashboard.render-passes.title"
+msgstr "Drawing on this device"
+
 #: src/app/main/ui/dashboard/deleted.cljs:280
 msgid "dashboard.restore-all-confirmation.description"
 msgstr "You're going to restore all your projects and files. This may take a while."

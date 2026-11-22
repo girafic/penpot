@@ -50,6 +50,7 @@
    [app.render-wasm.deserializers :as dr]
    [app.render-wasm.gesture :as wasm-gesture]
    [app.render-wasm.performance :as perf]
+   [app.render-wasm.render-passes :as render-passes]
    [app.render-wasm.rulers-state :as rulers-state]
    [app.render-wasm.text-editor :as text-editor]
    [app.render-wasm.text-paste :as text-paste]
@@ -61,7 +62,6 @@
    [app.util.modules :as mod]
    [app.util.text.content :as tc]
    [app.util.timers :as timers]
-   [app.util.touch :as touch]
    [beicon.v2.core :as rx]
    [cuerdas.core :as str]
    [potok.v2.core :as ptk]
@@ -2564,7 +2564,7 @@
                                                  :flags      flags
                                                  :browser    browser
                                                  :params     params
-                                                 :reduce-render-passes? (touch/phone?)})
+                                                 :reduce-render-passes? (render-passes/reduce-render-passes? (wasm-get-numeric-value :passes))})
           context-init? (some? result)
           can-listen? (fn? (.-addEventListener ^js canvas))]
       (when result
