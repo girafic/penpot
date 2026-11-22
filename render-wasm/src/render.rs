@@ -968,10 +968,6 @@ pub(crate) struct RenderState {
     /// a tile before its text glyph uploads complete (blank first/center tile).
     /// One explicit flush warms the submit path for the rest of the pass.
     pub tile_atlas_flushed: bool,
-    /// DropShadows→Current touch once per tile when no shape composites a real
-    /// shadow. A full skip made flush_and_submit very slow (Skia ops-task
-    /// ordering); doing it per shape was wasted GPU work.
-    pub drop_shadows_ops_warmed: bool,
     /// Filter-surface snapshots for drop shadows, reused across tiles.
     drop_shadow_filter_cache: shadows::DropShadowFilterCache,
     /// The drop shadows of shapes that only move, reused across renders.
@@ -1211,7 +1207,6 @@ impl RenderState {
             backbuffer_crop_cache: HashMap::default(),
             moving_extrects: HashMap::default(),
             tile_atlas_flushed: false,
-            drop_shadows_ops_warmed: false,
             drop_shadow_filter_cache: shadows::DropShadowFilterCache::new(),
             moving_shadow_cache: shadows::MovingShadowCache::new(),
             tilt_projections: HashMap::default(),
@@ -3497,7 +3492,6 @@ impl RenderState {
             .canvas(SurfaceId::Current)
             .clear(self.background_color);
         self.tile_atlas_flushed = false;
-        self.drop_shadows_ops_warmed = false;
         self.pending_nodes
             .extend(root_ids.iter().map(|id| NodeRenderState {
                 id: *id,
@@ -3588,7 +3582,6 @@ impl RenderState {
             .canvas(SurfaceId::Current)
             .clear(self.background_color);
         self.tile_atlas_flushed = false;
-        self.drop_shadows_ops_warmed = false;
         self.pending_nodes
             .extend(root_ids.into_iter().map(|id| NodeRenderState {
                 id,
@@ -5166,7 +5159,13 @@ impl RenderState {
 
     /// Renders element drop shadows to DropShadows surface and composites to Current.
     /// Used for both normal shadow rendering and pre-layer rendering (frame_clip_layer_blur).
-    /// Returns `true` when at least one visible drop shadow was composited.
+    ///
+    /// The only writer of DropShadows: it finds the surface clear (as
+    /// `Surfaces::update_render_context` leaves it before each walk) and
+    /// leaves it clear, so the walker does not clear it after each shape.
+    /// That clear switched the GPU between Current and DropShadows twice a
+    /// shape, shadow or not: on a page of 3000 boards a zoom took 6 to 12
+    /// times as long to show sharp.
     #[allow(clippy::too_many_arguments)]
     fn render_element_drop_shadows_and_composite(
         &mut self,
@@ -5177,24 +5176,22 @@ impl RenderState {
         scale: f32,
         node_render_state: &NodeRenderState,
         target_surface: SurfaceId,
-    ) -> Result<bool> {
-        // Avoid a blank DropShadows→Current blit + clear when nothing will paint
-        // (no shadows, fast/overview skip, or all footprints subpixel). Callers
-        // must still touch DropShadows once per tile when this returns false
-        // (see `drop_shadows_ops_warmed`).
+    ) -> Result<()> {
+        // Nothing to paint: no shadows, fast/overview skip, or all footprints
+        // subpixel.
         if self.should_skip_drop_shadows()
             || !element
                 .drop_shadows_visible()
                 .any(|s| s.is_perceptible_at_scale_for(scale, element.is_recursive()))
         {
-            return Ok(false);
+            return Ok(());
         }
 
         // A masked group's own shadows ride on its layer filter (see
         // `Shape::masked_group_layer_filter`). Compositing them here would
         // paint them inside the layer that the mask pass then erases.
         if element.is_masked_group() {
-            return Ok(false);
+            return Ok(());
         }
 
         let element_extrect = extrect.get_or_insert_with(|| element.extrect(tree, scale));
@@ -5263,7 +5260,7 @@ impl RenderState {
         }
 
         if !rendered_any {
-            return Ok(false);
+            return Ok(());
         }
 
         if let Some(clips) = clip_bounds.as_ref() {
@@ -5282,7 +5279,7 @@ impl RenderState {
         self.surfaces
             .canvas(SurfaceId::DropShadows)
             .clear(skia::Color::TRANSPARENT);
-        Ok(true)
+        Ok(())
     }
 
     pub fn render_shape_tree_partial_uncached(
@@ -5594,8 +5591,8 @@ impl RenderState {
                         .drop_shadows_visible()
                         .any(|s| s.is_perceptible_at_scale_for(scale, element.is_recursive()));
 
-                if shadow_before_layer
-                    && self.render_element_drop_shadows_and_composite(
+                if shadow_before_layer {
+                    self.render_element_drop_shadows_and_composite(
                         element,
                         tree,
                         &mut extrect,
@@ -5603,9 +5600,7 @@ impl RenderState {
                         scale,
                         &node_render_state,
                         target_surface,
-                    )?
-                {
-                    self.drop_shadows_ops_warmed = true;
+                    )?;
                 }
 
                 // Render background blur BEFORE save_layer so it modifies
@@ -5628,7 +5623,8 @@ impl RenderState {
                 if !skip_shadows
                     && !shadows_already_rendered
                     && !matches!(element.shape_type, Type::Text(_))
-                    && self.render_element_drop_shadows_and_composite(
+                {
+                    self.render_element_drop_shadows_and_composite(
                         element,
                         tree,
                         &mut extrect,
@@ -5636,26 +5632,7 @@ impl RenderState {
                         scale,
                         &node_render_state,
                         target_surface,
-                    )?
-                {
-                    // Real shadow composite already clears DropShadows.
-                    self.drop_shadows_ops_warmed = true;
-                }
-
-                if !self.drop_shadows_ops_warmed {
-                    // Touch DropShadows→Current once per tile when no shape has
-                    // composited real shadows yet. Omitting this entirely made
-                    // flush_and_submit very slow (ops-task ordering); repeating
-                    // it per shape was waste.
-                    self.surfaces.draw_into(
-                        SurfaceId::DropShadows,
-                        target_surface,
-                        Some(&skia::Paint::default()),
-                    );
-                    self.surfaces
-                        .canvas(SurfaceId::DropShadows)
-                        .clear(skia::Color::TRANSPARENT);
-                    self.drop_shadows_ops_warmed = true;
+                    )?;
                 }
 
                 // For frames without clip_content, inner strokes must render after children in
@@ -5691,10 +5668,6 @@ impl RenderState {
                     target_surface,
                     text_layout_cache_rotation_only,
                 )?;
-
-                self.surfaces
-                    .canvas(SurfaceId::DropShadows)
-                    .clear(skia::Color::TRANSPARENT);
             } else if visited_children {
                 self.draw_shape_surface_stack_into(Some(element), target_surface);
             }
@@ -5895,7 +5868,6 @@ impl RenderState {
                 // empty tile.
                 self.current_tile_had_shapes = false;
                 self.tile_atlas_flushed = false;
-                self.drop_shadows_ops_warmed = false;
                 // Every tile walks from the root shapes with depth zero. Only a
                 // drained walk reaches here; an interrupted one returns Partial.
                 self.focus_mode.reset();
