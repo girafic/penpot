@@ -1,0 +1,57 @@
+;; This Source Code Form is subject to the terms of the Mozilla Public
+;; License, v. 2.0. If a copy of the MPL was not distributed with this
+;; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+;;
+;; Copyright (c) KALEIDOS SUBSIDIARY SL
+
+(ns frontend-tests.ui.selection-press-test
+  "A press on the box of the selection (see
+  `app.main.ui.workspace.viewport.actions/press-moves-selection?`): it
+  moves the selection, unless the selection tilts and nothing of it shows
+  at the pointer."
+  (:require
+   [app.common.types.shape :as cts]
+   [app.common.uuid :as uuid]
+   [app.main.ui.workspace.viewport.actions :as actions]
+   [cljs.test :as t :include-macros true]))
+
+(def ^:private pack-id (uuid/custom 3 1))
+(def ^:private face-id (uuid/custom 3 2))
+(def ^:private other-id (uuid/custom 3 3))
+
+(defn- objects
+  "A pack (a board, `pack-attrs`) holding a face (`face-attrs`), and
+  another shape on the canvas."
+  [& {:keys [pack-attrs face-attrs]}]
+  (let [root  (-> (cts/setup-shape {:type :frame :x 0 :y 0 :width 0 :height 0})
+                  (merge {:id uuid/zero :parent-id uuid/zero :frame-id uuid/zero :shapes [pack-id other-id]}))
+        pack  (-> (cts/setup-shape {:type :frame :x 0 :y 0 :width 60 :height 90})
+                  (merge {:id pack-id :parent-id uuid/zero :frame-id uuid/zero :shapes [face-id]} pack-attrs))
+        face  (-> (cts/setup-shape {:type :rect :x 0 :y 0 :width 60 :height 90})
+                  (merge {:id face-id :parent-id pack-id :frame-id pack-id} face-attrs))
+        other (-> (cts/setup-shape {:type :rect :x 200 :y 0 :width 50 :height 50})
+                  (merge {:id other-id :parent-id uuid/zero :frame-id uuid/zero}))]
+    (into {} (map (juxt :id identity)) [root pack face other])))
+
+(t/deftest a-press-on-the-box-of-a-flat-selection-moves-it
+  (let [objs (objects)]
+    (t/is (true? (actions/press-moves-selection? objs #{pack-id} [])) "where nothing shows too")
+    (t/is (true? (actions/press-moves-selection? objs #{pack-id} [other-id])))))
+
+(t/deftest a-press-beside-a-tilted-selection-goes-to-the-canvas
+  (t/testing "the selection turned"
+    (let [objs (objects :pack-attrs {:rotate-y 35})]
+      (t/is (false? (actions/press-moves-selection? objs #{pack-id} [])) "nothing of it at the pointer")
+      (t/is (false? (actions/press-moves-selection? objs #{pack-id} [other-id])) "another shape there")
+      (t/is (true? (actions/press-moves-selection? objs #{pack-id} [face-id])) "what it holds shows there")
+      (t/is (true? (actions/press-moves-selection? objs #{pack-id} [pack-id])))))
+
+  (t/testing "what it holds leaves the plane"
+    (let [objs (objects :face-attrs {:translate-z 16})]
+      (t/is (false? (actions/press-moves-selection? objs #{pack-id} [])))
+      (t/is (true? (actions/press-moves-selection? objs #{pack-id} [face-id])))))
+
+  (t/testing "a shape in a turned board"
+    (let [objs (objects :pack-attrs {:rotate-y 35})]
+      (t/is (false? (actions/press-moves-selection? objs #{face-id} [])))
+      (t/is (true? (actions/press-moves-selection? objs #{face-id} [face-id]))))))

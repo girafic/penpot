@@ -10,6 +10,7 @@
    [app.common.exceptions :as ex]
    [app.common.files.helpers :as cfh]
    [app.common.geom.point :as gpt]
+   [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
    [app.common.types.shape.layout :as ctl]
    [app.common.uuid :as uuid]
@@ -149,6 +150,26 @@
                    (when-not read-only?
                      (st/emit! (dw/start-move-selected id shift?)))))))))))))
 
+(defn press-moves-selection?
+  "Whether a press on the box of the selection `selected` of `objects`
+  moves it, with `hover-ids` the shapes at the pointer: always, unless the
+  selection shows elsewhere than its box, a shape of it or what it holds
+  tilting or leaving the plane (see `gtl/projection`, `gtl/three-d?`),
+  and none of those shapes is selected or in a selected one. Its box is
+  the shape as it lies flat: where nothing of it shows, a press is one on
+  the empty canvas (see `on-pointer-down`), which a click with a selected
+  turned pack left selected."
+  [objects selected hover-ids]
+  (let [apart?  (fn [id]
+                  (let [shape (get objects id)]
+                    (or (some? (gtl/projection objects shape))
+                        (some #(gtl/three-d? (get objects %)) (cfh/get-children-ids objects id)))))
+        reaches? (fn [id]
+                   (or (contains? selected id)
+                       (some #(contains? selected %) (cfh/get-parent-ids objects id))))]
+    (boolean (or (not-any? apart? selected)
+                 (some reaches? hover-ids)))))
+
 (defn on-move-selected
   [hover hover-ids selected space? z? read-only?]
   (mf/use-callback
@@ -158,12 +179,15 @@
            shift? (kbd/shift? event)
            mod?   (kbd/mod? event)]
 
+       ;; nothing of a tilted selection there: the press goes on to the
+       ;; canvas (see `on-pointer-down`)
        (when (and (dom/left-mouse? bevent)
                   (not mod?)
                   (not shift?)
                   (not @space?)
                   (not (picking-leader?))
-                  (not (just-picked?)))
+                  (not (just-picked?))
+                  (press-moves-selection? (deref refs/workspace-page-objects) selected @hover-ids))
 
          (dom/prevent-default bevent)
          (dom/stop-propagation bevent)
