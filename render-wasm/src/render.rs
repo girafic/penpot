@@ -6643,11 +6643,13 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
 }
 
 /// The most shapes the tiles of a settle pass hold on average (as the
-/// index puts them, see `TileHashMap::count_at`). A shape's fills and
-/// strokes go into the render as whole surfaces (see
-/// `draw_shape_surface_stack_into`), those of a band 4 times the pixels of
-/// those of a tile: where many shapes are small that outweighs drawing
-/// each one fewer times. Measured: the coffee aisle (~390 a tile) shows
+/// index puts them, see `TileHashMap::count_at`). Where many shapes are
+/// small, bands cost more than the tiles they replace, though they draw
+/// each shape fewer times. Why is still open: not the surfaces of a
+/// shape's fills and strokes (see `draw_shape_surface_stack_into`), as
+/// most shapes draw straight into the render, and drawing and clearing
+/// only a shape's bounds there gained nothing on the page of 3000
+/// boards. Measured: the coffee aisle (~390 a tile) shows
 /// sharp in about half the time by bands, the page of 3000 boards (3500 to
 /// 5300 a tile) took 1.4 to 2.2 times as long.
 const SETTLE_SHAPES_PER_TILE: usize = 1000;
