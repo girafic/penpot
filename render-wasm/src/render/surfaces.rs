@@ -1431,7 +1431,7 @@ impl Surfaces {
 
     /// Where the tile `offset` pixels from the top left of a pass that
     /// rendered several tiles at once lies in its `Current` (see
-    /// `RenderState::render_settle_pass`): past the margins, as a tile's
+    /// `RenderState::render_settle_band`): past the margins, as a tile's
     /// own render puts it at `TILE_DRAWABLE_RECT`.
     pub fn pass_tile_rect(&self, (x, y): (i32, i32)) -> skia::Rect {
         skia::Rect::from(IRect::from_xywh(

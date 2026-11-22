@@ -3262,10 +3262,11 @@ impl RenderState {
 
         performance::end_timed_log!("tile_cache_update", _tile_start);
 
-        // The end of a transform that changed most of the view: its visible
-        // tiles render in bands (see `render_settle_bands`), which the tiled
-        // render then finds in the cache.
-        if self.should_render_settle_pass(base_object, sync_render, settling) {
+        // A render that renews most of the view (the end of a drag, a zoom,
+        // a page that opens): its visible tiles render in bands (see
+        // `render_settle_bands`), which the tiled render then finds in the
+        // cache.
+        if self.should_render_settle_pass(base_object, sync_render) {
             self.settle_bands = self.plan_settle_bands();
         }
 
@@ -3339,16 +3340,11 @@ impl RenderState {
         })
     }
 
-    /// Whether the render after an interactive transform (`settling`)
-    /// renders its visible tiles in bands (see `render_settle_bands`). As
-    /// for `should_render_viewport_pass`, but only the tiles that hold
-    /// shapes count: the others render nothing, cached or not.
-    fn should_render_settle_pass(
-        &self,
-        base_object: Option<&Uuid>,
-        sync_render: bool,
-        settling: bool,
-    ) -> bool {
+    /// Whether a render renders its visible tiles in bands (see
+    /// `render_settle_bands`). As for `should_render_viewport_pass`, but
+    /// only the tiles that hold shapes count: the others render nothing,
+    /// cached or not.
+    fn should_render_settle_pass(&self, base_object: Option<&Uuid>, sync_render: bool) -> bool {
         let holds_shapes = |tile: &&tiles::Tile| !self.tiles.is_empty_at(**tile);
         let uncached = self
             .pending_tiles
@@ -3372,7 +3368,6 @@ impl RenderState {
             sync_render,
             base_object: base_object.is_some(),
             interactive: self.options.is_interactive_transform(),
-            settling,
             fast: self.options.is_fast_mode(),
             masked: self.viewer_masked_pass(),
             filtered: self.include_filter.is_some(),
@@ -3383,10 +3378,9 @@ impl RenderState {
         })
     }
 
-    /// The bands of the visible tiles the end of an interactive transform
-    /// left to render again (those that hold shapes, see
-    /// `render_settle_bands`), nil without any or when a row of them is too
-    /// wide (see `settle_band_rows`).
+    /// The bands of the visible tiles a render renews (those that hold
+    /// shapes, see `render_settle_bands`), nil without any or when a row of
+    /// them is too wide (see `settle_band_rows`).
     fn plan_settle_bands(&self) -> Option<SettleBands> {
         let tiles: Vec<tiles::Tile> = self
             .pending_tiles
@@ -3407,14 +3401,13 @@ impl RenderState {
         })
     }
 
-    /// Render the visible tiles that the end of an interactive transform
-    /// left to render again (see `plan_settle_bands`) in passes of bands of
-    /// rows of them, every shape once a band, and put each tile in the
-    /// cache, where the tiled render that follows finds it. Tile by tile,
-    /// each shape renders once per tile it touches, with its blur and
-    /// shadows over the margins of each: the coffee aisle took ~1.25 s to
-    /// show in full quality once its animation preview paused, and now
-    /// about half. The bands go on over frames, as many a frame as the
+    /// Render the visible tiles that a render renews (see
+    /// `plan_settle_bands`) in passes of bands of rows of them, every shape
+    /// once a band, and put each tile in the cache, where the tiled render
+    /// that follows finds it. Tile by tile, each shape renders once per
+    /// tile it touches, with its blur and shadows over the margins of each:
+    /// the coffee aisle took ~1.25 s to show in full quality once its
+    /// animation preview paused, and now about half. The bands go on over frames, as many a frame as the
     /// budget of a render allows (`max_blocking_time_ms`, one at least).
     /// Whether it stopped for the frame with some left; it drops what is
     /// left (the tiles then render one by one) when the view, the quality
@@ -6576,8 +6569,6 @@ struct PassRequest {
     masked: bool,
     /// Only some shapes render.
     filtered: bool,
-    /// The render after an interactive transform (see `settling_transform`).
-    settling: bool,
     /// Fast mode, without blur or shadows.
     fast: bool,
     visible: usize,
@@ -6612,15 +6603,14 @@ fn viewport_pass_wanted(request: PassRequest) -> bool {
     (workspace || viewer) && changes_most_tiles(request)
 }
 
-/// The workspace at the end of an interactive transform (a drag, the
-/// animation preview that rests), in full quality, when at least half of
-/// the visible tiles are to render again (see
-/// `RenderState::render_settle_bands`). Fast mode keeps no tiles.
+/// The workspace in full quality when at least half of the visible tiles
+/// are to render again (see `RenderState::render_settle_bands`): at the end
+/// of an interactive transform (a drag, the animation preview that rests),
+/// after a zoom, when a page opens. Fast mode keeps no tiles.
 fn settle_pass_wanted(request: PassRequest) -> bool {
     !request.sync_render
         && !request.base_object
         && !request.interactive
-        && request.settling
         && !request.fast
         && changes_most_tiles(request)
         && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
@@ -6634,8 +6624,9 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
 /// most shapes draw straight into the render, and drawing and clearing
 /// only a shape's bounds there gained nothing on the page of 3000
 /// boards. Measured: the coffee aisle (~390 a tile) shows
-/// sharp in about half the time by bands, the page of 3000 boards (3500 to
-/// 5300 a tile) took 1.4 to 2.2 times as long.
+/// sharp in about half the time by bands (a zoom 130 ms -> 65), the page of
+/// 3000 boards (3500 to 5300 a tile) took 1.4 to 1.8 times as long to zoom
+/// and froze 2 s once it opened.
 const SETTLE_SHAPES_PER_TILE: usize = 1000;
 
 /// The visible tiles a settle pass renders in bands (see
@@ -7701,32 +7692,32 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_a_transform_that_changed_most_tiles_renders_them_in_one_pass() {
-        let settling = PassRequest {
-            settling: true,
+    fn a_render_that_renews_most_tiles_renders_them_in_bands() {
+        // the end of a drag, a zoom, a page that opens
+        let renewing = PassRequest {
             visible: 12,
             uncached: 9,
             ..Default::default()
         };
-        assert!(settle_pass_wanted(settling));
+        assert!(settle_pass_wanted(renewing));
         assert!(settle_pass_wanted(PassRequest {
             uncached: 6,
-            ..settling
+            ..renewing
         }));
         // as many shapes as the coffee aisle holds a tile, and more
         assert!(settle_pass_wanted(PassRequest {
             shapes: 9 * 1000,
-            ..settling
+            ..renewing
         }));
         // a preview that plays keeps its own pass
-        assert!(!viewport_pass_wanted(settling));
+        assert!(!viewport_pass_wanted(renewing));
 
         let tiles = [
             (
                 "a tile or two of a drag",
                 PassRequest {
                     uncached: 5,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
@@ -7734,56 +7725,49 @@ mod tests {
                 PassRequest {
                     visible: 1,
                     uncached: 1,
-                    ..settling
-                },
-            ),
-            (
-                "a render that ends no transform",
-                PassRequest {
-                    settling: false,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "many small shapes, as 3000 boards",
                 PassRequest {
                     shapes: 9 * 3500,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "a transform that runs",
                 PassRequest {
                     interactive: true,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "fast mode",
                 PassRequest {
                     fast: true,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "a thumbnail or an export",
                 PassRequest {
                     sync_render: true,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "a board of the view mode",
                 PassRequest {
                     base_object: true,
-                    ..settling
+                    ..renewing
                 },
             ),
             (
                 "some shapes only",
                 PassRequest {
                     filtered: true,
-                    ..settling
+                    ..renewing
                 },
             ),
         ];
