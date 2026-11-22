@@ -52,6 +52,31 @@ fn draw_surface_src_rect_to_dst(
     to_canvas.restore();
 }
 
+/// Bilinear sampling without mipmaps.
+fn linear_sampling() -> skia::SamplingOptions {
+    skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None)
+}
+
+/// The sampling that shrinks `src` into `dst`. Mipmaps only where it
+/// shrinks to less than half: down to half, bilinear sampling averages the
+/// texels a mip level would, and a draw with mipmaps from a surface (a tile
+/// of `Current`) makes Skia copy it into a new mipmapped texture and build
+/// its levels first, for every tile.
+fn shrink_sampling(
+    src: skia::Rect,
+    dst: skia::Rect,
+    mipmapped: skia::SamplingOptions,
+) -> skia::SamplingOptions {
+    // A little under half, so that float noise at exactly half (zoom 100%
+    // on a screen of 2 device pixels a point) stays bilinear.
+    const HALF: f32 = 0.49;
+    if dst.width() < src.width() * HALF || dst.height() < src.height() * HALF {
+        mipmapped
+    } else {
+        linear_sampling()
+    }
+}
+
 /// Copy a rendered tile into an atlas slot. Packed slots keep a 1px border so
 /// Linear filtering on compose does not sample the neighboring cell. The slot
 /// is cleared first: it can still hold the tile it had before, which would
@@ -76,8 +101,7 @@ fn blit_drawable_into_tile_atlas_slot(
         return;
     }
 
-    let linear = skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None);
-    draw_surface_src_rect_to_dst(current, atlas_canvas, src, content, linear);
+    draw_surface_src_rect_to_dst(current, atlas_canvas, src, content, linear_sampling());
 
     atlas_canvas.save();
     atlas_canvas.clip_rect(slot, None, false);
@@ -367,7 +391,13 @@ impl DocAtlas {
             (clipped_doc_rect.height() / th) * dh,
         );
 
-        draw_surface_src_rect_to_dst(current, self.surface.canvas(), src, dst, sampling);
+        draw_surface_src_rect_to_dst(
+            current,
+            self.surface.canvas(),
+            src,
+            dst,
+            shrink_sampling(src, dst, sampling),
+        );
         Ok(())
     }
 
@@ -632,7 +662,7 @@ impl Surfaces {
 
     fn tile_atlas_sampling(&self) -> skia::SamplingOptions {
         if self.tiles.slot_size() < TILE_SIZE {
-            skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None)
+            linear_sampling()
         } else {
             self.atlas_sampling_options
         }
@@ -695,10 +725,12 @@ impl Surfaces {
         ));
         canvas.scale((s / scale, s / scale));
 
-        let sampling = skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None);
-        self.atlas
-            .surface
-            .draw(canvas, (0.0, 0.0), sampling, Some(&skia::Paint::default()));
+        self.atlas.surface.draw(
+            canvas,
+            (0.0, 0.0),
+            linear_sampling(),
+            Some(&skia::Paint::default()),
+        );
 
         canvas.restore();
     }
@@ -1429,6 +1461,9 @@ impl Surfaces {
         let sampling = self.sampling_options;
 
         // DocAtlas + tile atlas via Surface::draw (no image_snapshot sync).
+        // The doc atlas is at most 1:1 with the document, so the tile shrinks
+        // into it once the device scale passes the atlas's (see
+        // `shrink_sampling`).
         let _ = self.atlas.blit_current_drawable_into_atlas(
             gpu_state,
             &mut self.current,
@@ -2157,5 +2192,35 @@ impl TileTextureCache {
             self.removed.insert(*k);
         }
         self.is_updated = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_shrinks_into_the_doc_atlas_with_mipmaps_only_below_half() {
+        let mipmapped =
+            skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::Nearest);
+        let tile = skia::Rect::from_wh(512.0, 512.0);
+        let mipmap = |dst: skia::Rect| shrink_sampling(tile, dst, mipmapped).mipmap;
+
+        assert_eq!(mipmap(tile), skia::MipmapMode::None, "1:1");
+        assert_eq!(
+            mipmap(skia::Rect::from_wh(255.99, 256.0)),
+            skia::MipmapMode::None,
+            "half, as at zoom 100% on a screen of 2 pixels a point"
+        );
+        assert_eq!(
+            mipmap(skia::Rect::from_wh(128.0, 128.0)),
+            skia::MipmapMode::Nearest,
+            "a quarter, as at zoom 200% there"
+        );
+        assert_eq!(
+            mipmap(skia::Rect::from_wh(512.0, 100.0)),
+            skia::MipmapMode::Nearest,
+            "less than half one way"
+        );
     }
 }
