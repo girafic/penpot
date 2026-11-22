@@ -77,6 +77,29 @@ fn shrink_sampling(
     }
 }
 
+/// Draws slots of the tile atlas into `canvas`. The atlas snapshot lives
+/// for this draw only: kept past it, the next tile written into the atlas
+/// made Skia copy all of it first (copy on write), up to 4096² a frame.
+fn draw_tile_atlas(
+    atlas: &mut skia::Surface,
+    canvas: &skia::Canvas,
+    transforms: &[skia::RSXform],
+    textures: &[skia::Rect],
+    sampling: skia::SamplingOptions,
+) {
+    let atlas_image = atlas.image_snapshot();
+    canvas.draw_atlas(
+        &atlas_image,
+        transforms,
+        textures,
+        None,
+        skia::BlendMode::SrcOver,
+        sampling,
+        None,
+        None,
+    );
+}
+
 /// Copy a rendered tile into an atlas slot. Packed slots keep a 1px border so
 /// Linear filtering on compose does not sample the neighboring cell. The slot
 /// is cleared first: it can still hold the tile it had before, which would
@@ -552,7 +575,6 @@ pub struct Surfaces {
     backbuffer: skia::Surface,
     // Atlas used to keep tiles.
     tile_atlas: skia::Surface,
-    tile_atlas_image: Option<skia::Image>,
 
     tiles: TileTextureCache,
     pub atlas: DocAtlas,
@@ -622,7 +644,6 @@ impl Surfaces {
             export,
             backbuffer,
             tile_atlas,
-            tile_atlas_image: None,
             tiles,
             atlas,
             viewport_pass: None,
@@ -649,7 +670,6 @@ impl Surfaces {
         self.tiles
             .repack(self.tile_atlas.width(), self.tile_atlas.height(), slot);
         self.tile_atlas.canvas().clear(skia::Color::TRANSPARENT);
-        self.tile_atlas_image = None;
     }
 
     pub fn set_dpr(&mut self, dpr: f32) {
@@ -675,25 +695,15 @@ impl Surfaces {
         background: skia::Color,
     ) {
         self.tiles.update(viewbox, tile_viewbox);
-        if self.tiles.needs_snapshot() || self.tile_atlas_image.is_none() {
-            self.tile_atlas_image = Some(self.tile_atlas.image_snapshot());
-            self.tiles.snapshot();
-        }
-        let Some(atlas_image) = self.tile_atlas_image.as_ref() else {
-            return;
-        };
         let sampling = self.tile_atlas_sampling();
         let canvas = self.backbuffer.canvas();
         canvas.clear(background);
-        canvas.draw_atlas(
-            atlas_image,
+        draw_tile_atlas(
+            &mut self.tile_atlas,
+            canvas,
             &self.tiles.transforms,
             &self.tiles.textures,
-            None,
-            skia::BlendMode::SrcOver,
             sampling,
-            None,
-            None,
         );
     }
 
@@ -761,28 +771,17 @@ impl Surfaces {
             return;
         }
 
-        if self.tiles.needs_snapshot() || self.tile_atlas_image.is_none() {
-            self.tile_atlas_image = Some(self.tile_atlas.image_snapshot());
-            self.tiles.snapshot();
-        }
-        let Some(atlas_image) = self.tile_atlas_image.as_ref() else {
-            return;
-        };
         let sampling = self.tile_atlas_sampling();
 
         let canvas = self.backbuffer.canvas();
         canvas.save();
         canvas.reset_matrix();
-
-        canvas.draw_atlas(
-            atlas_image,
+        draw_tile_atlas(
+            &mut self.tile_atlas,
+            canvas,
             &batch.transforms,
             &batch.textures,
-            None,
-            skia::BlendMode::SrcOver,
             sampling,
-            None,
-            None,
         );
         canvas.restore();
     }
@@ -1730,7 +1729,6 @@ impl Surfaces {
     pub fn invalidate_tile_cache(&mut self) {
         self.tiles.clear();
         self.atlas.tile_doc_rects.clear();
-        self.tile_atlas_image = None;
     }
 
     pub fn gc(&mut self) {
@@ -1864,7 +1862,6 @@ impl TileAtlasTextureProvider {
 pub struct TileTextureCache {
     tile_size: f32,
     slot_size: i32,
-    is_updated: bool,
     provider: TileAtlasTextureProvider,
     transforms: Vec<skia::RSXform>,
     textures: Vec<skia::Rect>,
@@ -1889,7 +1886,6 @@ impl TileTextureCache {
         Self {
             tile_size: tiles::TILE_SIZE,
             slot_size: TILE_SIZE,
-            is_updated: false,
             provider: TileAtlasTextureProvider::new(texture_width, texture_height, TILE_SIZE),
             transforms: Vec::with_capacity(capacity),
             textures: Vec::with_capacity(capacity),
@@ -1909,7 +1905,6 @@ impl TileTextureCache {
     pub fn repack(&mut self, texture_width: i32, texture_height: i32, slot_size: i32) {
         let capacity = ((texture_width / slot_size) * (texture_height / slot_size)) as usize;
         self.slot_size = slot_size;
-        self.is_updated = true;
         self.provider = TileAtlasTextureProvider::new(texture_width, texture_height, slot_size);
         self.transforms = Vec::with_capacity(capacity);
         self.textures = Vec::with_capacity(capacity);
@@ -1925,14 +1920,6 @@ impl TileTextureCache {
                 self.provider.deallocate(tile_ref);
             }
         }
-    }
-
-    pub fn needs_snapshot(&self) -> bool {
-        self.is_updated
-    }
-
-    pub fn snapshot(&mut self) {
-        self.is_updated = false;
     }
 
     fn gc_non_visible(
@@ -2142,7 +2129,6 @@ impl TileTextureCache {
             self.removed.remove(&key);
         }
 
-        self.is_updated = true;
         tile_ref
     }
 
@@ -2172,7 +2158,6 @@ impl TileTextureCache {
             }
             self.removed.insert(key);
         }
-        self.is_updated = true;
     }
 
     pub fn remove_at(&mut self, tile: Tile, scale: f32) {
@@ -2184,20 +2169,56 @@ impl TileTextureCache {
             self.textures[tile_ref.index].set_empty();
         }
         self.removed.insert(key);
-        self.is_updated = true;
     }
 
     pub fn clear(&mut self) {
         for k in self.grid.keys() {
             self.removed.insert(*k);
         }
-        self.is_updated = true;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn color_at(surface: &mut skia::Surface, x: i32, y: i32) -> skia::Color {
+        surface
+            .peek_pixels()
+            .expect("raster pixels")
+            .get_color((x, y))
+    }
+
+    #[test]
+    fn the_next_tile_written_after_a_compose_does_not_copy_the_atlas() {
+        let mut atlas = skia::surfaces::raster_n32_premul((4, 4)).expect("atlas");
+        let mut target = skia::surfaces::raster_n32_premul((4, 4)).expect("target");
+        atlas.canvas().clear(skia::Color::RED);
+        let pixels = atlas.peek_pixels().expect("raster pixels").addr();
+
+        draw_tile_atlas(
+            &mut atlas,
+            target.canvas(),
+            &[skia::RSXform::new(1.0, 0.0, (0.0, 0.0))],
+            &[skia::Rect::from_wh(4.0, 4.0)],
+            linear_sampling(),
+        );
+        atlas.canvas().clear(skia::Color::BLUE);
+
+        assert_eq!(color_at(&mut target, 1, 1), skia::Color::RED, "composed");
+        assert_eq!(color_at(&mut atlas, 1, 1), skia::Color::BLUE, "written");
+        assert_eq!(
+            atlas.peek_pixels().expect("raster pixels").addr(),
+            pixels,
+            "written in place, not into a copy"
+        );
+
+        // A snapshot kept alive, as the compose used to keep one, makes the
+        // next write copy the atlas: what the check above would see.
+        let _kept = atlas.image_snapshot();
+        atlas.canvas().clear(skia::Color::GREEN);
+        assert_ne!(atlas.peek_pixels().expect("raster pixels").addr(), pixels);
+    }
 
     #[test]
     fn a_tile_shrinks_into_the_doc_atlas_with_mipmaps_only_below_half() {
