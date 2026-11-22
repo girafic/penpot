@@ -353,6 +353,11 @@ impl TileHashMap {
         true
     }
 
+    /// How many shapes the index puts at `tile`.
+    pub fn count_at(&self, tile: Tile) -> usize {
+        self.grid.get(&tile).map_or(0, |uuids| uuids.len())
+    }
+
     pub fn get_shapes_at(&mut self, tile: Tile) -> Option<&HashSet<Uuid>> {
         self.grid.get(&tile)
     }

@@ -955,6 +955,9 @@ pub(crate) struct RenderState {
     /// `start_render_loop`, which keeps its last frame on screen, still
     /// renders frame by frame (see `render_yields`).
     pub settling_transform: bool,
+    /// The bands of a settle pass left for the next frames (see
+    /// `render_settle_bands`).
+    settle_bands: Option<SettleBands>,
     /// GPU crops from `Backbuffer` or tile atlas keyed by shape id. Filled on full-frame completion; during
     /// drag, entries for the moved top-level selection are ensured here
     pub backbuffer_crop_cache: HashMap<Uuid, InteractiveDragCrop>,
@@ -1204,6 +1207,7 @@ impl RenderState {
             interactive_target_seeded: false,
             preserve_target_during_render: false,
             settling_transform: false,
+            settle_bands: None,
             backbuffer_crop_cache: HashMap::default(),
             moving_extrects: HashMap::default(),
             tile_atlas_flushed: false,
@@ -3178,6 +3182,9 @@ impl RenderState {
         self.surfaces.atlas.set_doc_bounds(doc_bounds);
 
         self.cache_cleared_this_render = false;
+        if self.settle_bands.take().is_some() {
+            self.surfaces.release_viewport_pass();
+        }
         let preserve_target = self.preserve_target_during_render;
         self.preserve_target_during_render = false;
         let settling = std::mem::take(&mut self.settling_transform);
@@ -3248,10 +3255,10 @@ impl RenderState {
         performance::end_timed_log!("tile_cache_update", _tile_start);
 
         // The end of a transform that changed most of the view: its visible
-        // tiles render in one pass (see `render_settle_pass`), which the
-        // tiled render below then finds in the cache.
+        // tiles render in bands (see `render_settle_bands`), which the tiled
+        // render then finds in the cache.
         if self.should_render_settle_pass(base_object, sync_render, settling) {
-            self.render_settle_pass(tree, timestamp)?;
+            self.settle_bands = self.plan_settle_bands();
         }
 
         if self.should_render_viewport_pass(base_object, sync_render) {
@@ -3325,7 +3332,7 @@ impl RenderState {
     }
 
     /// Whether the render after an interactive transform (`settling`)
-    /// renders its visible tiles in one pass (see `render_settle_pass`). As
+    /// renders its visible tiles in bands (see `render_settle_bands`). As
     /// for `should_render_viewport_pass`, but only the tiles that hold
     /// shapes count: the others render nothing, cached or not.
     fn should_render_settle_pass(
@@ -3341,6 +3348,12 @@ impl RenderState {
             .iter()
             .filter(holds_shapes)
             .count();
+        let shapes = self
+            .pending_tiles
+            .visible_uncached
+            .iter()
+            .map(|tile| self.tiles.count_at(*tile))
+            .sum();
         let cached = self
             .pending_tiles
             .visible_cached
@@ -3357,21 +3370,16 @@ impl RenderState {
             filtered: self.include_filter.is_some(),
             visible: uncached + cached,
             uncached,
+            shapes,
             ..Default::default()
         })
     }
 
-    /// Render the visible tiles that the end of an interactive transform
-    /// left to render again (those that hold shapes) in one pass, every
-    /// shape once, and put each in the tile cache, where the tiled render
-    /// that follows finds it. Tile by tile, each shape renders once per
-    /// tile it touches, with its blur and shadows over the margins of each:
-    /// the coffee aisle took ~1.25 s, in frames of 175–280 ms, to show in
-    /// full quality once its animation preview paused, and now about half
-    /// of that, in one frame. The pass covers the tiles
-    /// whole, so it goes by bands of rows of them (see `settle_band_rows`).
-    /// False when it cannot run; the tiles then render one by one.
-    fn render_settle_pass(&mut self, tree: ShapesPoolRef, timestamp: i32) -> Result<bool> {
+    /// The bands of the visible tiles the end of an interactive transform
+    /// left to render again (those that hold shapes, see
+    /// `render_settle_bands`), nil without any or when a row of them is too
+    /// wide (see `settle_band_rows`).
+    fn plan_settle_bands(&self) -> Option<SettleBands> {
         let tiles: Vec<tiles::Tile> = self
             .pending_tiles
             .visible_uncached
@@ -3379,51 +3387,89 @@ impl RenderState {
             .copied()
             .filter(|tile| !self.tiles.is_empty_at(*tile))
             .collect();
-        let Some(bounds) = tile_bounds(&tiles) else {
+        let bounds = tile_bounds(&tiles)?;
+        let band_rows = settle_band_rows(bounds, self.surfaces.margins())?;
+        Some(SettleBands {
+            tiles,
+            bounds,
+            band_rows,
+            top: bounds.y1(),
+            scale: self.get_scale(),
+            view: self.viewbox.area,
+        })
+    }
+
+    /// Render the visible tiles that the end of an interactive transform
+    /// left to render again (see `plan_settle_bands`) in passes of bands of
+    /// rows of them, every shape once a band, and put each tile in the
+    /// cache, where the tiled render that follows finds it. Tile by tile,
+    /// each shape renders once per tile it touches, with its blur and
+    /// shadows over the margins of each: the coffee aisle took ~1.25 s to
+    /// show in full quality once its animation preview paused, and now
+    /// about half. The bands go on over frames, as many a frame as the
+    /// budget of a render allows (`max_blocking_time_ms`, one at least).
+    /// Whether it stopped for the frame with some left; it drops what is
+    /// left (the tiles then render one by one) when the view, the quality
+    /// or an interactive transform came between frames.
+    fn render_settle_bands(
+        &mut self,
+        tree: ShapesPoolRef,
+        timestamp: i32,
+        allow_stop: bool,
+    ) -> Result<bool> {
+        let Some(mut plan) = self.settle_bands.take() else {
             return Ok(false);
         };
-        let Some(root) = tree.get(&Uuid::nil()) else {
+        let root_ids = tree.get(&Uuid::nil()).map(|root| root.children_ids(false));
+        let same = plan.scale == self.get_scale() && plan.view == self.viewbox.area;
+        let quiet = !self.options.is_fast_mode() && !self.options.is_interactive_transform();
+        let width = plan.bounds.columns() * tiles::TILE_SIZE as i32;
+        let height = plan.band_rows * tiles::TILE_SIZE as i32;
+        let Some(root_ids) = root_ids.filter(|_| same && quiet) else {
+            self.surfaces.release_viewport_pass();
             return Ok(false);
         };
-        let root_ids = root.children_ids(false);
-        let margins = self.surfaces.margins();
-        let Some(band_rows) = settle_band_rows(bounds, margins) else {
-            return Ok(false);
-        };
-        let width = bounds.columns() * tiles::TILE_SIZE as i32;
-        let height = band_rows * tiles::TILE_SIZE as i32;
-        let shadows = !self.options.is_fast_mode();
-        if !self.surfaces.begin_viewport_pass(width, height, shadows) {
+        if !self.surfaces.begin_viewport_pass(width, height, true) {
+            self.surfaces.release_viewport_pass();
             return Ok(false);
         }
-        performance::begin_measure!("render_settle_pass");
+        performance::begin_measure!("render_settle_bands");
 
         let saved_tile = self.current_tile.take();
         let mut rendered = Ok(());
-        for top in (bounds.y1()..=bounds.y2()).step_by(band_rows as usize) {
+        while plan.top <= plan.bounds.y2() {
             let band = tiles::TileRect(
-                bounds.x1(),
-                top,
-                bounds.x2(),
-                (top + band_rows - 1).min(bounds.y2()),
+                plan.bounds.x1(),
+                plan.top,
+                plan.bounds.x2(),
+                (plan.top + plan.band_rows - 1).min(plan.bounds.y2()),
             );
-            rendered = self.render_settle_band(tree, timestamp, &root_ids, band, &tiles);
-            if rendered.is_err() {
+            rendered = self.render_settle_band(tree, timestamp, &root_ids, band, &plan.tiles);
+            plan.top += plan.band_rows;
+            let over = performance::get_time() - timestamp > self.options.max_blocking_time_ms;
+            if rendered.is_err() || (allow_stop && over) {
                 break;
             }
         }
         self.surfaces.end_viewport_pass();
-        // at rest: the surfaces go until the next transform needs them
-        self.surfaces.release_viewport_pass();
         self.current_tile = saved_tile;
         self.pending_nodes.clear();
-        rendered?;
-        performance::end_measure!("render_settle_pass");
-        Ok(true)
+        performance::end_measure!("render_settle_bands");
+        if let Err(error) = rendered {
+            self.surfaces.release_viewport_pass();
+            return Err(error);
+        }
+        if plan.top <= plan.bounds.y2() {
+            self.settle_bands = Some(plan);
+            return Ok(true);
+        }
+        // at rest: the surfaces go until the next transform needs them
+        self.surfaces.release_viewport_pass();
+        Ok(false)
     }
 
-    /// Render the tiles of `band` in one pass (see `render_settle_pass`) and
-    /// put those of `tiles` in the tile cache.
+    /// Render the tiles of `band` in one pass (see `render_settle_bands`)
+    /// and put those of `tiles` in the tile cache.
     fn render_settle_band(
         &mut self,
         tree: ShapesPoolRef,
@@ -3623,6 +3669,11 @@ impl RenderState {
     ) -> Result<FrameType> {
         performance::begin_measure!("continue_render_loop");
         let timestamp = self.render_budget_start(timestamp);
+        if self.render_settle_bands(tree, timestamp, allow_stop)? {
+            Self::drain_partial_gpu_soft();
+            performance::end_measure!("continue_render_loop");
+            return Ok(FrameType::Partial);
+        }
         let frame_type =
             self.render_shape_tree_partial(base_object, tree, timestamp, allow_stop)?;
 
@@ -6547,6 +6598,9 @@ struct PassRequest {
     fast: bool,
     visible: usize,
     uncached: usize,
+    /// The shapes the index puts at the uncached tiles (see
+    /// `SETTLE_SHAPES_PER_TILE`).
+    shapes: usize,
 }
 
 /// Whether a render may stop between frames (see `start_render_loop`): it
@@ -6577,7 +6631,7 @@ fn viewport_pass_wanted(request: PassRequest) -> bool {
 /// The workspace at the end of an interactive transform (a drag, the
 /// animation preview that rests), in full quality, when at least half of
 /// the visible tiles are to render again (see
-/// `RenderState::render_settle_pass`). Fast mode keeps no tiles.
+/// `RenderState::render_settle_bands`). Fast mode keeps no tiles.
 fn settle_pass_wanted(request: PassRequest) -> bool {
     !request.sync_render
         && !request.base_object
@@ -6585,6 +6639,33 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
         && request.settling
         && !request.fast
         && changes_most_tiles(request)
+        && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
+}
+
+/// The most shapes the tiles of a settle pass hold on average (as the
+/// index puts them, see `TileHashMap::count_at`). A shape's fills and
+/// strokes go into the render as whole surfaces (see
+/// `draw_shape_surface_stack_into`), those of a band 4 times the pixels of
+/// those of a tile: where many shapes are small that outweighs drawing
+/// each one fewer times. Measured: the coffee aisle (~390 a tile) shows
+/// sharp in about half the time by bands, the page of 3000 boards (3500 to
+/// 5300 a tile) took 1.4 to 2.2 times as long.
+const SETTLE_SHAPES_PER_TILE: usize = 1000;
+
+/// The visible tiles a settle pass renders in bands (see
+/// `RenderState::render_settle_bands`), and how far it got.
+struct SettleBands {
+    /// The tiles, those that hold shapes.
+    tiles: Vec<tiles::Tile>,
+    /// The smallest rect of tiles that holds them.
+    bounds: tiles::TileRect,
+    /// The rows of tiles of a band.
+    band_rows: i32,
+    /// The top row of the band that renders next.
+    top: i32,
+    /// The scale and the view it renders.
+    scale: f32,
+    view: skia::Rect,
 }
 
 fn changes_most_tiles(request: PassRequest) -> bool {
@@ -6595,7 +6676,7 @@ fn changes_most_tiles(request: PassRequest) -> bool {
 }
 
 /// The pixels of a band of a settle pass (see
-/// `RenderState::render_settle_pass`), margins included, that more rows of
+/// `RenderState::render_settle_bands`), margins included, that more rows of
 /// tiles may fill. Measured on the coffee aisle: at dpr 1 one band of 3 × 3
 /// tiles took 290–350 ms, bands of 2 rows 490–610 ms; at dpr 2 bands of one
 /// row of 5 tiles took 490–500 ms, bands of 3 rows 550–570 ms.
@@ -7646,6 +7727,11 @@ mod tests {
             uncached: 6,
             ..settling
         }));
+        // as many shapes as the coffee aisle holds a tile, and more
+        assert!(settle_pass_wanted(PassRequest {
+            shapes: 9 * 1000,
+            ..settling
+        }));
         // a preview that plays keeps its own pass
         assert!(!viewport_pass_wanted(settling));
 
@@ -7669,6 +7755,13 @@ mod tests {
                 "a render that ends no transform",
                 PassRequest {
                     settling: false,
+                    ..settling
+                },
+            ),
+            (
+                "many small shapes, as 3000 boards",
+                PassRequest {
+                    shapes: 9 * 3500,
                     ..settling
                 },
             ),
