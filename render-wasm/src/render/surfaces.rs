@@ -1386,8 +1386,46 @@ impl Surfaces {
         scale: f32,
         view_doc: skia::Rect,
     ) {
+        self.draw_current_rect_into_tile_atlas(
+            skia::Rect::from(TILE_DRAWABLE_RECT),
+            tile_viewbox,
+            tile,
+            tile_rect,
+            skip_cache_surface,
+            tile_doc_rect,
+            scale,
+            view_doc,
+        );
+    }
+
+    /// Where the tile `offset` pixels from the top left of a pass that
+    /// rendered several tiles at once lies in its `Current` (see
+    /// `RenderState::render_settle_pass`): past the margins, as a tile's
+    /// own render puts it at `TILE_DRAWABLE_RECT`.
+    pub fn pass_tile_rect(&self, (x, y): (i32, i32)) -> skia::Rect {
+        skia::Rect::from(IRect::from_xywh(
+            self.margins.width + x,
+            self.margins.height + y,
+            TILE_SIZE,
+            TILE_SIZE,
+        ))
+    }
+
+    /// `draw_current_tile_into_tile_atlas` for the tile at `src` of
+    /// `Current`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_current_rect_into_tile_atlas(
+        &mut self,
+        src: skia::Rect,
+        tile_viewbox: &TileViewbox,
+        tile: &Tile,
+        tile_rect: &skia::Rect,
+        skip_cache_surface: bool,
+        tile_doc_rect: skia::Rect,
+        scale: f32,
+        view_doc: skia::Rect,
+    ) {
         let gpu_state = get_gpu_state();
-        let src = skia::Rect::from(TILE_DRAWABLE_RECT);
         let sampling = self.sampling_options;
 
         // DocAtlas + tile atlas via Surface::draw (no image_snapshot sync).

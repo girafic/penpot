@@ -3247,6 +3247,13 @@ impl RenderState {
 
         performance::end_timed_log!("tile_cache_update", _tile_start);
 
+        // The end of a transform that changed most of the view: its visible
+        // tiles render in one pass (see `render_settle_pass`), which the
+        // tiled render below then finds in the cache.
+        if self.should_render_settle_pass(base_object, sync_render, settling) {
+            self.render_settle_pass(tree, timestamp)?;
+        }
+
         if self.should_render_viewport_pass(base_object, sync_render) {
             if let Some(frame_type) = self.render_viewport_pass(base_object, tree, timestamp)? {
                 performance::end_measure!("render");
@@ -3313,7 +3320,178 @@ impl RenderState {
             filtered: self.include_filter.is_some(),
             visible: uncached + self.pending_tiles.visible_cached.len(),
             uncached,
+            ..Default::default()
         })
+    }
+
+    /// Whether the render after an interactive transform (`settling`)
+    /// renders its visible tiles in one pass (see `render_settle_pass`). As
+    /// for `should_render_viewport_pass`, but only the tiles that hold
+    /// shapes count: the others render nothing, cached or not.
+    fn should_render_settle_pass(
+        &self,
+        base_object: Option<&Uuid>,
+        sync_render: bool,
+        settling: bool,
+    ) -> bool {
+        let holds_shapes = |tile: &&tiles::Tile| !self.tiles.is_empty_at(**tile);
+        let uncached = self
+            .pending_tiles
+            .visible_uncached
+            .iter()
+            .filter(holds_shapes)
+            .count();
+        let cached = self
+            .pending_tiles
+            .visible_cached
+            .iter()
+            .filter(holds_shapes)
+            .count();
+        settle_pass_wanted(PassRequest {
+            sync_render,
+            base_object: base_object.is_some(),
+            interactive: self.options.is_interactive_transform(),
+            settling,
+            fast: self.options.is_fast_mode(),
+            masked: self.viewer_masked_pass(),
+            filtered: self.include_filter.is_some(),
+            visible: uncached + cached,
+            uncached,
+            ..Default::default()
+        })
+    }
+
+    /// Render the visible tiles that the end of an interactive transform
+    /// left to render again (those that hold shapes) in one pass, every
+    /// shape once, and put each in the tile cache, where the tiled render
+    /// that follows finds it. Tile by tile, each shape renders once per
+    /// tile it touches, with its blur and shadows over the margins of each:
+    /// the coffee aisle took ~1.25 s, in frames of 175–280 ms, to show in
+    /// full quality once its animation preview paused, and now about half
+    /// of that, in one frame. The pass covers the tiles
+    /// whole, so it goes by bands of rows of them (see `settle_band_rows`).
+    /// False when it cannot run; the tiles then render one by one.
+    fn render_settle_pass(&mut self, tree: ShapesPoolRef, timestamp: i32) -> Result<bool> {
+        let tiles: Vec<tiles::Tile> = self
+            .pending_tiles
+            .visible_uncached
+            .iter()
+            .copied()
+            .filter(|tile| !self.tiles.is_empty_at(*tile))
+            .collect();
+        let Some(bounds) = tile_bounds(&tiles) else {
+            return Ok(false);
+        };
+        let Some(root) = tree.get(&Uuid::nil()) else {
+            return Ok(false);
+        };
+        let root_ids = root.children_ids(false);
+        let margins = self.surfaces.margins();
+        let Some(band_rows) = settle_band_rows(bounds, margins) else {
+            return Ok(false);
+        };
+        let width = bounds.columns() * tiles::TILE_SIZE as i32;
+        let height = band_rows * tiles::TILE_SIZE as i32;
+        let shadows = !self.options.is_fast_mode();
+        if !self.surfaces.begin_viewport_pass(width, height, shadows) {
+            return Ok(false);
+        }
+        performance::begin_measure!("render_settle_pass");
+
+        let saved_tile = self.current_tile.take();
+        let mut rendered = Ok(());
+        for top in (bounds.y1()..=bounds.y2()).step_by(band_rows as usize) {
+            let band = tiles::TileRect(
+                bounds.x1(),
+                top,
+                bounds.x2(),
+                (top + band_rows - 1).min(bounds.y2()),
+            );
+            rendered = self.render_settle_band(tree, timestamp, &root_ids, band, &tiles);
+            if rendered.is_err() {
+                break;
+            }
+        }
+        self.surfaces.end_viewport_pass();
+        // at rest: the surfaces go until the next transform needs them
+        self.surfaces.release_viewport_pass();
+        self.current_tile = saved_tile;
+        self.pending_nodes.clear();
+        rendered?;
+        performance::end_measure!("render_settle_pass");
+        Ok(true)
+    }
+
+    /// Render the tiles of `band` in one pass (see `render_settle_pass`) and
+    /// put those of `tiles` in the tile cache.
+    fn render_settle_band(
+        &mut self,
+        tree: ShapesPoolRef,
+        timestamp: i32,
+        root_ids: &[Uuid],
+        band: tiles::TileRect,
+        tiles: &[tiles::Tile],
+    ) -> Result<()> {
+        let scale = self.get_scale();
+        let first = tiles::get_tile_rect(tiles::Tile(band.x1(), band.y1()), scale);
+        let last = tiles::get_tile_rect(tiles::Tile(band.x2(), band.y2()), scale);
+        let area = skia::Rect::from_ltrb(first.left, first.top, last.right, last.bottom);
+        let margins = self.surfaces.margins();
+        let margin_w = margins.width as f32 / scale;
+        let margin_h = margins.height as f32 / scale;
+        self.render_area = area;
+        self.render_area_with_margins = skia::Rect::from_ltrb(
+            area.left - margin_w,
+            area.top - margin_h,
+            area.right + margin_w,
+            area.bottom + margin_h,
+        );
+        self.surfaces.update_render_context(area, scale);
+        self.surfaces
+            .canvas(SurfaceId::Current)
+            .clear(self.background_color);
+        self.tile_atlas_flushed = false;
+        self.drop_shadows_ops_warmed = false;
+        self.pending_nodes
+            .extend(root_ids.iter().map(|id| NodeRenderState {
+                id: *id,
+                visited_children: false,
+                clip_bounds: None,
+                visited_mask: false,
+                mask: None,
+                flattened: false,
+            }));
+        self.render_shape_tree_partial_uncached(tree, timestamp, false, false)?;
+
+        // as `apply_render_to_final_canvas` puts a tile in the cache
+        if !self.cache_cleared_this_render {
+            if self.options.is_debug_visible() {
+                self.surfaces.clear_cache(self.background_color);
+            }
+            self.cache_cleared_this_render = true;
+        }
+        if self.tile_atlas_flushed {
+            crate::get_gpu_state().context.flush_and_submit();
+        }
+        let tile_size = tiles::TILE_SIZE as i32;
+        for tile in tiles.iter().filter(|tile| band.contains(tile)) {
+            let src = self.surfaces.pass_tile_rect((
+                (tile.x() - band.x1()) * tile_size,
+                (tile.y() - band.y1()) * tile_size,
+            ));
+            let tile_rect = self.get_aligned_tile_bounds(*tile);
+            self.surfaces.draw_current_rect_into_tile_atlas(
+                src,
+                &self.tile_viewbox,
+                tile,
+                &tile_rect,
+                !self.options.is_debug_visible(),
+                tiles::get_tile_rect(*tile, scale),
+                scale,
+                self.viewbox.area,
+            );
+        }
+        Ok(())
     }
 
     /// Render the visible area in one pass, every shape once (the shapes of
@@ -6363,6 +6541,10 @@ struct PassRequest {
     masked: bool,
     /// Only some shapes render.
     filtered: bool,
+    /// The render after an interactive transform (see `settling_transform`).
+    settling: bool,
+    /// Fast mode, without blur or shadows.
+    fast: bool,
     visible: usize,
     uncached: usize,
 }
@@ -6389,11 +6571,72 @@ fn render_yields(
 fn viewport_pass_wanted(request: PassRequest) -> bool {
     let workspace = !request.sync_render && !request.base_object && request.interactive;
     let viewer = request.sync_render && request.base_object && request.viewer_frame;
-    (workspace || viewer)
-        && !request.masked
+    (workspace || viewer) && changes_most_tiles(request)
+}
+
+/// The workspace at the end of an interactive transform (a drag, the
+/// animation preview that rests), in full quality, when at least half of
+/// the visible tiles are to render again (see
+/// `RenderState::render_settle_pass`). Fast mode keeps no tiles.
+fn settle_pass_wanted(request: PassRequest) -> bool {
+    !request.sync_render
+        && !request.base_object
+        && !request.interactive
+        && request.settling
+        && !request.fast
+        && changes_most_tiles(request)
+}
+
+fn changes_most_tiles(request: PassRequest) -> bool {
+    !request.masked
         && !request.filtered
         && request.visible >= 2
         && request.uncached * 2 >= request.visible
+}
+
+/// The pixels of a band of a settle pass (see
+/// `RenderState::render_settle_pass`), margins included, that more rows of
+/// tiles may fill. Measured on the coffee aisle: at dpr 1 one band of 3 × 3
+/// tiles took 290–350 ms, bands of 2 rows 490–610 ms; at dpr 2 bands of one
+/// row of 5 tiles took 490–500 ms, bands of 3 rows 550–570 ms.
+const SETTLE_BAND_PIXELS: i64 = 4 * 1024 * 1024;
+
+/// The pixels of the widest band, of a single row of tiles, that a settle
+/// pass renders: 15 tiles, an 8K view; the surfaces of a wider one would
+/// take too much of the GPU's memory.
+const SETTLE_ROW_MAX_PIXELS: i64 = 8 * 1024 * 1024;
+
+/// The smallest rect of tiles that holds `tiles`, nil without any.
+fn tile_bounds(tiles: &[tiles::Tile]) -> Option<tiles::TileRect> {
+    let first = tiles.first()?;
+    Some(tiles.iter().fold(
+        tiles::TileRect(first.x(), first.y(), first.x(), first.y()),
+        |rect, tile| {
+            tiles::TileRect(
+                rect.x1().min(tile.x()),
+                rect.y1().min(tile.y()),
+                rect.x2().max(tile.x()),
+                rect.y2().max(tile.y()),
+            )
+        },
+    ))
+}
+
+/// The rows of tiles of `bounds` that each band of a settle pass renders:
+/// one, and more while they fit, with the `margins` round them, in
+/// `SETTLE_BAND_PIXELS`, spread evenly over the bands. Nil when a row is
+/// wider than `SETTLE_ROW_MAX_PIXELS` allows.
+fn settle_band_rows(bounds: tiles::TileRect, margins: skia::ISize) -> Option<i32> {
+    let tile = tiles::TILE_SIZE as i64;
+    let width = bounds.columns() as i64 * tile + 2 * margins.width as i64;
+    let margin = 2 * margins.height as i64;
+    let rows = bounds.rows() as i64;
+    if rows < 1 || width * (tile + margin) > SETTLE_ROW_MAX_PIXELS {
+        return None;
+    }
+    let fit = ((SETTLE_BAND_PIXELS / width - margin) / tile).max(1);
+    let bands = (rows + fit - 1) / fit;
+    Some(((rows + bands - 1) / bands) as i32)
 }
 
 #[cfg(test)]
@@ -7388,6 +7631,129 @@ mod tests {
         for (what, request) in tiles {
             assert!(!viewport_pass_wanted(request), "{what}");
         }
+    }
+
+    #[test]
+    fn the_end_of_a_transform_that_changed_most_tiles_renders_them_in_one_pass() {
+        let settling = PassRequest {
+            settling: true,
+            visible: 12,
+            uncached: 9,
+            ..Default::default()
+        };
+        assert!(settle_pass_wanted(settling));
+        assert!(settle_pass_wanted(PassRequest {
+            uncached: 6,
+            ..settling
+        }));
+        // a preview that plays keeps its own pass
+        assert!(!viewport_pass_wanted(settling));
+
+        let tiles = [
+            (
+                "a tile or two of a drag",
+                PassRequest {
+                    uncached: 5,
+                    ..settling
+                },
+            ),
+            (
+                "a single tile",
+                PassRequest {
+                    visible: 1,
+                    uncached: 1,
+                    ..settling
+                },
+            ),
+            (
+                "a render that ends no transform",
+                PassRequest {
+                    settling: false,
+                    ..settling
+                },
+            ),
+            (
+                "a transform that runs",
+                PassRequest {
+                    interactive: true,
+                    ..settling
+                },
+            ),
+            (
+                "fast mode",
+                PassRequest {
+                    fast: true,
+                    ..settling
+                },
+            ),
+            (
+                "a thumbnail or an export",
+                PassRequest {
+                    sync_render: true,
+                    ..settling
+                },
+            ),
+            (
+                "a board of the view mode",
+                PassRequest {
+                    base_object: true,
+                    ..settling
+                },
+            ),
+            (
+                "some shapes only",
+                PassRequest {
+                    filtered: true,
+                    ..settling
+                },
+            ),
+        ];
+        for (what, request) in tiles {
+            assert!(!settle_pass_wanted(request), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_settle_pass_goes_by_bands_that_fit_its_surface() {
+        let margins = skia::ISize::new(256, 256);
+        // a MacBook at dpr 2, 7 × 5 tiles: a band a row
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(0, 0, 6, 4), margins),
+            Some(1)
+        );
+        // a smaller view, 3 × 3 tiles: one band
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(0, 0, 2, 2), margins),
+            Some(3)
+        );
+        // 4 rows where 3 fit: two bands of 2, not 3 and 1
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(0, 0, 2, 3), margins),
+            Some(2)
+        );
+        // a few tiles: one band
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(2, -1, 3, 0), margins),
+            Some(2)
+        );
+        // a row of 15 tiles, an 8K view, still renders in one, one of 16 not
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(0, 0, 14, 2), margins),
+            Some(1)
+        );
+        assert_eq!(
+            settle_band_rows(tiles::TileRect(0, 0, 15, 2), margins),
+            None
+        );
+    }
+
+    #[test]
+    fn a_settle_pass_covers_the_tiles_it_renders() {
+        assert_eq!(tile_bounds(&[]), None);
+        assert_eq!(
+            tile_bounds(&[tiles::Tile(3, -1), tiles::Tile(-2, 4), tiles::Tile(0, 0)]),
+            Some(tiles::TileRect(-2, -1, 3, 4))
+        );
     }
 
     #[test]
