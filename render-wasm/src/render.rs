@@ -760,6 +760,19 @@ fn view_clip_path(shape: &Shape, projection: &Matrix) -> Option<skia::Path> {
     (shown.len() >= 3).then(|| skia::Path::polygon(&shown, true, None, None))
 }
 
+/// How far a clip reaches past its edges, device px (see
+/// `RenderState::apply_clip_stack_to_surfaces`). It clips hard (no
+/// antialiasing): a pixel an edge crosses shows what is clipped in full or
+/// not at all, and it does when the edge leaves at least 5 % of it inside,
+/// so the antialiased edges of what is clipped stay. Half a pixel put the
+/// centre of the pixel just outside an edge on a pixel border (a board at
+/// x 0 at any zoom, every board at a zoom of 100 %) right on the clip, and
+/// rounding decided whether a layer spilling over showed a row or a column
+/// more there: the ceiling of the coffee aisle a row above its board, and,
+/// as tiles and the passes of bands of them have their origins apart and
+/// rounded apart, a column of a 3D pack past its left edge (x 0) by bands.
+const CLIP_OUTSET_PX: f32 = 0.45;
+
 /// The clip of a board, `bounds` in the space `transform` draws, when its
 /// tilt brings it to the viewer: what shows of its box (see
 /// `tilt::visible_polygon`), its corners square, as a path of that space
@@ -1308,7 +1321,7 @@ impl RenderState {
     /// `clip_bounds` with what of the layer `id` of a 3D space its `cuts`
     /// keep (see `sort_z_index_cut`): each a half of the plane it draws in,
     /// through its tilts, the walk at `scale` (the clip outsets its rects
-    /// by half a pixel: the two parts of a layer meet without a seam).
+    /// by `CLIP_OUTSET_PX`: the two parts of a layer meet without a seam).
     fn with_cuts(
         &mut self,
         tree: ShapesPoolRef,
@@ -1329,7 +1342,7 @@ impl RenderState {
         let extent = 4.0 * r.width().max(r.height()) + 4000.0;
         let mut stack = clip_bounds.unwrap_or_default();
         for cut in cuts {
-            let (bounds, local) = cut.half_plane(extent, 0.5 / scale);
+            let (bounds, local) = cut.half_plane(extent, CLIP_OUTSET_PX / scale);
             let transform = match projection {
                 Some(projection) => Matrix::concat(&projection, &local),
                 None => local,
@@ -2076,9 +2089,9 @@ impl RenderState {
                 s.canvas().concat(transform);
             });
 
-            // Outset clip by ~0.5 to include edge pixels that
-            // aliased clip misclassifies as outside (causing artifacts).
-            let outset = 0.5 / scale;
+            // Outset the hard clip to include the edge pixels it would
+            // otherwise cut off (see `CLIP_OUTSET_PX`).
+            let outset = CLIP_OUTSET_PX / scale;
             bounds.outset((outset, outset));
 
             // Hard clip edge (antialias = false) to avoid alpha seam when clipping
