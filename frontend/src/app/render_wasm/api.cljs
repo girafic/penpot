@@ -2290,9 +2290,15 @@
   "Enter interactive transform mode (drag / resize / rotate). Enables
    fast-mode effect skipping in the renderer and activates an atlas
    backdrop so tiles do not appear sequentially or flicker while the
-   gesture is in progress."
+   gesture is in progress.
+
+   A render still on its way stops: the transform renders from its own
+   first frame. The full-quality render after a paused animation preview
+   takes a while in a big scene; when the preview played again, its tiles
+   went on first."
   []
   (when (initialized?)
+    (stop-progressive-render!)
     (h/call wasm/internal-module "_set_modifiers_start")))
 
 (defn set-modifiers-end

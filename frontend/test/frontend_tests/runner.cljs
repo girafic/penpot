@@ -139,6 +139,7 @@
    [frontend-tests.render-wasm.text-editor-content-range-test]
    [frontend-tests.render-wasm.text-paste-test]
    [frontend-tests.render-wasm.text-units-serializer-test]
+   [frontend-tests.render-wasm.transform-start-test]
    [frontend-tests.render-wasm.unit-outlines-test]
    [frontend-tests.render-wasm.webgl-test]
    [frontend-tests.router-test]
@@ -418,6 +419,7 @@
    'frontend-tests.render-wasm.text-paste-test
    'frontend-tests.render-wasm.text-units-serializer-test
    'frontend-tests.render-wasm.readback-test
+   'frontend-tests.render-wasm.transform-start-test
    'frontend-tests.render-wasm.unit-outlines-test
    'frontend-tests.render-wasm.webgl-test
    'frontend-tests.browser-history-test
