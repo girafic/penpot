@@ -72,6 +72,17 @@
       (t/is (false? (render-passes/settle-bands? 2)) "bands=2: none"))
     (finally (forget!))))
 
+(t/deftest a-phone-or-a-tablet-renders-shorter-frames
+  (with-redefs [touch/phone?  (constantly false)
+                touch/tablet? (constantly false)]
+    (t/is (nil? (render-passes/frame-budget-ms)) "a computer keeps the renderer's"))
+  (with-redefs [touch/phone?  (constantly true)
+                touch/tablet? (constantly false)]
+    (t/is (= 12 (render-passes/frame-budget-ms)) "a phone"))
+  (with-redefs [touch/phone?  (constantly false)
+                touch/tablet? (constantly true)]
+    (t/is (= 12 (render-passes/frame-budget-ms)) "a tablet")))
+
 (t/deftest the-options-choose-for-this-device
   (forget!)
   (thd/with-dom

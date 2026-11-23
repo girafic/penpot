@@ -20,8 +20,9 @@
   not in the profile (see the options of the settings). The renderer
   takes it when it starts, the next time a file opens.
 
-  And whether the renderer renders a view it renews in bands, the
-  device's own choice (see `settle-bands?`)."
+  And whether the renderer renders a view it renews in bands, and how
+  long it renders a frame, the device's own choices (see
+  `settle-bands?` and `frame-budget-ms`)."
   (:require
    [app.util.storage :as storage]
    [app.util.touch :as touch]))
@@ -76,3 +77,20 @@
     1 true
     2 false
     (not (or (touch/phone?) (touch/tablet?)))))
+
+(def ^:private handheld-frame-budget-ms
+  "How long the renderer renders a frame on a phone or a tablet, ms (32
+  elsewhere, see render-wasm `RenderOptions::set_max_blocking_time_ms`).
+  The budget counts the time of the CPU only, and on an iPad a frame of
+  32 ms of it took up to 320 ms. With 12 the longest frame of a zoom to
+  fit of the coffee aisle took 120 to 210 ms (250 to 320 with 32); it
+  opened as soon, and a zoom to 100 % took as long."
+  12)
+
+(defn frame-budget-ms
+  "How long the renderer renders a frame on this device, ms, nil for its
+  own budget (a computer): shorter on a phone or a tablet (see
+  `handheld-frame-budget-ms`)."
+  []
+  (when (or (touch/phone?) (touch/tablet?))
+    handheld-frame-budget-ms))

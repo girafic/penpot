@@ -51,6 +51,16 @@ pub extern "C" fn set_render_options(debug: u32, dpr: f32) -> Result<()> {
     Ok(())
 }
 
+/// The budget of a frame, ms (see `RenderOptions::set_max_blocking_time_ms`):
+/// shorter on a phone or a tablet (`render-passes/frame-budget-ms` in the
+/// frontend), or as the `max_blocking_time_ms` param of a measure asks.
+#[no_mangle]
+#[wasm_error]
+pub extern "C" fn set_max_blocking_time_ms(ms: i32) -> Result<()> {
+    get_render_state().options.set_max_blocking_time_ms(ms);
+    Ok(())
+}
+
 #[no_mangle]
 #[wasm_error]
 pub extern "C" fn set_canvas_background(raw_color: u32) -> Result<()> {

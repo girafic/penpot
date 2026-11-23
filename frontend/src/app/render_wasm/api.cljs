@@ -2555,7 +2555,8 @@
           css-h      (mth/max 1 css-h)
           params     {:antialias_threshold              (wasm-get-numeric-value :antialias_threshold)
                       :viewport_interest_area_threshold (wasm-get-numeric-value :viewport_interest_area_threshold)
-                      :max_blocking_time_ms             (wasm-get-numeric-value :max_blocking_time_ms)
+                      :max_blocking_time_ms             (or (wasm-get-numeric-value :max_blocking_time_ms)
+                                                            (render-passes/frame-budget-ms))
                       :node_batch_threshold             (wasm-get-numeric-value :node_batch_threshold)
                       :blur_downscale_threshold         (wasm-get-numeric-value :blur_downscale_threshold)}
           result     (webgl/init-context canvas {:module     wasm/internal-module

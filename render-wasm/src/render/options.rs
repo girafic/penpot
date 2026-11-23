@@ -153,6 +153,17 @@ impl RenderOptions {
         self.flags & SHOW_WASM_INFO == SHOW_WASM_INFO
     }
 
+    /// How long a frame may render before it stops for the next one, ms
+    /// (positive only; `MAX_BLOCKING_TIME_MS` otherwise): the frontend gives
+    /// a phone or a tablet a shorter budget (see `set_max_blocking_time_ms`
+    /// in `main`). The budget counts the time of the CPU only, and on an
+    /// iPad a frame of 32 ms of it took up to 320 ms.
+    pub fn set_max_blocking_time_ms(&mut self, ms: i32) {
+        if ms > 0 {
+            self.max_blocking_time_ms = ms;
+        }
+    }
+
     /// Whether a render that renews most of the view renders it in bands
     /// (see `RenderState::render_settle_bands`): not on a phone or a
     /// tablet, which the frontend tells. A band renders in one go, and an
@@ -174,6 +185,17 @@ mod tests {
         assert_eq!(options.draw_on_cache(), DrawOnCache::No);
         options.flags = DEBUG_VISIBLE;
         assert_eq!(options.draw_on_cache(), DrawOnCache::Yes);
+    }
+
+    #[test]
+    fn a_frame_takes_the_budget_it_is_given() {
+        let mut options = RenderOptions::default();
+        assert_eq!(options.max_blocking_time_ms, 32);
+        options.set_max_blocking_time_ms(12);
+        assert_eq!(options.max_blocking_time_ms, 12);
+        options.set_max_blocking_time_ms(0);
+        options.set_max_blocking_time_ms(-5);
+        assert_eq!(options.max_blocking_time_ms, 12, "none or less");
     }
 
     #[test]
