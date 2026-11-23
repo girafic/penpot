@@ -3437,6 +3437,7 @@ impl RenderState {
             bounds,
             band_rows,
             top: bounds.y1(),
+            walk: None,
             scale: self.get_scale(),
             view: self.viewbox.area,
         })
@@ -3448,11 +3449,15 @@ impl RenderState {
     /// that follows finds it. Tile by tile, each shape renders once per
     /// tile it touches, with its blur and shadows over the margins of each:
     /// the coffee aisle took ~1.25 s to show in full quality once its
-    /// animation preview paused, and now about half. The bands go on over frames, as many a frame as the
-    /// budget of a render allows (`max_blocking_time_ms`, one at least).
-    /// Whether it stopped for the frame with some left; it drops what is
-    /// left (the tiles then render one by one) when the view, the quality
-    /// or an interactive transform came between frames.
+    /// animation preview paused, and now about half. The bands go on over
+    /// frames, as far a frame as the budget of a render allows
+    /// (`max_blocking_time_ms`): a band stops between two shapes as the
+    /// walk of a tile does, and goes on in the next frame on its surfaces,
+    /// kept as they were (a band of the coffee aisle took 300 to 600 ms,
+    /// a frame that froze the workspace). Whether it stopped for the frame
+    /// with some left; it drops what is left (the tiles then render one by
+    /// one) when the view, the quality or an interactive transform came
+    /// between frames.
     fn render_settle_bands(
         &mut self,
         tree: ShapesPoolRef,
@@ -3471,6 +3476,11 @@ impl RenderState {
             self.surfaces.release_viewport_pass();
             return Ok(false);
         };
+        // a band a frame stopped in goes on on its surfaces, and starts
+        // again when they went (see `set_modifiers_end`)
+        if !self.surfaces.has_viewport_pass() {
+            plan.walk = None;
+        }
         if !self.surfaces.begin_viewport_pass(width, height, true) {
             self.surfaces.release_viewport_pass();
             return Ok(false);
@@ -3486,10 +3496,29 @@ impl RenderState {
                 plan.bounds.x2(),
                 (plan.top + plan.band_rows - 1).min(plan.bounds.y2()),
             );
-            rendered = self.render_settle_band(tree, timestamp, &root_ids, band, &plan.tiles);
+            let walk = plan.walk.take();
+            match self.render_settle_band(
+                tree,
+                timestamp,
+                &root_ids,
+                band,
+                &plan.tiles,
+                walk,
+                allow_stop,
+            ) {
+                Ok(true) => {}
+                Ok(false) => {
+                    plan.walk = Some(std::mem::take(&mut self.pending_nodes));
+                    break;
+                }
+                Err(error) => {
+                    rendered = Err(error);
+                    break;
+                }
+            }
             plan.top += plan.band_rows;
             let over = performance::get_time() - timestamp > self.options.max_blocking_time_ms;
-            if rendered.is_err() || (allow_stop && over) {
+            if allow_stop && over {
                 break;
             }
         }
@@ -3511,7 +3540,11 @@ impl RenderState {
     }
 
     /// Render the tiles of `band` in one pass (see `render_settle_bands`)
-    /// and put those of `tiles` in the tile cache.
+    /// and put those of `tiles` in the tile cache. With `allow_stop` the
+    /// walk stops once the budget of the frame is spent: false, the
+    /// shapes left to walk in `pending_nodes`, for the next frame to go on
+    /// with them as its `walk` (the surfaces hold the band so far).
+    #[allow(clippy::too_many_arguments)]
     fn render_settle_band(
         &mut self,
         tree: ShapesPoolRef,
@@ -3519,7 +3552,9 @@ impl RenderState {
         root_ids: &[Uuid],
         band: tiles::TileRect,
         tiles: &[tiles::Tile],
-    ) -> Result<()> {
+        walk: Option<Vec<NodeRenderState>>,
+        allow_stop: bool,
+    ) -> Result<bool> {
         let scale = self.get_scale();
         let first = tiles::get_tile_rect(tiles::Tile(band.x1(), band.y1()), scale);
         let last = tiles::get_tile_rect(tiles::Tile(band.x2(), band.y2()), scale);
@@ -3534,21 +3569,29 @@ impl RenderState {
             area.right + margin_w,
             area.bottom + margin_h,
         );
-        self.surfaces.update_render_context(area, scale);
-        self.surfaces
-            .canvas(SurfaceId::Current)
-            .clear(self.background_color);
-        self.tile_atlas_flushed = false;
-        self.pending_nodes
-            .extend(root_ids.iter().map(|id| NodeRenderState {
-                id: *id,
-                visited_children: false,
-                clip_bounds: None,
-                visited_mask: false,
-                mask: None,
-                flattened: false,
-            }));
-        self.render_shape_tree_partial_uncached(tree, timestamp, false, false)?;
+        if let Some(walk) = walk {
+            self.pending_nodes = walk;
+        } else {
+            self.surfaces.update_render_context(area, scale);
+            self.surfaces
+                .canvas(SurfaceId::Current)
+                .clear(self.background_color);
+            self.tile_atlas_flushed = false;
+            self.pending_nodes
+                .extend(root_ids.iter().map(|id| NodeRenderState {
+                    id: *id,
+                    visited_children: false,
+                    clip_bounds: None,
+                    visited_mask: false,
+                    mask: None,
+                    flattened: false,
+                }));
+        }
+        let (_, stopped) =
+            self.render_shape_tree_partial_uncached(tree, timestamp, allow_stop, false)?;
+        if stopped {
+            return Ok(false);
+        }
 
         // as `apply_render_to_final_canvas` puts a tile in the cache
         if !self.cache_cleared_this_render {
@@ -3578,7 +3621,7 @@ impl RenderState {
                 self.viewbox.area,
             );
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Render the visible area in one pass, every shape once (the shapes of
@@ -6695,6 +6738,8 @@ struct SettleBands {
     band_rows: i32,
     /// The top row of the band that renders next.
     top: i32,
+    /// The shapes left to walk of that band, when a frame stopped in it.
+    walk: Option<Vec<NodeRenderState>>,
     /// The scale and the view it renders.
     scale: f32,
     view: skia::Rect,

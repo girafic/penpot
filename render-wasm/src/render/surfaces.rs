@@ -859,6 +859,12 @@ impl Surfaces {
         true
     }
 
+    /// Whether the surfaces of a viewport pass are made (see
+    /// `begin_viewport_pass`), with what the last pass drew on them.
+    pub fn has_viewport_pass(&self) -> bool {
+        self.viewport_pass.is_some()
+    }
+
     /// Swap the tile-sized surfaces back after a viewport pass.
     pub fn end_viewport_pass(&mut self) {
         self.swap_viewport_pass();
