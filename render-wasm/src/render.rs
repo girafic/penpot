@@ -3610,7 +3610,7 @@ impl RenderState {
             self.surfaces.draw_current_tile_into_backbuffer(
                 &viewport,
                 self.background_color,
-                surfaces::DrawOnCache::Yes,
+                self.options.draw_on_cache(),
             );
         }
         self.surfaces.end_viewport_pass();
@@ -5829,15 +5829,10 @@ impl RenderState {
                             // During drag, avoid snapshot-based caching. Draw Current directly
                             // into Target (and Cache, for the debug views) to reduce stalls,
                             // where the atlas and the one-pass render put the tile.
-                            let draw_on_cache = if self.options.is_debug_visible() {
-                                surfaces::DrawOnCache::Yes
-                            } else {
-                                surfaces::DrawOnCache::No
-                            };
                             self.surfaces.draw_current_tile_into_backbuffer(
                                 &tiles::tile_screen_rect(current_tile, self.viewbox.get_offset()),
                                 self.background_color,
-                                draw_on_cache,
+                                self.options.draw_on_cache(),
                             );
                         } else {
                             self.apply_render_to_final_canvas()?;

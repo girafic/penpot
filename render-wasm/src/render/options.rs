@@ -1,3 +1,5 @@
+use super::surfaces::DrawOnCache;
+
 // Render options flags
 const DEBUG_VISIBLE: u32 = 0x01;
 const PROFILE_REBUILD_TILES: u32 = 0x02;
@@ -69,6 +71,17 @@ impl RenderOptions {
         self.flags & DEBUG_VISIBLE == DEBUG_VISIBLE
     }
 
+    /// Whether a render that draws straight into the backbuffer (a tile while
+    /// a transform is on, the one-pass render of the viewport) draws into
+    /// Cache too: only the debug views read it.
+    pub fn draw_on_cache(&self) -> DrawOnCache {
+        if self.is_debug_visible() {
+            DrawOnCache::Yes
+        } else {
+            DrawOnCache::No
+        }
+    }
+
     pub fn is_profile_rebuild_tiles(&self) -> bool {
         self.flags & PROFILE_REBUILD_TILES == PROFILE_REBUILD_TILES
     }
@@ -135,5 +148,18 @@ impl RenderOptions {
 
     pub fn show_wasm_info(&self) -> bool {
         self.flags & SHOW_WASM_INFO == SHOW_WASM_INFO
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_debug_views_draw_into_the_cache() {
+        let mut options = RenderOptions::default();
+        assert_eq!(options.draw_on_cache(), DrawOnCache::No);
+        options.flags = DEBUG_VISIBLE;
+        assert_eq!(options.draw_on_cache(), DrawOnCache::Yes);
     }
 }
