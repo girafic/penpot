@@ -3227,6 +3227,25 @@ impl RenderState {
         }
     }
 
+    /// Start the render on its way again in the next frame, as frames
+    /// render it, keeping its last frame on screen till then (see
+    /// `render_yields`): tiles it lists to render, or rendered and put in
+    /// the cache already, were invalidated outside an interactive
+    /// transform (the modifiers of an animation that paused cleaned). It
+    /// would go on with the tiles it listed and the bands it planned as
+    /// they were, render none of those it rendered already again, and
+    /// leave holes where the cache lost them. Nothing to do without a
+    /// render on its way.
+    pub fn restart_render_on_its_way(&mut self) {
+        let on_its_way = self.settle_bands.is_some()
+            || self.current_tile.is_some()
+            || !self.pending_tiles.list.is_empty();
+        if on_its_way {
+            self.preserve_target_during_render = true;
+            self.settling_transform = true;
+        }
+    }
+
     pub fn start_render_loop(
         &mut self,
         base_object: Option<&Uuid>,

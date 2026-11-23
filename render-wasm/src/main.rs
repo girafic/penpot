@@ -1050,6 +1050,8 @@ pub extern "C" fn clean_modifiers() -> Result<()> {
         // here is redundant and doubles the per-emission cost.
         if !prev_modifier_ids.is_empty() && !render_state.options.is_interactive_transform() {
             render_state.update_tiles_shapes(&prev_modifier_ids, &state.shapes)?;
+            // as no shape was touched, nothing else starts it again
+            render_state.restart_render_on_its_way();
         }
     });
     Ok(())
