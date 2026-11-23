@@ -167,8 +167,10 @@
         reaches? (fn [id]
                    (or (contains? selected id)
                        (some #(contains? selected %) (cfh/get-parent-ids objects id))))]
-    (boolean (or (not-any? apart? selected)
-                 (some reaches? hover-ids)))))
+    ;; the shapes at the pointer first: `apart?` projects each selected
+    ;; one and walks all it holds
+    (boolean (or (some reaches? hover-ids)
+                 (not-any? apart? selected)))))
 
 (defn on-move-selected
   [hover hover-ids selected space? z? read-only?]
