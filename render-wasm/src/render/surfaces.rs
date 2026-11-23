@@ -52,6 +52,56 @@ fn draw_surface_src_rect_to_dst(
     to_canvas.restore();
 }
 
+/// `draw_surface_src_rect_to_dst` for a draw that shrinks with mipmaps (see
+/// `shrink_sampling`), from a snapshot of `src` alone (see
+/// `mip_source_bounds`): Skia copies the whole source of a draw with
+/// mipmaps into a new texture and builds its levels first, once a draw, and
+/// the source is `Current`, as big as a band of a settle pass (up to ~4 M
+/// pixels), for every tile the band puts in the cache.
+fn draw_surface_src_rect_mipmapped(
+    from: &mut skia::Surface,
+    to_canvas: &skia::Canvas,
+    src: skia::Rect,
+    dst: skia::Rect,
+    sampling: skia::SamplingOptions,
+) {
+    if src.is_empty() || dst.is_empty() {
+        return;
+    }
+    let bounds = mip_source_bounds(src, IRect::from_wh(from.width(), from.height()));
+    let Some(image) = from.image_snapshot_with_bounds(bounds) else {
+        draw_surface_src_rect_to_dst(from, to_canvas, src, dst, sampling);
+        return;
+    };
+    let src = src.with_offset((-bounds.left as f32, -bounds.top as f32));
+    to_canvas.save();
+    to_canvas.clip_rect(dst, None, false);
+    to_canvas.draw_image_rect_with_sampling_options(
+        &image,
+        Some((&src, skia::canvas::SrcRectConstraint::Fast)),
+        dst,
+        sampling,
+        &skia::Paint::default(),
+    );
+    to_canvas.restore();
+}
+
+/// The pixels of a surface of `surface` bounds that a draw of `src` with
+/// mipmaps takes: `src` and round it out to the grid its mip levels average
+/// on (up to 64 pixels a texel, past what a tile shrinks to), as they lie
+/// in all of the surface, so that the draw shows what it would from all of
+/// it.
+fn mip_source_bounds(src: skia::Rect, surface: IRect) -> IRect {
+    const GRID: f32 = 64.0;
+    let bounds = IRect::from_ltrb(
+        ((src.left / GRID).floor() * GRID) as i32,
+        ((src.top / GRID).floor() * GRID) as i32,
+        ((src.right / GRID).ceil() * GRID) as i32,
+        ((src.bottom / GRID).ceil() * GRID) as i32,
+    );
+    IRect::intersect(&bounds, &surface).unwrap_or(bounds)
+}
+
 /// A surface only the debug views draw on and read (Cache, Debug): as big as
 /// `target` while they show, a pixel otherwise. Debug views or not, Cache
 /// was made at the size the canvas starts at, and Debug at the size of the
@@ -429,13 +479,12 @@ impl DocAtlas {
             (clipped_doc_rect.height() / th) * dh,
         );
 
-        draw_surface_src_rect_to_dst(
-            current,
-            self.surface.canvas(),
-            src,
-            dst,
-            shrink_sampling(src, dst, sampling),
-        );
+        let sampling = shrink_sampling(src, dst, sampling);
+        if sampling.mipmap == skia::MipmapMode::None {
+            draw_surface_src_rect_to_dst(current, self.surface.canvas(), src, dst, sampling);
+        } else {
+            draw_surface_src_rect_mipmapped(current, self.surface.canvas(), src, dst, sampling);
+        }
         Ok(())
     }
 
@@ -2288,6 +2337,80 @@ mod tests {
         let _kept = atlas.image_snapshot();
         atlas.canvas().clear(skia::Color::GREEN);
         assert_ne!(atlas.peek_pixels().expect("raster pixels").addr(), pixels);
+    }
+
+    #[test]
+    fn a_tile_shrinks_with_mipmaps_from_its_own_pixels_as_from_all_of_its_surface() {
+        // a band of tiles with margins, as a settle pass renders it
+        let mut band = skia::surfaces::raster_n32_premul((640, 320)).expect("band");
+        for (i, color) in [skia::Color::RED, skia::Color::BLUE, skia::Color::GREEN]
+            .iter()
+            .enumerate()
+        {
+            let mut paint = skia::Paint::default();
+            paint.set_color(*color);
+            band.canvas().draw_circle(
+                (100.0 + 190.0 * i as f32, 150.0 + 30.0 * i as f32),
+                70.0,
+                &paint,
+            );
+        }
+        let mipmapped =
+            skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::Nearest);
+        // the middle tile, a quarter of its size
+        let src = skia::Rect::from_xywh(250.0, 70.0, 128.0, 160.0);
+        let dst = skia::Rect::from_xywh(4.0, 4.0, 32.0, 40.0);
+        let draw = |mipmapped_draw: bool| {
+            let mut band = band.clone();
+            let mut out = skia::surfaces::raster_n32_premul((40, 48)).expect("out");
+            out.canvas().clear(skia::Color::TRANSPARENT);
+            if mipmapped_draw {
+                draw_surface_src_rect_mipmapped(&mut band, out.canvas(), src, dst, mipmapped);
+            } else {
+                draw_surface_src_rect_to_dst(&mut band, out.canvas(), src, dst, mipmapped);
+            }
+            out
+        };
+        let (mut whole, mut own) = (draw(false), draw(true));
+        let (whole, own) = (
+            whole.peek_pixels().expect("pixels"),
+            own.peek_pixels().expect("pixels"),
+        );
+        for y in 0..48 {
+            for x in 0..40 {
+                assert_eq!(
+                    whole.get_color((x, y)),
+                    own.get_color((x, y)),
+                    "at {x}, {y}"
+                );
+            }
+        }
+        assert_ne!(own.get_color((20, 24)), skia::Color::TRANSPARENT, "it drew");
+        assert_eq!(
+            own.get_color((2, 2)),
+            skia::Color::TRANSPARENT,
+            "within dst"
+        );
+    }
+
+    #[test]
+    fn a_mipmapped_draw_takes_its_source_on_the_grid_of_the_mip_levels() {
+        let surface = IRect::from_wh(1024, 640);
+        assert_eq!(
+            mip_source_bounds(skia::Rect::from_xywh(256.0, 256.0, 512.0, 128.0), surface),
+            IRect::from_ltrb(256, 256, 768, 384),
+            "a tile on the grid"
+        );
+        assert_eq!(
+            mip_source_bounds(skia::Rect::from_ltrb(250.5, 70.2, 378.0, 230.0), surface),
+            IRect::from_ltrb(192, 64, 384, 256),
+            "rounded out to it"
+        );
+        assert_eq!(
+            mip_source_bounds(skia::Rect::from_ltrb(980.0, 600.0, 1024.0, 640.0), surface),
+            IRect::from_ltrb(960, 576, 1024, 640),
+            "within the surface"
+        );
     }
 
     #[test]
