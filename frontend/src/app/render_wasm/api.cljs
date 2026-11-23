@@ -2443,7 +2443,9 @@
     (and (contains? cf/flags :render-wasm-info)
          (not (dwam/canvas-in-window? @st/state))
          (not= :viewer (dm/get-in @st/state [:route :data :name])))
-    (bit-or 2r00000000000000000000000000001000)))
+    (bit-or 2r00000000000000000000000000001000)
+    (not (render-passes/settle-bands? (wasm-get-numeric-value :bands)))
+    (bit-or 2r00000000000000000000000000010000)))
 
 (defn set-render-options!
   "Updates WASM render options with a new DPR value."

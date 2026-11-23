@@ -54,6 +54,24 @@
       (t/is (true? (render-passes/reduce-render-passes? 1)) "passes=1: fewer"))
     (finally (forget!))))
 
+(t/deftest a-phone-or-a-tablet-renders-no-bands
+  (forget!)
+  (try
+    (with-redefs [touch/phone?  (constantly false)
+                  touch/tablet? (constantly false)]
+      (t/is (true? (render-passes/settle-bands? nil)) "a computer"))
+    (with-redefs [touch/phone?  (constantly true)
+                  touch/tablet? (constantly false)]
+      (t/is (false? (render-passes/settle-bands? nil)) "a phone"))
+    (with-redefs [touch/phone?  (constantly false)
+                  touch/tablet? (constantly true)]
+      (t/is (false? (render-passes/settle-bands? nil)) "a tablet")
+      (render-passes/set-mode! :off)
+      (t/is (false? (render-passes/settle-bands? nil)) "whatever the passes")
+      (t/is (true? (render-passes/settle-bands? 1)) "bands=1: bands")
+      (t/is (false? (render-passes/settle-bands? 2)) "bands=2: none"))
+    (finally (forget!))))
+
 (t/deftest the-options-choose-for-this-device
   (forget!)
   (thd/with-dom

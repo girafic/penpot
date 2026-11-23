@@ -3411,6 +3411,7 @@ impl RenderState {
             fast: self.options.is_fast_mode(),
             masked: self.viewer_masked_pass(),
             filtered: self.include_filter.is_some(),
+            no_bands: !self.options.settle_bands(),
             visible: uncached + cached,
             uncached,
             shapes,
@@ -6620,6 +6621,9 @@ struct PassRequest {
     filtered: bool,
     /// Fast mode, without blur or shadows.
     fast: bool,
+    /// A phone or a tablet, which renders no bands (see
+    /// `RenderOptions::settle_bands`).
+    no_bands: bool,
     visible: usize,
     uncached: usize,
     /// The shapes the index puts at the uncached tiles (see
@@ -6655,12 +6659,14 @@ fn viewport_pass_wanted(request: PassRequest) -> bool {
 /// The workspace in full quality when at least half of the visible tiles
 /// are to render again (see `RenderState::render_settle_bands`): at the end
 /// of an interactive transform (a drag, the animation preview that rests),
-/// after a zoom, when a page opens. Fast mode keeps no tiles.
+/// after a zoom, when a page opens. Fast mode keeps no tiles, and a phone
+/// or a tablet renders tile by tile.
 fn settle_pass_wanted(request: PassRequest) -> bool {
     !request.sync_render
         && !request.base_object
         && !request.interactive
         && !request.fast
+        && !request.no_bands
         && changes_most_tiles(request)
         && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
 }
@@ -7867,6 +7873,13 @@ mod tests {
                 "fast mode",
                 PassRequest {
                     fast: true,
+                    ..renewing
+                },
+            ),
+            (
+                "a phone or a tablet",
+                PassRequest {
+                    no_bands: true,
                     ..renewing
                 },
             ),

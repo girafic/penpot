@@ -5,6 +5,9 @@ const DEBUG_VISIBLE: u32 = 0x01;
 const PROFILE_REBUILD_TILES: u32 = 0x02;
 const TEXT_EDITOR_V3: u32 = 0x04;
 const SHOW_WASM_INFO: u32 = 0x08;
+/// Set by the frontend on a phone or a tablet (see
+/// `RenderOptions::settle_bands`).
+const NO_SETTLE_BANDS: u32 = 0x10;
 
 // Render performance options
 // This is the extra area used for tile rendering (tiles beyond viewport).
@@ -149,6 +152,16 @@ impl RenderOptions {
     pub fn show_wasm_info(&self) -> bool {
         self.flags & SHOW_WASM_INFO == SHOW_WASM_INFO
     }
+
+    /// Whether a render that renews most of the view renders it in bands
+    /// (see `RenderState::render_settle_bands`): not on a phone or a
+    /// tablet, which the frontend tells. A band renders in one go, and an
+    /// iPad took ~600 ms for one of the coffee aisle at zoom to fit, a
+    /// frame the workspace froze; tile by tile, as the frames go on, its
+    /// view showed sharp as soon (~1 s).
+    pub fn settle_bands(&self) -> bool {
+        self.flags & NO_SETTLE_BANDS == 0
+    }
 }
 
 #[cfg(test)]
@@ -161,5 +174,13 @@ mod tests {
         assert_eq!(options.draw_on_cache(), DrawOnCache::No);
         options.flags = DEBUG_VISIBLE;
         assert_eq!(options.draw_on_cache(), DrawOnCache::Yes);
+    }
+
+    #[test]
+    fn a_phone_or_a_tablet_renders_no_bands() {
+        let mut options = RenderOptions::default();
+        assert!(options.settle_bands());
+        options.flags = DEBUG_VISIBLE | NO_SETTLE_BANDS;
+        assert!(!options.settle_bands());
     }
 }

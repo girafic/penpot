@@ -11,11 +11,17 @@
    [app.config :as cf]
    [app.main.store :as st]
    [app.render-wasm.api :as api]
+   [app.util.touch :as touch]
    [cljs.test :as t :include-macros true]))
 
 (def ^:private info-flag
   "The render option that labels the canvas with its renderer."
   2r1000)
+
+(def ^:private no-bands-flag
+  "The render option that turns the bands of a view the renderer renews
+  off (see `app.render-wasm.render-passes/settle-bands?`)."
+  2r10000)
 
 (defn- canvas-window-state
   "A page holding a board that the maximized timeline of motion mode
@@ -48,3 +54,12 @@
           "the canvas of the workspace has")
     (t/is (labelled? (assoc-in state [:workspace-animation :maximized?] false))
           "and with the timeline docked")))
+
+(t/deftest a-tablet-turns-the-bands-off
+  (let [no-bands? (fn [tablet?]
+                    (with-redefs [touch/phone?  (constantly false)
+                                  touch/tablet? (constantly tablet?)
+                                  st/state      (atom {})]
+                      (pos? (bit-and no-bands-flag (#'api/debug-flags)))))]
+    (t/is (no-bands? true))
+    (t/is (not (no-bands? false)) "a computer renders them")))

@@ -18,7 +18,10 @@
   The device chooses (`:auto`: fewer passes on a phone or a tablet), or
   the user does, for this device only: the setting lives in its storage,
   not in the profile (see the options of the settings). The renderer
-  takes it when it starts, the next time a file opens."
+  takes it when it starts, the next time a file opens.
+
+  And whether the renderer renders a view it renews in bands, the
+  device's own choice (see `settle-bands?`)."
   (:require
    [app.util.storage :as storage]
    [app.util.touch :as touch]))
@@ -60,3 +63,16 @@
   `param` first (see `param-mode`)."
   [param]
   (reduce? (or (param-mode param) (mode)) (touch/phone?) (touch/tablet?)))
+
+(defn settle-bands?
+  "Whether the renderer renders a view it renews (after a zoom or a
+  drag, when a page opens) in bands of tiles, not tile by tile (see
+  render-wasm `RenderOptions::settle_bands`): not on a phone or a
+  tablet. A band renders in one go: an iPad took ~600 ms for one of the
+  coffee aisle at zoom to fit, and showed it sharp as soon tile by tile.
+  The `bands` query param of a measure `param` first: 1 bands, 2 none."
+  [param]
+  (case param
+    1 true
+    2 false
+    (not (or (touch/phone?) (touch/tablet?)))))
