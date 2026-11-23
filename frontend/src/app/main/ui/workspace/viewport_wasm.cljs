@@ -103,6 +103,20 @@
   [selected objects modifiers]
   (apply-modifiers-to-objects objects (select-keys modifiers selected)))
 
+(defn move-distances?
+  "Whether the viewport shows the distances of the selection while it
+  moves (`transform`) with Alt held (`alt?`), as it shows them at rest
+  while Alt is held: to the shape under the pointer, or to its board.
+  Not while a page shows its first frames (`page-transition?`), nor
+  over the canvas in its small window over the maximized timeline
+  (`in-window?`)."
+  [transform alt? selected-shapes page-transition? in-window?]
+  (boolean (and (= transform :move)
+                alt?
+                (seq selected-shapes)
+                (not page-transition?)
+                (not in-window?))))
+
 (defn- outline-wasm-source-ids
   "Superset of shape ids that `shape-outlines` may look up (all outline usages here)."
   [base-objects selected highlighted edition hover-ids hover frame-hover]
@@ -912,6 +926,14 @@
            :selected-shapes selected-shapes
            :frame selected-frame
            :hover-shape @measure-hover
+           :zoom zoom}])
+
+       (when (move-distances? transform @alt? selected-shapes page-transition? in-window?)
+         [:> msr/measurement*
+          {:bounds vbox
+           :selected-shapes selected-shapes
+           :frame selected-frame
+           :hover-shape @hover
            :zoom zoom}])
 
        (when show-padding?

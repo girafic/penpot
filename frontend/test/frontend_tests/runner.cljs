@@ -211,6 +211,7 @@
    [frontend-tests.ui.measures-3d-test]
    [frontend-tests.ui.measures-menu-props-test]
    [frontend-tests.ui.motion-split-test]
+   [frontend-tests.ui.move-distances-test]
    [frontend-tests.ui.narrow-tablet-test]
    [frontend-tests.ui.numeric-keyboard-test]
    [frontend-tests.ui.offset-lines-menu-test]
@@ -494,6 +495,7 @@
    'frontend-tests.ui.measurements-test
    'frontend-tests.ui.measures-menu-props-test
    'frontend-tests.ui.motion-split-test
+   'frontend-tests.ui.move-distances-test
    'frontend-tests.ui.narrow-tablet-test
    'frontend-tests.ui.numeric-keyboard-test
    'frontend-tests.ui.offset-lines-menu-test
