@@ -882,7 +882,8 @@ fn exit_draws_strokes_over_children(element: &Shape, visited_mask: bool) -> bool
 }
 
 /// Whether the exit pass (see `exit_draws_strokes_over_children`) has
-/// strokes to draw: any where the shape clips, an inner one otherwise. Its
+/// strokes to draw: any it draws (wider than none, see
+/// `Shape::visible_strokes`) where the shape clips, an inner one otherwise. Its
 /// copy of the shape has no fills or shadows, so for a frame or a group
 /// without those strokes it drew nothing, made and drawn all the same for
 /// every clipped board and every group (they clip unless told). The copy of
@@ -891,11 +892,11 @@ fn exit_has_strokes(element: &Shape) -> bool {
     if !matches!(element.shape_type, Type::Frame(_) | Type::Group(_)) {
         return true;
     }
-    let is_open = element.is_open();
-    element
-        .strokes
-        .iter()
-        .any(|stroke| element.clip() || stroke.render_kind(is_open) == StrokeKind::Inner)
+    if element.clip() {
+        element.has_visible_strokes()
+    } else {
+        element.has_inner_stroke()
+    }
 }
 
 /// The layer blur a shape draws its fills and strokes with. None in fast
@@ -7707,15 +7708,16 @@ mod tests {
 
     #[test]
     fn the_exit_pass_draws_only_the_strokes_it_has() {
-        let stroked = |mut shape: Shape, inner: bool| {
+        let stroked_by = |mut shape: Shape, inner: bool, width: f32| {
             let style = crate::shapes::StrokeStyle::Solid;
             shape.add_stroke(if inner {
-                Stroke::new_inner_stroke(4.0, style, None, None, None, None)
+                Stroke::new_inner_stroke(width, style, None, None, None, None)
             } else {
-                Stroke::new_outer_stroke(4.0, style, None, None, None, None)
+                Stroke::new_outer_stroke(width, style, None, None, None, None)
             });
             shape
         };
+        let stroked = |shape: Shape, inner: bool| stroked_by(shape, inner, 4.0);
 
         assert!(
             !exit_has_strokes(&frame(true)),
@@ -7735,6 +7737,14 @@ mod tests {
             "the outer stroke of a board that shows its overflow, drawn before"
         );
         assert!(exit_has_strokes(&rect()), "a shape that inherits fills");
+        assert!(
+            !exit_has_strokes(&stroked_by(frame(true), false, 0.0)),
+            "a clipped board's stroke that draws nothing"
+        );
+        assert!(
+            !exit_has_strokes(&stroked_by(frame(false), true, 0.0)),
+            "a board's inner stroke that draws nothing"
+        );
     }
 
     #[test]
