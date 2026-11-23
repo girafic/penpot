@@ -583,6 +583,28 @@
         (t/is (some #(= [:resize-side :top] [(.-type %) (.-position %)])
                     (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame :rotation 180} 1 false true)))))))
 
+(t/deftest the-names-of-boards-selected-together-stay-free-for-a-finger
+  ;; two boards side by side, selected together by a frame: the top side
+  ;; of their selection, outside it for a finger, lay over both names,
+  ;; and a finger that dragged a name to move them resized them (iPad,
+  ;; 11-23)
+  (let [board  (fn [y & {:as more}]
+                 (merge {:id (uuid/next) :type :frame :frame-id uuid/zero
+                         :selrect {:x 0 :y y :width 100 :height 80}}
+                        more))
+        over?  (fn [& shapes] (selection/name-over-top? shapes 0 20))]
+    (t/is (over? (board 0) (board 0)) "side by side: their names lie over the top")
+    (t/is (over? (board 0) (board 200)) "one at the top is enough")
+    (t/is (over? (board 12)) "a board just below the top: its name reaches up into the side")
+    (t/is (not (over? (board 40))) "a board lower down: its name lies in the selection, which moves")
+    (t/is (not (over? (board 0 :frame-id (uuid/next)))) "a board in a board shows no name")
+    (t/is (not (over? (board 0 :type :rect))) "a shape has none")
+    (t/is (not (over? (board 0 :rotation 90))) "a turned board's name lies along another side"))
+  (with-redefs [touch/touch-ui (atom true)]
+    (t/is (not-any? #(= [:resize-side :top] [(.-type %) (.-position %)])
+                    (calculate-handlers {:x 0 :y 0 :width 300 :height 120} {:type :multiple} 1 false true))
+          "so the selection of them has no top side for a finger")))
+
 (defn- emitted-by
   "The events the event `event` emits in `state`, by their types."
   [event state]

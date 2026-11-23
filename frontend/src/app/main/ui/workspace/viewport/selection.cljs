@@ -84,10 +84,33 @@
               :stroke-width (/ selection-rect-width zoom)
               :fill "none"}}]))
 
+(defn- upright?
+  "Whether `shape` is turned less than 45 degrees: the name of a board
+  so lies over its top side (see `widgets/frame-title`)."
+  [shape]
+  (let [r (mod (or (:rotation shape) 0) 360)]
+    (or (< r 45) (> r 315))))
+
+(defn name-over-top?
+  "Whether the name of a board among `shapes`, selected together, lies
+  over the top side of their selection, whose handle for a finger takes
+  `band` above `top`: an upright board on the page whose top lies less
+  than `band` below the top of them all (its name lies over its top
+  side, see `widgets/frame-title`). Two boards side by side, selected
+  together, so keep their names free to drag them."
+  [shapes top band]
+  (boolean
+   (some (fn [shape]
+           (and (cfh/root-frame? shape)
+                (upright? shape)
+                (< (- (dm/get-in shape [:selrect :y]) top) band)))
+         shapes)))
+
 (defn- calculate-handlers
   "Calculates resize and rotation handles for the selection. A board
-  `titled?` shows its name over its top side (see `widgets/frame-title`):
-  when the handles lie outside it, that side has none, and a finger taps,
+  `titled?` shows its name over its top side (see `widgets/frame-title`),
+  as does one of several selected together (see `name-over-top?`): when
+  the handles lie outside it, that side has none, and a finger taps,
   double taps and drags the name (and the button at its end that plays
   an animated board); its corners still resize it."
   [selection shape zoom only-rotation? titled?]
@@ -120,8 +143,7 @@
         ;; a finger taps the name over the top side of an upright board;
         ;; a mouse grabs the top side under it, on a small board too, and
         ;; the name of a turned board lies along another side
-        upright?         (let [r (mod (or (:rotation shape) 0) 360)] (or (< r 45) (> r 315)))
-        top-side?        (not (and ^boolean titled? ^boolean upright? (touch/touch-ui?)))
+        top-side?        (not (and ^boolean titled? (upright? shape) (touch/touch-ui?)))
 
         result           #js [#js {:type :rotation
                                    :position :top-left
@@ -388,7 +410,7 @@
 
 (mf/defc controls-handlers*
   {::mf/private true}
-  [{:keys [shape zoom color on-resize on-rotate disabled only-rotation?]}]
+  [{:keys [shape zoom color on-resize on-rotate disabled only-rotation? is-titled]}]
   (let [selrect-transform (mf/deref refs/workspace-selrect)
         transform-type (mf/deref refs/current-transform)
 
@@ -409,8 +431,9 @@
         half-flip?     (or (and flip-x (not flip-y))
                            (and flip-y (not flip-x)))
 
-        ;; a board on the page shows its name over its top side
-        titled?        (and (cfh/root-frame? shape)
+        ;; a board on the page shows its name over its top side, and
+        ;; so may one of several selected (`is-titled`)
+        titled?        (and (or ^boolean is-titled (cfh/root-frame? shape))
                             (contains? layout :display-artboard-names))]
 
     (when (and (not ^boolean read-only?)
@@ -484,6 +507,10 @@
                     (assoc :type :multiple)
                     (cts/setup-shape)))
 
+        titled? (mf/with-memo [shapes shape zoom]
+                  (name-over-top? shapes (dm/get-in shape [:selrect :y])
+                                  (/ (* resize-side-height (touch/grab-scale)) zoom)))
+
         on-resize
         (mf/use-fn
          (mf/deps selected shape)
@@ -507,6 +534,7 @@
       :zoom zoom
       :color color
       :disabled disabled
+      :is-titled titled?
       :on-resize on-resize
       :on-rotate on-rotate}]))
 
