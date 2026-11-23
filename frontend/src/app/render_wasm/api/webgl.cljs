@@ -83,6 +83,16 @@
     (catch :default _))
   (delete-context! module handle))
 
+(defn- set-param!
+  "Passes `value` of a tunable parameter to the setter `fn-name` of
+  `module`, when there is a value and the module has the setter: the
+  renderer dropped most of them (all but `_set_max_blocking_time_ms`),
+  and the call of one it lacks, by a param of the URL, failed its
+  start (\"WebGL is not available\")."
+  [module fn-name value]
+  (when (and (some? value) (fn? (unchecked-get module fn-name)))
+    (h/call module fn-name value)))
+
 (defn init-context
   "Create a WebGL2 context on `canvas` and run the WASM renderer init sequence.
 
@@ -97,7 +107,8 @@
     (or `\"fail\"` to force the debug failure path).
   - `css-width` and `css-height` are CSS pixel sizes already probed and clamped
     to at least 1.
-  - `params` maps tunable keywords to values (which pass to `_set_*` unchecked):
+  - `params` maps tunable keywords to values (which pass to `_set_*`
+    unchecked, the setters the module has only, see `set-param!`):
       - `:antialias_threshold`
       - `:viewport_interest_area_threshold`
       - `:max_blocking_time_ms`
@@ -124,16 +135,11 @@
           (h/call module "_set_render_options" flags dpr)
 
           ;; Configurable parameters, fixed order to match the editor path.
-          (when-let [value (:antialias_threshold params)]
-            (h/call module "_set_antialias_threshold" value))
-          (when-let [value (:viewport_interest_area_threshold params)]
-            (h/call module "_set_viewport_interest_area_threshold" value))
-          (when-let [value (:max_blocking_time_ms params)]
-            (h/call module "_set_max_blocking_time_ms" value))
-          (when-let [value (:node_batch_threshold params)]
-            (h/call module "_set_node_batch_threshold" value))
-          (when-let [value (:blur_downscale_threshold params)]
-            (h/call module "_set_blur_downscale_threshold" value))
+          (set-param! module "_set_antialias_threshold" (:antialias_threshold params))
+          (set-param! module "_set_viewport_interest_area_threshold" (:viewport_interest_area_threshold params))
+          (set-param! module "_set_max_blocking_time_ms" (:max_blocking_time_ms params))
+          (set-param! module "_set_node_batch_threshold" (:node_batch_threshold params))
+          (set-param! module "_set_blur_downscale_threshold" (:blur_downscale_threshold params))
 
           (h/call module "_set_browser" browser)
           {:context context

@@ -115,3 +115,16 @@
     (webgl/init-context canvas (init-opts module))
     (t/is (= [[:init 100 100 true] [:init 100 100 false]]
              (filter #(= :init (first %)) @calls)))))
+
+(t/deftest init-leaves-out-a-param-whose-setter-the-renderer-lacks
+  ;; the renderer dropped most of them: a param of the URL for one failed
+  ;; the start ("WebGL is not available")
+  (let [{:keys [canvas module]} (fake-env {})
+        budget (atom nil)]
+    (unchecked-set module "_set_max_blocking_time_ms" (fn [ms] (reset! budget ms) nil))
+    (t/is (some? (webgl/init-context canvas (assoc (init-opts module)
+                                                   :params {:antialias_threshold 3
+                                                            :node_batch_threshold 5
+                                                            :max_blocking_time_ms 12})))
+          "it starts")
+    (t/is (= 12 @budget) "the setter it has takes its value")))
