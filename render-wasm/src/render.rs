@@ -3186,23 +3186,45 @@ impl RenderState {
 
         self.surfaces.gc();
 
-        self.pending_nodes.clear();
+        // Clear nested state stacks to avoid residual fills/blurs from previous renders
+        // being incorrectly applied to new frames
+        self.reset_walk_state();
         if self.pending_nodes.capacity() < tree.len() {
             self.pending_nodes
                 .reserve(tree.len() - self.pending_nodes.capacity());
         }
 
-        // Clear nested state stacks to avoid residual fills/blurs from previous renders
-        // being incorrectly applied to new frames
-        self.nested_fills.clear();
-        self.nested_blurs.clear();
-        self.nested_shadows.clear();
-        self.masked_group_reach.clear();
-
         // reorder by distance to the center.
         self.current_tile = None;
         self.drop_shadow_filter_cache.clear();
         self.viewport_presented = false;
+    }
+
+    /// Drop what a walk of the shape tree keeps until it drains: the shapes
+    /// left to walk, the fills, blurs, shadows and mask reach the groups
+    /// it is in pushed, and the depth of focus mode. A walk that stops
+    /// for the frame keeps them to go on with; one that will not go on (a
+    /// band of a settle pass dropped, see `render_settle_bands`) leaves
+    /// them to whatever walks next, which would draw its root shapes with
+    /// the fills or the blur of a group they are not in.
+    fn reset_walk_state(&mut self) {
+        self.pending_nodes.clear();
+        self.nested_fills.clear();
+        self.nested_blurs.clear();
+        self.nested_shadows.clear();
+        self.masked_group_reach.clear();
+        self.focus_mode.reset();
+    }
+
+    /// Drop the bands of a settle pass left for the next frames (see
+    /// `render_settle_bands`), with the surfaces they render on and what
+    /// the walk of a band that stopped kept. Whatever frees those surfaces
+    /// drops them too: a band that stopped goes on only on its surfaces,
+    /// as it left them.
+    pub fn drop_settle_bands(&mut self) {
+        if self.settle_bands.take().is_some() {
+            self.end_settle_bands();
+        }
     }
 
     pub fn start_render_loop(
@@ -3218,7 +3240,6 @@ impl RenderState {
         let scale = self.get_scale();
 
         self.tile_viewbox.update(&self.viewbox);
-        self.focus_mode.reset();
 
         performance::begin_measure!("render");
         performance::begin_measure!("start_render_loop");
@@ -3230,9 +3251,7 @@ impl RenderState {
         self.surfaces.atlas.set_doc_bounds(doc_bounds);
 
         self.cache_cleared_this_render = false;
-        if self.settle_bands.take().is_some() {
-            self.surfaces.release_viewport_pass();
-        }
+        self.drop_settle_bands();
         let preserve_target = self.preserve_target_during_render;
         self.preserve_target_during_render = false;
         let settling = std::mem::take(&mut self.settling_transform);
@@ -3468,21 +3487,19 @@ impl RenderState {
             return Ok(false);
         };
         let root_ids = tree.get(&Uuid::nil()).map(|root| root.children_ids(false));
-        let same = plan.scale == self.get_scale() && plan.view == self.viewbox.area;
+        let same_view = plan.scale == self.get_scale() && plan.view == self.viewbox.area;
         let quiet = !self.options.is_fast_mode() && !self.options.is_interactive_transform();
+        let step = band_step(plan.walk.is_some(), same_view, quiet);
         let width = plan.bounds.columns() * tiles::TILE_SIZE as i32;
         let height = plan.band_rows * tiles::TILE_SIZE as i32;
-        let Some(root_ids) = root_ids.filter(|_| same && quiet) else {
-            self.surfaces.release_viewport_pass();
+        // a band a frame stopped in goes on on its surfaces, which go with
+        // the plan (see `drop_settle_bands`)
+        let Some(root_ids) = root_ids.filter(|_| step != BandStep::Drop) else {
+            self.end_settle_bands();
             return Ok(false);
         };
-        // a band a frame stopped in goes on on its surfaces, and starts
-        // again when they went (see `set_modifiers_end`)
-        if !self.surfaces.has_viewport_pass() {
-            plan.walk = None;
-        }
         if !self.surfaces.begin_viewport_pass(width, height, true) {
-            self.surfaces.release_viewport_pass();
+            self.end_settle_bands();
             return Ok(false);
         }
         performance::begin_measure!("render_settle_bands");
@@ -3527,7 +3544,7 @@ impl RenderState {
         self.pending_nodes.clear();
         performance::end_measure!("render_settle_bands");
         if let Err(error) = rendered {
-            self.surfaces.release_viewport_pass();
+            self.end_settle_bands();
             return Err(error);
         }
         if plan.top <= plan.bounds.y2() {
@@ -3535,8 +3552,14 @@ impl RenderState {
             return Ok(true);
         }
         // at rest: the surfaces go until the next transform needs them
-        self.surfaces.release_viewport_pass();
+        self.end_settle_bands();
         Ok(false)
+    }
+
+    /// `drop_settle_bands` for the plan `render_settle_bands` took.
+    fn end_settle_bands(&mut self) {
+        self.surfaces.release_viewport_pass();
+        self.reset_walk_state();
     }
 
     /// Render the tiles of `band` in one pass (see `render_settle_bands`)
@@ -6509,6 +6532,7 @@ impl RenderState {
         // Drop cached GPU-backed snapshots before dropping the render state.
         self.backbuffer_crop_cache.clear();
         self.planes.clear();
+        self.drop_settle_bands();
         self.surfaces.release_viewport_pass();
         self.surfaces.invalidate_tile_cache();
         // Mark context as abandoned so resource destructors avoid issuing
@@ -6712,6 +6736,32 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
         && !request.no_bands
         && changes_most_tiles(request)
         && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
+}
+
+/// What a render does with the bands of a settle pass it planned (see
+/// `RenderState::render_settle_bands`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BandStep {
+    /// A band starts, its surfaces cleared.
+    Start,
+    /// The band a frame stopped in goes on where it stopped.
+    Resume,
+    /// The bands left go: the tiles render one by one.
+    Drop,
+}
+
+/// What a render does with the bands it planned: they go when the view or
+/// its scale changed (`same_view` false), or when fast mode or an
+/// interactive transform came between frames (`quiet` false); else a
+/// band a frame stopped in (`walking`) goes on, or the next one starts.
+fn band_step(walking: bool, same_view: bool, quiet: bool) -> BandStep {
+    if !(same_view && quiet) {
+        BandStep::Drop
+    } else if walking {
+        BandStep::Resume
+    } else {
+        BandStep::Start
+    }
 }
 
 /// The most shapes the tiles of a settle pass hold on average (as the
@@ -7952,6 +8002,37 @@ mod tests {
         ];
         for (what, request) in tiles {
             assert!(!settle_pass_wanted(request), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_band_goes_on_only_as_it_was_planned() {
+        let steps = [
+            ("the first band", (false, true, true), BandStep::Start),
+            (
+                "a band a frame stopped in",
+                (true, true, true),
+                BandStep::Resume,
+            ),
+            ("a pan or a zoom since", (true, false, true), BandStep::Drop),
+            (
+                "a pan before a band started",
+                (false, false, true),
+                BandStep::Drop,
+            ),
+            (
+                "a transform or fast mode since",
+                (true, true, false),
+                BandStep::Drop,
+            ),
+            (
+                "fast mode before a band started",
+                (false, true, false),
+                BandStep::Drop,
+            ),
+        ];
+        for (what, (walking, same_view, quiet), step) in steps {
+            assert_eq!(band_step(walking, same_view, quiet), step, "{what}");
         }
     }
 

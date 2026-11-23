@@ -437,7 +437,9 @@ pub extern "C" fn set_modifiers_end() -> Result<()> {
     render_state.options.set_fast_mode(false);
     render_state.options.set_interactive_transform(false);
     render_state.options.set_transform_full_quality(false);
-    // The viewport pass renders only during interactive transforms.
+    // The viewport pass renders only during interactive transforms, and
+    // the bands of a settle pass, on the same surfaces, go with them.
+    render_state.drop_settle_bands();
     render_state.surfaces.release_viewport_pass();
     // The last frame of the transform stays on screen while what it moved
     // renders again in full quality, frame by frame as after a zoom (see
