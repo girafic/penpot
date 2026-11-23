@@ -134,8 +134,8 @@
          (mf/deps read-only?)
          (fn [event]
            (when-not read-only?
-             (when (= 0 (.-button event))
-               (dom/capture-pointer event)
+             ;; its drag ends once the pointer is let go: none without it
+             (when (and (= 0 (.-button event)) (dom/capture-pointer event))
                (mf/set-ref-val! dragging-ref true)
                (mf/set-ref-val! start-ref (dom/get-client-position event))
                (mf/set-ref-val! start-pos-ref (get @ms/mouse-position axis))))))

@@ -33,6 +33,7 @@
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.undo :as dwu]
    [app.main.store :as st]
+   [app.main.ui.workspace.viewport.touch :as vtouch]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
@@ -370,20 +371,34 @@
            (when (zero? (.-button event))
              (dom/stop-propagation event)
              (dom/prevent-default event)
-             (let [target  (dom/get-current-target event)
+             (let [native  (dom/event->native-event event)
+                   target  (dom/get-current-target event)
                    undo-id (js/Symbol)
                    ended   (fn [_] (on-pointer-up nil))]
-               (.setPointerCapture target (.-pointerId event))
-               (.addEventListener js/window "pointerup" ended)
-               (.addEventListener js/window "pointercancel" ended)
-               (mf/set-ref-val! drag-ref
-                                {:undo-id undo-id
-                                 :unlisten (fn []
-                                             (.removeEventListener js/window "pointerup" ended)
-                                             (.removeEventListener js/window "pointercancel" ended))})
-               (st/emit! (dwu/start-undo-transaction undo-id))
-               (let [point (event->page event)]
-                 (on-start (pick (keyword (dom/get-data target "part")) point) point))))))
+               (cond
+                 ;; a tap: its press comes once the finger lifted (see
+                 ;; `vtouch/replay!`), with no pointer to capture and no
+                 ;; drag to end, whose undo step would stay open; what is
+                 ;; under it hears none of it
+                 (vtouch/lifted-replay? native)
+                 (vtouch/take-replay! native)
+
+                 ;; a drag ends once the pointer is let go
+                 (not (dom/capture-pointer event target))
+                 nil
+
+                 :else
+                 (do
+                   (.addEventListener js/window "pointerup" ended)
+                   (.addEventListener js/window "pointercancel" ended)
+                   (mf/set-ref-val! drag-ref
+                                    {:undo-id undo-id
+                                     :unlisten (fn []
+                                                 (.removeEventListener js/window "pointerup" ended)
+                                                 (.removeEventListener js/window "pointercancel" ended))})
+                   (st/emit! (dwu/start-undo-transaction undo-id))
+                   (let [point (event->page event)]
+                     (on-start (pick (keyword (dom/get-data target "part")) point) point))))))))
 
         on-pointer-move
         (mf/use-fn

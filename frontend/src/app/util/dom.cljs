@@ -8,6 +8,7 @@
   (:require
    [app.common.data :as d]
    [app.common.data.macros :as dm]
+   [app.common.exceptions :as ex]
    [app.common.geom.point :as gpt]
    [app.common.geom.rect :as grc]
    [app.common.logging :as log]
@@ -629,24 +630,29 @@
   node)
 
 (defn capture-pointer
-  "Captures the pointer of `event` to its target, if it still can: the
-  press of a finger can come once it lifted already (see
-  `app.main.ui.workspace.viewport.touch`), when there is no pointer to
-  capture, which threw (a tap on a guide on an iPad)."
-  [^js event]
-  (when (some? event)
-    (try
-      (-> event get-target (.setPointerCapture (.-pointerId event)))
-      (catch :default _ nil))))
+  "Captures the pointer of `event` to `node` (its target by default), if
+  it still can: the press of a finger can come once it lifted already
+  (see `app.main.ui.workspace.viewport.touch`), when there is no pointer
+  to capture, which threw (a tap on a guide on an iPad). Whether it did:
+  a drag that ends once the pointer is let go (`lostpointercapture`)
+  starts only then, or it would never end."
+  ([^js event]
+   (capture-pointer event (some-> event get-target)))
+  ([^js event ^js node]
+   (boolean
+    (when (and (some? event) (some? node))
+      (ex/ignoring
+       (.setPointerCapture node (.-pointerId event))
+       true)))))
 
 (defn release-pointer
   "Lets the pointer of `event` go, if it still can (see
   `capture-pointer`)."
   [^js event]
   (when (and (some? event) (.-pointerId event))
-    (try
-      (-> event get-target (.releasePointerCapture (.-pointerId event)))
-      (catch :default _ nil))))
+    (ex/ignoring
+     (-> event get-target (.releasePointerCapture (.-pointerId event)))
+     nil)))
 
 (defn get-body []
   (.-body globals/document))

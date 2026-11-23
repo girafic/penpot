@@ -147,13 +147,15 @@
         (mf/use-fn
          (mf/deps on-drag-start)
          (fn [event]
-           (let [raw-pt (dom/get-client-position event)
-                 position (uwvv/point->viewport raw-pt)]
-             (dom/capture-pointer event)
-             (mf/set-ref-val! dragging-ref true)
-             (mf/set-ref-val! start-pos-ref raw-pt)
-             (mf/set-ref-val! current-pos-ref raw-pt)
-             (when on-drag-start (on-drag-start event position)))))
+           ;; the drag ends once the pointer is let go: none without it (the
+           ;; press of a tap of a finger comes once it lifted)
+           (when (dom/capture-pointer event)
+             (let [raw-pt (dom/get-client-position event)
+                   position (uwvv/point->viewport raw-pt)]
+               (mf/set-ref-val! dragging-ref true)
+               (mf/set-ref-val! start-pos-ref raw-pt)
+               (mf/set-ref-val! current-pos-ref raw-pt)
+               (when on-drag-start (on-drag-start event position))))))
 
         handle-lost-pointer-capture
         (mf/use-fn

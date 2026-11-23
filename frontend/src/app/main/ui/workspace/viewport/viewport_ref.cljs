@@ -25,9 +25,10 @@
   (volatile! [0 false]))
 
 (defn capture-pointer
+  "Captures the pointer of `event` to the viewport, if it still can (see
+  `dom/capture-pointer`): whether it did."
   [event]
-  (when-let [viewport @viewport-ref]
-    (.setPointerCapture viewport (.-pointerId event))))
+  (dom/capture-pointer event @viewport-ref))
 
 (defn- init-observer
   [node]

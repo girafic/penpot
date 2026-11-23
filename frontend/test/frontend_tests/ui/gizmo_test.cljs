@@ -214,3 +214,40 @@
             (pointer! window (ring) "lostpointercapture" x y 0)
             (t/is (zero? (count-of ::dwu/commit-undo-transaction)) "and no drag ends twice")))))))
 
+(t/deftest a-tap-on-a-ring-turns-nothing-and-opens-no-undo-step
+  ;; the press of a tap comes once the finger lifted (see
+  ;; `app.main.ui.workspace.viewport.touch`): there is no pointer to
+  ;; capture, which threw, and no drag to end, whose undo step stayed open
+  (let [emitted  (atom [])
+        captured (atom 0)
+        types    #(mapv ptk/type @emitted)]
+    (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events) nil))]
+      (thd/with-dom
+        (fn [{:keys [root document window]}]
+          (set! (.. window -Element -prototype -setPointerCapture)
+                (fn [_]
+                  (swap! captured inc)
+                  (throw (js/Error. "No active pointer with the given id is found."))))
+          (set! (.. window -SVGElement -prototype -getScreenCTM) (fn [] nil))
+          (thd/render! root (mf/html [:svg
+                                      [:> gizmo/gizmo* {:shapes [(get (scene :rotate-x 15) card-id)]
+                                                        :objects (scene :rotate-x 15)
+                                                        :zoom 1
+                                                        :motion? false
+                                                        :always? false}]]))
+          (let [ring  (.querySelector document "polyline[data-part=\"x\"]")
+                press (fn [lifted?]
+                        (let [event (new (.-MouseEvent window) "pointerdown"
+                                         #js {:bubbles true :button 0 :buttons 1})]
+                          (set! (.-penpotReplay event) true)
+                          (set! (.-penpotLifted event) lifted?)
+                          (thd/act #(.dispatchEvent ring event))
+                          event))
+                tap   (press true)]
+            (t/is (zero? @captured) "no capture tried")
+            (t/is (empty? (types)) "no undo step, no turn")
+            (t/is (true? (.-penpotTaken tap)) "what is under it hears none of it")
+            ;; a press whose pointer went before it could be captured
+            (press false)
+            (t/is (= 1 @captured) "it tried")
+            (t/is (empty? (types)) "and starts no drag")))))))

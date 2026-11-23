@@ -7,6 +7,7 @@
 (ns frontend-tests.util-dom-pointer-test
   "The capture of a pointer (see `app.util.dom/capture-pointer`)."
   (:require
+   [app.main.ui.workspace.viewport.viewport-ref :as uwvv]
    [app.util.dom :as dom]
    [cljs.test :as t :include-macros true]))
 
@@ -30,7 +31,7 @@
 (t/deftest a-pointer-is-captured-while-it-is-there
   (let [calls (atom [])
         e     (event (target calls false))]
-    (dom/capture-pointer e)
+    (t/is (true? (dom/capture-pointer e)) "captured")
     (dom/release-pointer e)
     (t/is (= [[:capture 7] [:release 7]] @calls))))
 
@@ -38,6 +39,31 @@
   ;; the press of a finger that comes once it lifted (a tap on a guide)
   (let [calls (atom [])
         e     (event (target calls true))]
-    (t/is (nil? (dom/capture-pointer e)) "no throw")
+    (t/is (false? (dom/capture-pointer e)) "not captured, and no throw")
     (t/is (nil? (dom/release-pointer e)) "no throw")
     (t/is (= [[:capture 7] [:release 7]] @calls) "it tried")))
+
+(t/deftest a-pointer-is-captured-to-the-node-given
+  (let [calls (atom [])
+        other (atom [])
+        e     (event (target other false))]
+    (t/is (true? (dom/capture-pointer e (target calls false))))
+    (t/is (= [[:capture 7]] @calls) "the node given")
+    (t/is (empty? @other) "not the target")
+    (t/is (false? (dom/capture-pointer e nil)) "no node")))
+
+(t/deftest the-viewport-captures-a-pointer-while-it-is-there
+  ;; a node of a path being edited captures to the viewport: the press of
+  ;; a tap on it came once the finger lifted, and threw
+  (let [calls (atom [])
+        saved @uwvv/viewport-ref]
+    (try
+      (reset! uwvv/viewport-ref (target calls false))
+      (t/is (true? (uwvv/capture-pointer (event nil))) "captured")
+      (reset! uwvv/viewport-ref (target calls true))
+      (t/is (false? (uwvv/capture-pointer (event nil))) "gone: not, and no throw")
+      (reset! uwvv/viewport-ref nil)
+      (t/is (false? (uwvv/capture-pointer (event nil))) "no viewport")
+      (t/is (= [[:capture 7] [:capture 7]] @calls))
+      (finally
+        (reset! uwvv/viewport-ref saved)))))

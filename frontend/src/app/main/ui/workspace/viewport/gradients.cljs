@@ -140,8 +140,10 @@
         (fn [position event]
           (dom/stop-propagation event)
           (dom/prevent-default event)
-          (dom/capture-pointer event)
-          (reset! moving-point position)
+          ;; it moves while the pointer is held: not without it (the press
+          ;; of a tap of a finger comes once it lifted)
+          (when (dom/capture-pointer event)
+            (reset! moving-point position))
           (when (#{:from-p :to-p} position)
             (st/emit! (dc/select-colorpicker-gradient-stop
                        (case position
@@ -214,10 +216,11 @@
 
            (let [index (-> event dom/get-current-target (dom/get-data "index") d/read-string)
                  stop (get stops index)]
-             (dom/capture-pointer event)
              (st/emit! (dc/select-colorpicker-gradient-stop index))
-             (mf/set-ref-val! dragging-ref true)
-             (mf/set-ref-val! start-offset (:offset stop)))))
+             ;; its drag ends once the pointer is let go: none without it
+             (when (dom/capture-pointer event)
+               (mf/set-ref-val! dragging-ref true)
+               (mf/set-ref-val! start-offset (:offset stop))))))
 
         handle-marker-pointer-move
         (mf/use-fn
