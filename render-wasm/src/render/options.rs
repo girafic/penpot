@@ -166,10 +166,11 @@ impl RenderOptions {
 
     /// Whether a render that renews most of the view renders it in bands
     /// (see `RenderState::render_settle_bands`): not on a phone or a
-    /// tablet, which the frontend tells. A band renders in one go, and an
-    /// iPad took ~600 ms for one of the coffee aisle at zoom to fit, a
-    /// frame the workspace froze; tile by tile, as the frames go on, its
-    /// view showed sharp as soon (~1 s).
+    /// tablet, which the frontend tells. Bands stop in the budget of a
+    /// frame as tiles do, yet on an iPad the longest frames of a zoom of
+    /// the coffee aisle to 100 % took 85 to 278 ms with them, 53 to 110 ms
+    /// tile by tile (those right after the file opened were shorter with
+    /// them, a zoom to fit took as long).
     pub fn settle_bands(&self) -> bool {
         self.flags & NO_SETTLE_BANDS == 0
     }

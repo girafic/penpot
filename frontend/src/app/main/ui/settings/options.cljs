@@ -25,7 +25,6 @@
    [app.util.dom :as dom]
    [app.util.i18n :as i18n :refer [tr]]
    [app.util.theme :as theme]
-   [app.util.touch :as touch]
    [rumext.v2 :as mf]))
 
 
@@ -126,7 +125,7 @@
   []
   (let [mode*     (mf/use-state render-passes/mode)
         mode      (deref mode*)
-        here?     (render-passes/reduce? :auto (touch/phone?) (touch/tablet?))
+        here?     (render-passes/reduce? :auto (render-passes/handheld?))
         on-change (mf/use-fn
                    (fn [value]
                      (let [mode (keyword value)]

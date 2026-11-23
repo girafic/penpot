@@ -25,12 +25,11 @@
   (swap! storage/global dissoc ::render-passes/mode))
 
 (t/deftest a-phone-or-a-tablet-draws-in-fewer-passes-by-itself
-  (t/is (true? (render-passes/reduce? :auto true false)) "a phone")
-  (t/is (true? (render-passes/reduce? :auto false true)) "a tablet")
-  (t/is (false? (render-passes/reduce? :auto false false)) "a computer")
+  (t/is (true? (render-passes/reduce? :auto true)) "a phone or a tablet")
+  (t/is (false? (render-passes/reduce? :auto false)) "a computer")
   (t/testing "unless the user chose"
-    (t/is (true? (render-passes/reduce? :on false false)))
-    (t/is (false? (render-passes/reduce? :off false true)))))
+    (t/is (true? (render-passes/reduce? :on false)))
+    (t/is (false? (render-passes/reduce? :off true)))))
 
 (t/deftest the-device-keeps-the-choice
   (forget!)

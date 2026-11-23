@@ -41,14 +41,19 @@
   [mode]
   (swap! storage/global assoc ::mode mode))
 
+(defn handheld?
+  "Whether this device is a phone or a tablet."
+  []
+  (boolean (or (touch/phone?) (touch/tablet?))))
+
 (defn reduce?
-  "Whether a device draws in fewer passes in `mode`, on a `phone?` or a
-  `tablet?`."
-  [mode phone? tablet?]
+  "Whether a device draws in fewer passes in `mode`, a phone or a tablet
+  (`handheld?`) or not."
+  [mode handheld?]
   (case mode
     :on  true
     :off false
-    (boolean (or phone? tablet?))))
+    (boolean handheld?)))
 
 (defn- param-mode
   "The mode of the `passes` query param of a measure: 1 fewer passes, 2
@@ -63,20 +68,22 @@
   "Whether this device draws in fewer passes, the `passes` query param
   `param` first (see `param-mode`)."
   [param]
-  (reduce? (or (param-mode param) (mode)) (touch/phone?) (touch/tablet?)))
+  (reduce? (or (param-mode param) (mode)) (handheld?)))
 
 (defn settle-bands?
   "Whether the renderer renders a view it renews (after a zoom or a
   drag, when a page opens) in bands of tiles, not tile by tile (see
   render-wasm `RenderOptions::settle_bands`): not on a phone or a
-  tablet. A band renders in one go: an iPad took ~600 ms for one of the
-  coffee aisle at zoom to fit, and showed it sharp as soon tile by tile.
+  tablet. Bands stop in the budget of a frame as tiles do, yet on an
+  iPad the longest frames of a zoom of the coffee aisle to 100 % took
+  85 to 278 ms with them, 53 to 110 ms tile by tile (those right after
+  the file opened were shorter with them, a zoom to fit took as long).
   The `bands` query param of a measure `param` first: 1 bands, 2 none."
   [param]
   (case param
     1 true
     2 false
-    (not (or (touch/phone?) (touch/tablet?)))))
+    (not (handheld?))))
 
 (def ^:private handheld-frame-budget-ms
   "How long the renderer renders a frame on a phone or a tablet, ms (32
@@ -92,5 +99,5 @@
   own budget (a computer): shorter on a phone or a tablet (see
   `handheld-frame-budget-ms`)."
   []
-  (when (or (touch/phone?) (touch/tablet?))
+  (when (handheld?)
     handheld-frame-budget-ms))

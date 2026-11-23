@@ -116,15 +116,30 @@
     (t/is (= [[:init 100 100 true] [:init 100 100 false]]
              (filter #(= :init (first %)) @calls)))))
 
-(t/deftest init-leaves-out-a-param-whose-setter-the-renderer-lacks
-  ;; the renderer dropped most of them: a param of the URL for one failed
-  ;; the start ("WebGL is not available")
+(t/deftest init-passes-the-budget-of-a-frame
   (let [{:keys [canvas module]} (fake-env {})
         budget (atom nil)]
     (unchecked-set module "_set_max_blocking_time_ms" (fn [ms] (reset! budget ms) nil))
     (t/is (some? (webgl/init-context canvas (assoc (init-opts module)
-                                                   :params {:antialias_threshold 3
-                                                            :node_batch_threshold 5
-                                                            :max_blocking_time_ms 12})))
+                                                   :params {:max_blocking_time_ms 12})))
           "it starts")
-    (t/is (= 12 @budget) "the setter it has takes its value")))
+    (t/is (= 12 @budget) "the setter takes its value")))
+
+(t/deftest init-says-when-the-renderer-lacks-the-setter-of-a-param
+  ;; the call of one it lacks failed the start ("WebGL is not
+  ;; available"); left out silently, a value would do nothing unseen
+  (let [{:keys [canvas module]} (fake-env {})
+        warned (atom [])
+        warn   (.-warn js/console)]
+    (set! (.-warn js/console) (fn [& args] (swap! warned conj (apply str args))))
+    (try
+      (t/is (some? (webgl/init-context canvas (assoc (init-opts module)
+                                                     :params {:max_blocking_time_ms 12})))
+            "it starts")
+      (t/is (= 1 (count @warned)) "and says so")
+      (t/is (some? (re-find #"_set_max_blocking_time_ms" (first @warned))))
+      (t/is (some? (webgl/init-context canvas (assoc (init-opts module) :params {})))
+            "no value, nothing to say")
+      (t/is (= 1 (count @warned)))
+      (finally
+        (set! (.-warn js/console) warn)))))

@@ -85,13 +85,16 @@
 
 (defn- set-param!
   "Passes `value` of a tunable parameter to the setter `fn-name` of
-  `module`, when there is a value and the module has the setter: the
-  renderer dropped most of them (all but `_set_max_blocking_time_ms`),
-  and the call of one it lacks, by a param of the URL, failed its
-  start (\"WebGL is not available\")."
+  `module`, when there is a value. A renderer without that setter (an
+  upstream merge dropped others, 03e6f119e5) says so in the console:
+  the call of one it lacks failed its start (\"WebGL is not
+  available\"), and leaving it out silently would hide that the value,
+  as the budget of a frame on a tablet, does nothing."
   [module fn-name value]
-  (when (and (some? value) (fn? (unchecked-get module fn-name)))
-    (h/call module fn-name value)))
+  (when (some? value)
+    (if (fn? (unchecked-get module fn-name))
+      (h/call module fn-name value)
+      (js/console.warn (str "The renderer has no " fn-name ": " value " does nothing")))))
 
 (defn init-context
   "Create a WebGL2 context on `canvas` and run the WASM renderer init sequence.
@@ -107,13 +110,9 @@
     (or `\"fail\"` to force the debug failure path).
   - `css-width` and `css-height` are CSS pixel sizes already probed and clamped
     to at least 1.
-  - `params` maps tunable keywords to values (which pass to `_set_*`
-    unchecked, the setters the module has only, see `set-param!`):
-      - `:antialias_threshold`
-      - `:viewport_interest_area_threshold`
-      - `:max_blocking_time_ms`
-      - `:node_batch_threshold`
-      - `:blur_downscale_threshold`
+  - `params` maps tunable keywords to values, each for its `_set_*`
+    setter (see `set-param!`):
+      - `:max_blocking_time_ms`, how long the renderer renders a frame
 
   Returns `{:context :handle}` or nil when `getContext` returns nil.
   On failure, releases acquired resources before rethrowing. On success,
@@ -134,12 +133,8 @@
           (h/call module "_init" css-width css-height (boolean reduce-render-passes?))
           (h/call module "_set_render_options" flags dpr)
 
-          ;; Configurable parameters, fixed order to match the editor path.
-          (set-param! module "_set_antialias_threshold" (:antialias_threshold params))
-          (set-param! module "_set_viewport_interest_area_threshold" (:viewport_interest_area_threshold params))
+          ;; Configurable parameters
           (set-param! module "_set_max_blocking_time_ms" (:max_blocking_time_ms params))
-          (set-param! module "_set_node_batch_threshold" (:node_batch_threshold params))
-          (set-param! module "_set_blur_downscale_threshold" (:blur_downscale_threshold params))
 
           (h/call module "_set_browser" browser)
           {:context context
