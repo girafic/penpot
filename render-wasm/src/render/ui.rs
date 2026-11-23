@@ -1,5 +1,3 @@
-use skia_safe::{self as skia, Color4f};
-
 use super::{RenderState, ShapesPoolRef, SurfaceId};
 use crate::get_resources;
 use crate::globals::get_ui_state;
@@ -8,13 +6,18 @@ use crate::shapes::{Layout, Type};
 pub mod guides;
 pub mod rulers;
 
+/// Draws the workspace overlays (grid layouts, rulers, guides) on Target,
+/// over the frame composed there. They drew on a surface of their own,
+/// cleared and drawn over Target every frame: a clear and a blit of the
+/// viewport each frame, and a viewport-sized texture. Drawn in turn, the
+/// overlays blend the same, but for a level of rounding where translucent
+/// ones overlap.
 pub fn render(render_state: &mut RenderState, shapes: ShapesPoolRef) {
-    let canvas = render_state.surfaces.canvas(SurfaceId::UI);
+    let canvas = render_state.surfaces.canvas(SurfaceId::Target);
     let viewbox = render_state.viewbox;
     let zoom = viewbox.zoom * render_state.options.dpr;
     let show_grid_id = render_state.show_grid;
 
-    canvas.clear(Color4f::new(0.0, 0.0, 0.0, 0.0));
     canvas.save();
     canvas.scale((zoom, zoom));
     canvas.translate((-viewbox.area.left, -viewbox.area.top));
@@ -89,10 +92,4 @@ pub fn render(render_state: &mut RenderState, shapes: ShapesPoolRef) {
     );
 
     canvas.restore();
-
-    render_state.surfaces.draw_into(
-        SurfaceId::UI,
-        SurfaceId::Target,
-        Some(&skia::Paint::default()),
-    );
 }

@@ -1758,7 +1758,7 @@ impl RenderState {
         debug::render_wasm_label(self);
     }
 
-    /// Drawn on Target before the UI surface is composited, so rulers and guides
+    /// Drawn on Target before the UI overlays (`ui::render`), so rulers and guides
     /// stay above the selection band
     fn render_text_editor_overlay(&mut self, tree: ShapesPoolRef) {
         let editor_state = get_text_editor_state();
@@ -1780,7 +1780,7 @@ impl RenderState {
         );
     }
 
-    /// Renders only the canvas background and UI surface (rulers/frame), without
+    /// Renders only the canvas background and the UI overlays (rulers/frame), without
     /// rebuilding or drawing any shape tiles. Used to show the viewport frame
     /// immediately before shape tiles are built (e.g., right after a DPR change).
     pub fn render_ui_only(&mut self, tree: ShapesPoolRef) {

@@ -1,4 +1,4 @@
-//! Ruler overlay rendered on `SurfaceId::UI`.
+//! Ruler overlay rendered on `SurfaceId::Target` (see `ui::render`).
 //!
 //! Mirrors the SVG implementation in
 //! `frontend/src/app/main/ui/workspace/viewport/rulers.cljs`. Coordinates are

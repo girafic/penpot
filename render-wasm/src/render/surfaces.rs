@@ -168,7 +168,6 @@ pub enum SurfaceId {
     InnerShadows = 0b000_1000_0000,
     TextDropShadows = 0b001_0000_0000,
     Export = 0b010_0000_0000,
-    UI = 0b100_0000_0000,
     Debug = 0b100_0000_0001,
     Atlas = 0b100_0000_0010,
     Backbuffer = 0b100_0000_0100,
@@ -565,8 +564,6 @@ pub struct Surfaces {
     inner_shadows: skia::Surface,
     // used for rendering text drop shadows
     text_drop_shadows: skia::Surface,
-    // used for displaying auxiliary workspace elements
-    ui: skia::Surface,
     // for drawing debug info.
     debug: skia::Surface,
     // for drawing tiles.
@@ -624,7 +621,6 @@ impl Surfaces {
         let shape_strokes = gpu_state.create_surface_with_isize(extra_tile_dims)?;
         let export = gpu_state.create_surface_with_isize(extra_tile_dims)?;
 
-        let ui = gpu_state.create_surface_with_dimensions(width, height)?;
         let debug = gpu_state.create_surface_with_dimensions(width, height)?;
 
         let tiles = TileTextureCache::new(tile_atlas.width(), tile_atlas.height());
@@ -639,7 +635,6 @@ impl Surfaces {
             text_drop_shadows,
             shape_fills,
             shape_strokes,
-            ui,
             debug,
             export,
             backbuffer,
@@ -1088,7 +1083,6 @@ impl Surfaces {
             SurfaceId::Fills => &mut self.shape_fills,
             SurfaceId::Strokes => &mut self.shape_strokes,
             SurfaceId::Debug => &mut self.debug,
-            SurfaceId::UI => &mut self.ui,
             SurfaceId::Export => &mut self.export,
             SurfaceId::Atlas => &mut self.atlas.surface,
             SurfaceId::TileAtlas => &mut self.tile_atlas,
@@ -1109,7 +1103,6 @@ impl Surfaces {
             SurfaceId::Fills => &self.shape_fills,
             SurfaceId::Strokes => &self.shape_strokes,
             SurfaceId::Debug => &self.debug,
-            SurfaceId::UI => &self.ui,
             SurfaceId::Export => &self.export,
             SurfaceId::Atlas => &self.atlas.surface,
             SurfaceId::TileAtlas => &self.tile_atlas,
@@ -1176,10 +1169,6 @@ impl Surfaces {
             .new_surface_with_dimensions(dim)
             .ok_or(Error::CriticalError("Failed to create surface".to_string()))?;
         self.debug = self
-            .target
-            .new_surface_with_dimensions(dim)
-            .ok_or(Error::CriticalError("Failed to create surface".to_string()))?;
-        self.ui = self
             .target
             .new_surface_with_dimensions(dim)
             .ok_or(Error::CriticalError("Failed to create surface".to_string()))?;
@@ -1351,10 +1340,6 @@ impl Surfaces {
             .clear(skia::Color::TRANSPARENT)
             .reset_matrix();
 
-        self.canvas(SurfaceId::UI)
-            .clear(skia::Color::TRANSPARENT)
-            .reset_matrix();
-
         // Clear all dirty flags after reset
         self.clear_all_dirty();
     }
@@ -1385,12 +1370,8 @@ impl Surfaces {
             },
         );
 
-        // UI/debug can be redrawn; clearing them is fine.
+        // Debug can be redrawn; clearing it is fine.
         self.canvas(SurfaceId::Debug)
-            .clear(skia::Color::TRANSPARENT)
-            .reset_matrix();
-
-        self.canvas(SurfaceId::UI)
             .clear(skia::Color::TRANSPARENT)
             .reset_matrix();
 
