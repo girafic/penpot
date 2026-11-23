@@ -118,6 +118,19 @@ fn get_simplified_children<'a>(tree: ShapesPoolRef<'a>, shape: &'a Shape) -> Vec
 }
 
 impl NodeRenderState {
+    /// The shape `id` as a walk starts from it: nothing of it walked yet,
+    /// clipped by nothing.
+    pub fn unwalked(id: Uuid) -> Self {
+        NodeRenderState {
+            id,
+            visited_children: false,
+            clip_bounds: None,
+            visited_mask: false,
+            mask: None,
+            flattened: false,
+        }
+    }
+
     pub fn is_root(&self) -> bool {
         self.id.is_nil()
     }
@@ -1951,15 +1964,6 @@ impl RenderState {
         if fast_mode {
             return Ok(());
         }
-        // Decide *now* (at the first real cache blit) whether we need to clear Cache.
-        // This avoids clearing Cache on renders that don't actually paint tiles (e.g. hover/UI),
-        // while still preventing stale pixels from surviving across full-quality renders.
-        if !self.cache_cleared_this_render {
-            if self.options.is_debug_visible() {
-                self.surfaces.clear_cache(self.background_color);
-            }
-            self.cache_cleared_this_render = true;
-        }
         let tile_rect = self.get_current_aligned_tile_bounds()?;
 
         let current_tile = *self
@@ -1967,9 +1971,7 @@ impl RenderState {
             .as_ref()
             .ok_or(Error::CriticalError("Current tile not found".to_string()))?;
 
-        if self.tile_atlas_flushed {
-            crate::get_gpu_state().context.flush_and_submit();
-        }
+        self.prepare_cache_insert();
 
         self.surfaces.draw_current_tile_into_tile_atlas(
             &self.tile_viewbox,
@@ -2935,17 +2937,58 @@ impl RenderState {
     pub fn update_render_context(&mut self, tile: tiles::Tile) {
         self.current_tile = Some(tile);
         let scale = self.get_scale();
-        self.render_area = tiles::get_tile_rect(tile, scale);
+        self.set_render_area(tiles::get_tile_rect(tile, scale), scale);
+        self.surfaces.update_render_context(self.render_area, scale);
+    }
+
+    /// Render `area` (a tile, a band of tiles, the visible area) at
+    /// `scale`, with the margins of the surfaces round it, where blur and
+    /// shadows of what lies outside it reach in.
+    fn set_render_area(&mut self, area: skia::Rect, scale: f32) {
         let margins = self.surfaces.margins();
         let margin_w = margins.width as f32 / scale;
         let margin_h = margins.height as f32 / scale;
+        self.render_area = area;
         self.render_area_with_margins = skia::Rect::from_ltrb(
-            self.render_area.left - margin_w,
-            self.render_area.top - margin_h,
-            self.render_area.right + margin_w,
-            self.render_area.bottom + margin_h,
+            area.left - margin_w,
+            area.top - margin_h,
+            area.right + margin_w,
+            area.bottom + margin_h,
         );
-        self.surfaces.update_render_context(self.render_area, scale);
+    }
+
+    /// Start a walk of `root_ids` that renders `area` (see
+    /// `set_render_area`) in one pass on its own surfaces (see
+    /// `render_viewport_pass`, `render_settle_band`): `Current` cleared.
+    fn start_pass_walk(
+        &mut self,
+        area: skia::Rect,
+        scale: f32,
+        root_ids: impl IntoIterator<Item = Uuid>,
+    ) {
+        self.surfaces.update_render_context(area, scale);
+        self.surfaces
+            .canvas(SurfaceId::Current)
+            .clear(self.background_color);
+        self.tile_atlas_flushed = false;
+        self.pending_nodes
+            .extend(root_ids.into_iter().map(NodeRenderState::unwalked));
+    }
+
+    /// Before a render puts a tile in the cache: the cache surface of the
+    /// debug views cleared at the first (not on renders that put none, as
+    /// a hover's), so that no pixels of an earlier render stay there; and
+    /// the tile atlas flushed when a shape drew into it meanwhile.
+    fn prepare_cache_insert(&mut self) {
+        if !self.cache_cleared_this_render {
+            if self.options.is_debug_visible() {
+                self.surfaces.clear_cache(self.background_color);
+            }
+            self.cache_cleared_this_render = true;
+        }
+        if self.tile_atlas_flushed {
+            crate::get_gpu_state().context.flush_and_submit();
+        }
     }
 
     fn rebuild_backbuffer_crop_cache(&mut self, tree: ShapesPoolRef) {
@@ -3635,33 +3678,11 @@ impl RenderState {
         let first = tiles::get_tile_rect(tiles::Tile(band.x1(), band.y1()), scale);
         let last = tiles::get_tile_rect(tiles::Tile(band.x2(), band.y2()), scale);
         let area = skia::Rect::from_ltrb(first.left, first.top, last.right, last.bottom);
-        let margins = self.surfaces.margins();
-        let margin_w = margins.width as f32 / scale;
-        let margin_h = margins.height as f32 / scale;
-        self.render_area = area;
-        self.render_area_with_margins = skia::Rect::from_ltrb(
-            area.left - margin_w,
-            area.top - margin_h,
-            area.right + margin_w,
-            area.bottom + margin_h,
-        );
+        self.set_render_area(area, scale);
         if let Some(walk) = walk {
             self.pending_nodes = walk;
         } else {
-            self.surfaces.update_render_context(area, scale);
-            self.surfaces
-                .canvas(SurfaceId::Current)
-                .clear(self.background_color);
-            self.tile_atlas_flushed = false;
-            self.pending_nodes
-                .extend(root_ids.iter().map(|id| NodeRenderState {
-                    id: *id,
-                    visited_children: false,
-                    clip_bounds: None,
-                    visited_mask: false,
-                    mask: None,
-                    flattened: false,
-                }));
+            self.start_pass_walk(area, scale, root_ids.iter().copied());
         }
         let (_, stopped) =
             self.render_shape_tree_partial_uncached(tree, timestamp, allow_stop, false)?;
@@ -3669,16 +3690,7 @@ impl RenderState {
             return Ok(false);
         }
 
-        // as `apply_render_to_final_canvas` puts a tile in the cache
-        if !self.cache_cleared_this_render {
-            if self.options.is_debug_visible() {
-                self.surfaces.clear_cache(self.background_color);
-            }
-            self.cache_cleared_this_render = true;
-        }
-        if self.tile_atlas_flushed {
-            crate::get_gpu_state().context.flush_and_submit();
-        }
+        self.prepare_cache_insert();
         let tile_size = tiles::TILE_SIZE as i32;
         for tile in tiles.iter().filter(|tile| band.contains(tile)) {
             let src = self.surfaces.pass_tile_rect((
@@ -3733,30 +3745,8 @@ impl RenderState {
         performance::begin_measure!("render_viewport_pass");
 
         let saved_tile = self.current_tile.take();
-        let margins = self.surfaces.margins;
-        let margin_w = margins.width as f32 / scale;
-        let margin_h = margins.height as f32 / scale;
-        self.render_area = area;
-        self.render_area_with_margins = skia::Rect::from_ltrb(
-            area.left - margin_w,
-            area.top - margin_h,
-            area.right + margin_w,
-            area.bottom + margin_h,
-        );
-        self.surfaces.update_render_context(area, scale);
-        self.surfaces
-            .canvas(SurfaceId::Current)
-            .clear(self.background_color);
-        self.tile_atlas_flushed = false;
-        self.pending_nodes
-            .extend(root_ids.into_iter().map(|id| NodeRenderState {
-                id,
-                visited_children: false,
-                clip_bounds: None,
-                visited_mask: false,
-                mask: None,
-                flattened: false,
-            }));
+        self.set_render_area(area, scale);
+        self.start_pass_walk(area, scale, root_ids);
 
         self.viewer_render_root = base_object.copied();
         let rendered = self.render_shape_tree_partial_uncached(tree, timestamp, false, false);
@@ -3993,14 +3983,7 @@ impl RenderState {
                 self.surfaces.canvas(target_surface).clear(background);
             }
 
-            self.pending_nodes.push(NodeRenderState {
-                id: *id,
-                visited_children: false,
-                clip_bounds: None,
-                visited_mask: false,
-                mask: None,
-                flattened: false,
-            });
+            self.pending_nodes.push(NodeRenderState::unwalked(*id));
             self.render_shape_tree_partial_uncached(tree, timestamp, false, true)?;
         }
 
@@ -4366,14 +4349,7 @@ impl RenderState {
         self.render_area = area;
         self.render_area_with_margins = area;
         self.surfaces.update_render_context(area, scale);
-        self.pending_nodes.push(NodeRenderState {
-            id: *id,
-            visited_children: false,
-            clip_bounds: None,
-            visited_mask: false,
-            mask: None,
-            flattened: false,
-        });
+        self.pending_nodes.push(NodeRenderState::unwalked(*id));
         let rendered = self.render_shape_tree_partial_uncached(tree, timestamp, false, true);
         self.export_context = None;
         let image = rendered
@@ -6097,14 +6073,7 @@ impl RenderState {
                 }
 
                 self.pending_nodes
-                    .extend(valid_ids.into_iter().map(|id| NodeRenderState {
-                        id,
-                        visited_children: false,
-                        clip_bounds: None,
-                        visited_mask: false,
-                        mask: None,
-                        flattened: false,
-                    }));
+                    .extend(valid_ids.into_iter().map(NodeRenderState::unwalked));
             } else {
                 // Visible tiles finished. Promote deferred interest-ring work
                 // so pan/zoom pre-render still happens, but yield first when
