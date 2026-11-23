@@ -628,13 +628,25 @@
     (.removeProperty (.-style ^js node) property))
   node)
 
-(defn capture-pointer [^js event]
+(defn capture-pointer
+  "Captures the pointer of `event` to its target, if it still can: the
+  press of a finger can come once it lifted already (see
+  `app.main.ui.workspace.viewport.touch`), when there is no pointer to
+  capture, which threw (a tap on a guide on an iPad)."
+  [^js event]
   (when (some? event)
-    (-> event get-target (.setPointerCapture (.-pointerId event)))))
+    (try
+      (-> event get-target (.setPointerCapture (.-pointerId event)))
+      (catch :default _ nil))))
 
-(defn release-pointer [^js event]
+(defn release-pointer
+  "Lets the pointer of `event` go, if it still can (see
+  `capture-pointer`)."
+  [^js event]
   (when (and (some? event) (.-pointerId event))
-    (-> event get-target (.releasePointerCapture (.-pointerId event)))))
+    (try
+      (-> event get-target (.releasePointerCapture (.-pointerId event)))
+      (catch :default _ nil))))
 
 (defn get-body []
   (.-body globals/document))
