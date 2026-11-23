@@ -82,6 +82,12 @@
          (and (some #(.startsWith mtype %) ["image/" "video/" "audio/" "application/zip"])
               (not= mtype "image/svg+xml")))))
 
+(defn stored-entry?
+  "Whether the ZIP `entry` (see `get-entries`) holds its file as it is,
+  not compressed."
+  [^js entry]
+  (zero? (.-compressionMethod entry)))
+
 (defn get-entry
   [reader path]
   (assert (instance? zip/ZipReader reader))

@@ -2215,9 +2215,10 @@
                                                      (fn [_]
                                                        (p/then (uz/read-as-blob entry)
                                                                (fn [content]
-                                                                 ;; the pictures of the sequence
+                                                                 ;; as their own ZIP had them: the
+                                                                 ;; pictures stored, the texts not
                                                                  (add (str fname (.-filename entry)) content
-                                                                      (not (re-find #"\.(json|css)$" (.-filename entry)))))))))
+                                                                      (uz/stored-entry? entry)))))))
                                            (p/resolved nil)
                                            entries)
                                    (p/then (fn [_] (uz/close reader)))))))))]

@@ -573,7 +573,7 @@
           (.catch (fn [cause]
                     (t/is (= :alpha-later (:type (ex-data cause))) "with the cause")
                     (t/is (= 1 @cancelled) "its output cancelled")))
-          (.finally done)))))
+          (.finally (finish done))))))
 
 (t/deftest encode-video-encodes-and-closes-frames
   (t/async
@@ -1257,7 +1257,7 @@
               (.then (fn [entries]
                        (t/is (= ["Hero.gif" "Hero-2.gif"] (mapv #(.-filename ^js %) entries)))))
               (.catch (fn [cause] (t/is false (ex-message cause))))
-              (.finally #(done'))))
+              (.finally (finish done'))))
         done))))
 
 (t/deftest several-boards-stop-when-cancelled
@@ -1282,7 +1282,7 @@
                 (.catch (fn [cause]
                           (t/is (= :export-cancelled (:type (ex-data cause))))
                           (t/is (= [:a] @calls) "the next one never starts")))
-                (.finally #(done')))))
+                (.finally (finish done')))))
         done))))
 
 (t/deftest the-canvas-shows-the-playhead-again-after-an-export-in-place
@@ -1528,7 +1528,7 @@
                    (t/is (= [content] (mapv :content (get-in images [[tid 1] :runs]))))
                    (t/is (some? (get-in images [[tid 1] :runs 0 :fills])) "in the fills of its span")))
           (.catch (fn [cause] (t/is false (ex-message cause))))
-          (.finally #(done))))))
+          (.finally (finish done))))))
 
 (defn- unit-vectors-outcome
   "How `dea/collect-unit-vectors` of `args` ends: `:done`, the type of
@@ -2033,7 +2033,7 @@
           (.then (fn [found]
                    (t/is (= [false true true true false] (vec found)))))
           (.catch (fn [cause] (t/is false (ex-message cause))))
-          (.finally done)))))
+          (.finally (finish done))))))
 
 (t/deftest a-markup-export-stops-between-its-pictures-when-cancelled
   (t/async
@@ -2611,5 +2611,42 @@
               (.then (fn [texts]
                        (t/is (= ["a1" "a2" "b1" "b2"] (vec texts)) "each picture as it was")))
               (.catch (fn [cause] (t/is false (ex-message cause))))
-              (.finally #(done'))))
+              (.finally (finish done'))))
         done))))
+
+(defn- sprite-result
+  "A promise of the result of a sprite sheet, its ZIP made as the export
+  makes it: the picture stored, its JSON, its CSS and `extra` (a text)
+  compressed."
+  [extra]
+  (let [writer (uz/writer (uz/blob-writer :mtype "application/zip"))]
+    (-> (uz/add writer "Hero.png" (js/Blob. #js ["pixels"] #js {:type "image/png"}) {:level 0})
+        (.then #(uz/add writer "Hero.json" (str/join (repeat 40 "{\"frame\": 1}"))))
+        (.then #(uz/add writer "Hero.css" (str/join (repeat 40 ".hero { width: 10px; }"))))
+        (.then #(uz/add writer extra (str/join (repeat 40 "a note "))))
+        (.then #(uz/close writer))
+        (.then (fn [blob]
+                 {:status :ok :blob blob :name "Hero" :ext ".zip" :mtype "application/zip"
+                  :files ["Hero.png" "Hero.json" "Hero.css" extra] :folder? true})))))
+
+(t/deftest the-files-of-several-sprite-sheets-keep-how-their-zip-had-them
+  ;; by what their own ZIP did, not by their names: a text of another
+  ;; kind went in stored
+  (t/async
+    done
+    (mock/with-mocks
+      {dea/run-export (fn [_ _] {:promise (sprite-result "Hero.txt") :cancel (fn [])})}
+      (fn [done']
+        (-> (:promise (dea/run-exports {} {:format :sprite}
+                                       [{:board-id (uuid/next) :scale 1} {:board-id (uuid/next) :scale 1}]
+                                       "Deck"))
+            (.then (fn [result] (uz/get-entries (uz/reader (:blob result)))))
+            (.then (fn [entries]
+                     (let [method (into {} (map (fn [^js e] [(.-filename e) (.-compressionMethod e)])) entries)]
+                       (t/is (= 0 (get method "Hero/Hero.png")) "the picture stored")
+                       (t/is (every? #(= 8 (get method %)) ["Hero/Hero.json" "Hero/Hero.css" "Hero/Hero.txt"
+                                                            "Hero-2/Hero.json" "Hero-2/Hero.css" "Hero-2/Hero.txt"])
+                             "the texts compressed"))))
+            (.catch (fn [cause] (t/is false (ex-message cause))))
+            (.finally (finish done'))))
+      done)))
