@@ -52,6 +52,22 @@ fn draw_surface_src_rect_to_dst(
     to_canvas.restore();
 }
 
+/// A surface only the debug views draw on and read (Cache, Debug): as big as
+/// `target` while they show, a pixel otherwise. Debug views or not, Cache
+/// was made at the size the canvas starts at, and Debug at the size of the
+/// viewport, made again on every resize and cleared on every render that
+/// resets the surfaces.
+fn debug_surface(target: &mut skia::Surface, debug_visible: bool) -> Result<skia::Surface> {
+    let dims = if debug_visible {
+        (target.width(), target.height())
+    } else {
+        (1, 1)
+    };
+    target
+        .new_surface_with_dimensions(dims)
+        .ok_or(Error::CriticalError("Failed to create surface".to_string()))
+}
+
 /// Bilinear sampling without mipmaps.
 fn linear_sampling() -> skia::SamplingOptions {
     skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::None)
@@ -551,6 +567,8 @@ pub struct Surfaces {
     // is the final destination surface, the one that it is represented in the canvas element.
     target: skia::Surface,
     filter: skia::Surface,
+    // Only the debug views draw on and read it, as `debug`: both are a
+    // pixel while they do not show (see `debug_surface`).
     cache: skia::Surface,
     // keeps the current render
     current: skia::Surface,
@@ -586,6 +604,8 @@ pub struct Surfaces {
     dirty_surfaces: u32,
     extra_tile_dims: skia::ISize,
     dpr: f32,
+    // Whether the debug views show: what sizes `cache` and `debug`.
+    debug_visible: bool,
 }
 
 #[allow(dead_code)]
@@ -603,9 +623,9 @@ impl Surfaces {
         );
         let margins = skia::ISize::new(extra_tile_dims.width / 4, extra_tile_dims.height / 4);
 
-        let target = gpu_state.create_target_surface(width, height)?;
+        let mut target = gpu_state.create_target_surface(width, height)?;
         let filter = gpu_state.create_surface_with_isize(extra_tile_dims)?;
-        let cache = gpu_state.create_surface_with_dimensions(width, height)?;
+        let cache = debug_surface(&mut target, false)?;
         let backbuffer = gpu_state.create_surface_with_dimensions(width, height)?;
 
         let max_texture_size = gpu_state.max_texture_size();
@@ -621,7 +641,7 @@ impl Surfaces {
         let shape_strokes = gpu_state.create_surface_with_isize(extra_tile_dims)?;
         let export = gpu_state.create_surface_with_isize(extra_tile_dims)?;
 
-        let debug = gpu_state.create_surface_with_dimensions(width, height)?;
+        let debug = debug_surface(&mut target, false)?;
 
         let tiles = TileTextureCache::new(tile_atlas.width(), tile_atlas.height());
         let atlas = DocAtlas::try_new()?;
@@ -651,6 +671,7 @@ impl Surfaces {
             dirty_surfaces: 0,
             extra_tile_dims,
             dpr: 1.0,
+            debug_visible: false,
         })
     }
 
@@ -1168,11 +1189,20 @@ impl Surfaces {
             .target
             .new_surface_with_dimensions(dim)
             .ok_or(Error::CriticalError("Failed to create surface".to_string()))?;
-        self.debug = self
-            .target
-            .new_surface_with_dimensions(dim)
-            .ok_or(Error::CriticalError("Failed to create surface".to_string()))?;
+        self.debug = debug_surface(&mut self.target, self.debug_visible)?;
 
+        Ok(())
+    }
+
+    /// Gives Cache and Debug the size of the viewport while the debug views
+    /// show, and a pixel when they no longer do.
+    pub fn set_debug_visible(&mut self, visible: bool) -> Result<()> {
+        if visible == self.debug_visible {
+            return Ok(());
+        }
+        self.debug_visible = visible;
+        self.cache = debug_surface(&mut self.target, visible)?;
+        self.debug = debug_surface(&mut self.target, visible)?;
         Ok(())
     }
 
@@ -2168,6 +2198,16 @@ mod tests {
             .peek_pixels()
             .expect("raster pixels")
             .get_color((x, y))
+    }
+
+    #[test]
+    fn the_debug_surfaces_take_the_viewport_only_while_the_debug_views_show() {
+        let mut target = skia::surfaces::raster_n32_premul((300, 200)).expect("target");
+
+        let hidden = debug_surface(&mut target, false).expect("surface");
+        assert_eq!((hidden.width(), hidden.height()), (1, 1));
+        let shown = debug_surface(&mut target, true).expect("surface");
+        assert_eq!((shown.width(), shown.height()), (300, 200));
     }
 
     #[test]

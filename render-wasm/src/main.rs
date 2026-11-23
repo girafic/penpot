@@ -46,7 +46,7 @@ pub extern "C" fn set_browser(browser: u8) -> Result<()> {
 #[wasm_error]
 pub extern "C" fn set_render_options(debug: u32, dpr: f32) -> Result<()> {
     let render_state = get_render_state();
-    render_state.set_debug_flags(debug);
+    render_state.set_debug_flags(debug)?;
     render_state.set_dpr(dpr)?;
     Ok(())
 }

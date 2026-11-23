@@ -1698,8 +1698,10 @@ impl RenderState {
         Ok(result)
     }
 
-    pub fn set_debug_flags(&mut self, debug: u32) {
+    pub fn set_debug_flags(&mut self, debug: u32) -> Result<()> {
         self.options.flags = debug;
+        self.surfaces
+            .set_debug_visible(self.options.is_debug_visible())
     }
 
     pub fn set_dpr(&mut self, dpr: f32) -> Result<()> {
