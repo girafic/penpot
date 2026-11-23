@@ -1436,47 +1436,85 @@
       (and (:backface-hidden shape) (back-facing? objects shape)) true
       :else (recur (get objects (:parent-id shape))))))
 
+(defn- sorting-spaces
+  "The 3D spaces `shape` of `objects` sorts in by depth, the outermost
+  first, each as `[space-id layer]` (see `space-layer`): a space that does
+  not open into the one it is in (a board with a fill) sorts its own
+  layers and is one layer of that one. Empty for a shape in none."
+  [objects shape]
+  (loop [shape shape
+         chain ()]
+    (if-let [[space-id :as found] (space-layer objects shape)]
+      (recur (get objects space-id) (conj chain found))
+      (vec chain))))
+
+(defn- compare-in-front
+  "Which of two shapes a point hits shows in front, by their keys of
+  `front-first`: negative for `a`. Compared in the outermost space they
+  share: the layer that comes further, or, in one layer, in the next
+  space down; equal (their order kept) where they part into two spaces,
+  one ends, or two layers lie in one plane."
+  [a b]
+  (cond
+    (= a b) 0
+    (= :hidden a) 1
+    (= :hidden b) -1
+    :else
+    (loop [[[space-a layer-a depth-a] & a] a
+           [[space-b layer-b depth-b] & b] b]
+      (cond
+        (or (nil? space-a) (nil? space-b) (not= space-a space-b)) 0
+        (= layer-a layer-b) (recur a b)
+        :else (compare depth-b depth-a)))))
+
 (defn front-first
   "`ids`, shapes of `objects` that `point` (page) hits, from the top one
   down, with those of a 3D space in the order they show there: of the
   layers of one space (see `space-layer`), the one that comes furthest
   towards the viewer at `point` first (see `depth-at`), as the renderer
   draws them by depth, crossing layers too; one that shows nothing there,
-  or hides its back and shows it, last. The others, and the shapes of one
-  layer among themselves, keep their places. `ids` itself when nothing
-  changes."
+  or hides its back and shows it, last. A space in a space (see
+  `sorting-spaces`) sorts as one layer of it, what it holds among
+  themselves. The others, and the shapes of one layer among themselves,
+  keep their places. `ids` itself when nothing changes."
   [objects ids point]
-  (let [spaces (into {}
-                     (keep (fn [id]
-                             (when-let [found (some->> (get objects id) (space-layer objects))]
-                               [id found])))
-                     ids)]
-    (if (empty? spaces)
+  (let [chains (when (some? point)
+                 (into {}
+                       (keep (fn [id]
+                               (let [chain (some->> (get objects id) (sorting-spaces objects))]
+                                 (when (seq chain)
+                                   [id chain]))))
+                       ids))]
+    (if (empty? chains)
       ids
-      (let [ids    (vec ids)
+      (let [order  (vec ids)
             depths (volatile! {})
             ;; by the hundredth of a px: layers in one plane keep their order
             depth  (fn [layer]
                      (let [id (:id layer)]
                        (if (contains? @depths id)
                          (get @depths id)
-                         (let [z (some-> (depth-at objects layer point) (* 100) mth/round)]
+                         (let [z (or (some-> (depth-at objects layer point) (* 100) mth/round)
+                                     ##-Inf)]
                            (vswap! depths assoc id z)
                            z))))
-            key-of (fn [id]
-                     (let [[space-id layer] (get spaces id)]
-                       (if (back-hidden? objects (get objects id) space-id)
-                         ##-Inf
-                         (or (depth layer) ##-Inf))))
+            ;; once a shape, not once a comparison
+            front-keys (into {}
+                             (map (fn [[id chain]]
+                                    [id (if (back-hidden? objects (get objects id) (ffirst chain))
+                                          :hidden
+                                          (mapv (fn [[space-id layer]] [space-id (:id layer) (depth layer)])
+                                                chain))]))
+                             chains)
+            outer  #(ffirst (get chains %))
             result (reduce (fn [out [space-id members]]
-                             ;; the places of its layers, filled from the front
-                             (let [slots (keep-indexed (fn [i id] (when (= space-id (first (get spaces id))) i)) ids)]
-                               (reduce (fn [out [i id]] (assoc out i id))
-                                       out
-                                       (map vector slots (sort-by key-of > members)))))
-                           ids
-                           (group-by #(first (get spaces %)) (filter #(contains? spaces %) ids)))]
-        (if (= result ids) ids result)))))
+                             ;; the places of its shapes, filled from the front
+                             (let [slots (keep-indexed (fn [i id] (when (= space-id (outer id)) i)) order)
+                                   front (sort (fn [a b] (compare-in-front (get front-keys a) (get front-keys b))) members)]
+                               (reduce (fn [out [i id]] (assoc out i id)) out (map vector slots front))))
+                           order
+                           (group-by outer (filter #(contains? chains %) order)))]
+        (if (= result order) ids result)))))
 
 (def ^:private gizmo-steps
   "How many lines a ring of the gizmo is drawn with."

@@ -964,4 +964,45 @@
     (t/testing "nothing in a 3D space: the same ids"
       (let [objs (objects (board 0 0 400 400) (rect 100 100 200 200))
             ids  [rect-id board-id]]
-        (t/is (identical? ids (gtl/front-first objs ids at)))))))
+        (t/is (identical? ids (gtl/front-first objs ids at)))))
+
+    (t/testing "in a 3D space, in the order they show already: the same ids"
+      (let [objs (space (layer back-id) (layer front-id :translate-z 50))
+            ids  (list front-id back-id)]
+        (t/is (identical? ids (gtl/front-first objs ids at)))))
+
+    (t/testing "no point yet: the same ids"
+      (let [objs (space (layer back-id) (layer front-id :translate-z 50))
+            ids  [back-id front-id]]
+        (t/is (identical? ids (gtl/front-first objs ids nil)))))))
+
+(t/deftest a-point-hits-a-layer-of-a-3d-space-in-a-3d-space-in-front-first
+  ;; a board with a fill in a 3D space is a 3D space of its own, and one
+  ;; layer of the space it is in: what it holds shows in front of another
+  ;; layer of that space where the board does, and behind it where the
+  ;; board does
+  (let [[inner-id child-id other-id] (map #(uuid/custom 3 %) [1 2 3])
+        at     (gpt/point 200 200)
+        nested (fn [& {:keys [inner-z other-z inner-fills]}]
+                 (space (-> (cts/setup-shape {:type :frame :x 50 :y 50 :width 300 :height 300})
+                            (merge {:id inner-id :parent-id group-id :frame-id board-id
+                                    :shapes [child-id] :preserve-depth true :show-content true
+                                    :translate-z inner-z})
+                            (cond-> (some? inner-fills) (assoc :fills inner-fills)))
+                        (merge (rect 100 100 200 200 :parent-id inner-id :frame-id inner-id)
+                               {:id child-id})
+                        (merge (rect 100 100 200 200 :parent-id group-id) {:id other-id :translate-z other-z})))]
+    (t/testing "another layer of the outer space in front of the board"
+      (let [objs (nested :inner-z 0 :other-z 50)]
+        (t/is (= [other-id child-id inner-id]
+                 (gtl/front-first objs [child-id inner-id other-id] at)))))
+
+    (t/testing "the board in front of the other layer: what it holds too"
+      (let [objs (nested :inner-z 50 :other-z 0)]
+        (t/is (= [child-id inner-id other-id]
+                 (gtl/front-first objs [other-id child-id inner-id] at)))))
+
+    (t/testing "a board with no fill opens into the space: its shapes sort with its layers"
+      (let [objs (nested :inner-z 0 :other-z 50 :inner-fills [])]
+        (t/is (= [other-id child-id]
+                 (gtl/front-first objs [child-id other-id] at)))))))
