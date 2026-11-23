@@ -773,6 +773,14 @@ fn view_clip_path(shape: &Shape, projection: &Matrix) -> Option<skia::Path> {
 /// rounded apart, a column of a 3D pack past its left edge (x 0) by bands.
 const CLIP_OUTSET_PX: f32 = 0.45;
 
+/// `bounds`, the clip of a board in the space it draws at `scale`, out by
+/// `CLIP_OUTSET_PX` device pixels each way, for a hard clip.
+fn outset_clip(mut bounds: Rect, scale: f32) -> Rect {
+    let outset = CLIP_OUTSET_PX / scale;
+    bounds.outset((outset, outset));
+    bounds
+}
+
 /// The clip of a board, `bounds` in the space `transform` draws, when its
 /// tilt brings it to the viewer: what shows of its box (see
 /// `tilt::visible_polygon`), its corners square, as a path of that space
@@ -2137,8 +2145,7 @@ impl RenderState {
 
             // Outset the hard clip to include the edge pixels it would
             // otherwise cut off (see `CLIP_OUTSET_PX`).
-            let outset = CLIP_OUTSET_PX / scale;
-            bounds.outset((outset, outset));
+            bounds = outset_clip(bounds, scale);
 
             // Hard clip edge (antialias = false) to avoid alpha seam when clipping
             // semi-transparent content larger than the frame.
@@ -8101,6 +8108,42 @@ mod tests {
         ];
         for (what, request) in tiles {
             assert!(!settle_pass_wanted(request), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_board_clips_a_pixel_by_how_much_of_it_lies_inside() {
+        // a hard clip, as `apply_clip_stack_to_surfaces` makes it, of what
+        // spills over the right edge of a board at `right`: whether the
+        // column of pixels from x 10 to 11 shows
+        let shows = |right: f32, scale: f32| {
+            let mut surface = skia::surfaces::raster_n32_premul((20, 4)).expect("surface");
+            let canvas = surface.canvas();
+            canvas.clear(skia::Color::TRANSPARENT);
+            canvas.scale((scale, scale));
+            let board = Rect::from_ltrb(0.0, 0.0, right / scale, 4.0 / scale);
+            canvas.clip_rect(outset_clip(board, scale), skia::ClipOp::Intersect, false);
+            let mut paint = skia::Paint::default();
+            paint.set_color(skia::Color::RED);
+            canvas.draw_rect(Rect::from_ltrb(0.0, 0.0, 20.0 / scale, 4.0 / scale), &paint);
+            let pixels = surface.peek_pixels().expect("pixels");
+            (
+                pixels.get_color((9, 1)) == skia::Color::RED,
+                pixels.get_color((10, 1)) == skia::Color::RED,
+            )
+        };
+        for scale in [1.0, 2.0, 0.5] {
+            // its edge on a pixel border: the pixel past it stays out, as
+            // bands and tiles round their origins apart (90c85aef7e)
+            assert_eq!(
+                shows(10.0, scale),
+                (true, false),
+                "on a border, scale {scale}"
+            );
+            // 6 % of the pixel inside: it shows
+            assert_eq!(shows(10.06, scale), (true, true), "6 % in, scale {scale}");
+            // 4 % inside: it does not
+            assert_eq!(shows(10.04, scale), (true, false), "4 % in, scale {scale}");
         }
     }
 
