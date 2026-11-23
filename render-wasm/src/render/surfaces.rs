@@ -1629,6 +1629,7 @@ impl Surfaces {
         // Old content stays visible until new tile overwrites it atomically,
         // preventing flickering during tile re-renders.
         self.tiles.remove(tile);
+        self.tiles.note_invalidation();
         // Also clear the corresponding region in the persistent atlas to avoid
         // leaving stale pixels when shapes move/delete.
         let keys: Vec<_> = self
@@ -1656,6 +1657,8 @@ impl Surfaces {
         if doc_rect.is_empty() {
             return;
         }
+        // also for the tiles of the area the cache does not hold yet
+        self.tiles.note_invalidation();
 
         let keys: Vec<TileCacheKey> = self
             .atlas
@@ -1744,6 +1747,11 @@ impl Surfaces {
 
     pub fn gc(&mut self) {
         self.tiles.gc();
+    }
+
+    /// See `TileTextureCache::epoch`.
+    pub fn tiles_epoch(&self) -> u64 {
+        self.tiles.epoch()
     }
 
     pub fn resize_export_surface(&mut self, scale: f32, rect: skia::Rect) {
@@ -1878,6 +1886,9 @@ pub struct TileTextureCache {
     textures: Vec<skia::Rect>,
     grid: HashMap<TileCacheKey, TileAtlasTextureRef>,
     removed: HashSet<TileCacheKey>,
+    /// How many times the cache was told that tiles show what the shapes
+    /// no longer do (see `note_invalidation`).
+    epoch: u64,
 }
 
 pub struct AtlasDrawBatch {
@@ -1902,7 +1913,25 @@ impl TileTextureCache {
             textures: Vec::with_capacity(capacity),
             grid: HashMap::with_capacity(capacity),
             removed: HashSet::with_capacity(capacity),
+            epoch: 0,
         }
+    }
+
+    /// Changes whenever tiles were invalidated (see `note_invalidation`):
+    /// a walk that renders tiles over several frames and finds it changed
+    /// since it stopped draws what may no longer be so (see
+    /// `RenderState::render_settle_bands`).
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The tiles of an area, or all of them, show what the shapes no
+    /// longer do (an edit, a shape deleted, the modifiers gone, a new
+    /// scale), whether the cache holds them yet or not. What only makes
+    /// room (`remove_at` of an empty tile, `gc`) or adds a tile is no
+    /// invalidation.
+    pub fn note_invalidation(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
     }
 
     pub fn slot_size(&self) -> i32 {
@@ -2186,6 +2215,7 @@ impl TileTextureCache {
         for k in self.grid.keys() {
             self.removed.insert(*k);
         }
+        self.note_invalidation();
     }
 }
 
@@ -2198,6 +2228,25 @@ mod tests {
             .peek_pixels()
             .expect("raster pixels")
             .get_color((x, y))
+    }
+
+    #[test]
+    fn the_tile_cache_counts_what_makes_its_tiles_stale_only() {
+        let mut cache = TileTextureCache::new(4 * TILE_SIZE, 4 * TILE_SIZE);
+        let epoch = cache.epoch();
+
+        let tile_ref = cache.provider.allocate().expect("a slot");
+        cache.insert(TileCacheKey::new(Tile(0, 0), 1.0), tile_ref);
+        cache.remove_at(Tile(3, 3), 1.0);
+        cache.remove_at(Tile(0, 0), 1.0);
+        cache.gc();
+        cache.repack(4 * TILE_SIZE, 4 * TILE_SIZE, TILE_SIZE);
+        assert_eq!(cache.epoch(), epoch, "added, made room, repacked");
+
+        cache.note_invalidation();
+        assert_eq!(cache.epoch(), epoch + 1, "an area invalidated");
+        cache.clear();
+        assert_eq!(cache.epoch(), epoch + 2, "all of it invalidated");
     }
 
     #[test]
