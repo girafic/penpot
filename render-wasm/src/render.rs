@@ -860,6 +860,50 @@ fn exit_draws_strokes_over_children(element: &Shape, visited_mask: bool) -> bool
             || (matches!(element.shape_type, Type::Frame(_)) && element.has_inner_stroke()))
 }
 
+/// Whether the exit pass (see `exit_draws_strokes_over_children`) has
+/// strokes to draw: any where the shape clips, an inner one otherwise. Its
+/// copy of the shape has no fills or shadows, so for a frame or a group
+/// without those strokes it drew nothing, made and drawn all the same for
+/// every clipped board and every group (they clip unless told). The copy of
+/// another shape inherits the fills round it.
+fn exit_has_strokes(element: &Shape) -> bool {
+    if !matches!(element.shape_type, Type::Frame(_) | Type::Group(_)) {
+        return true;
+    }
+    let is_open = element.is_open();
+    element
+        .strokes
+        .iter()
+        .any(|stroke| element.clip() || stroke.render_kind(is_open) == StrokeKind::Inner)
+}
+
+/// The layer blur a shape draws its fills and strokes with. None in fast
+/// mode, nor for a clipped board with a layer blur, which blurs itself and
+/// its content as one layer (`frame_has_blur`). Else its own: as it is with
+/// `ignore_nested_blurs`, or as one with those of the groups round it
+/// (`combined`), and as it is when that gives none.
+fn drawn_layer_blur(
+    own: Option<Blur>,
+    frame_has_blur: bool,
+    ignore_nested_blurs: bool,
+    skip_effects: bool,
+    combined: impl FnOnce(Option<Blur>) -> Option<Blur>,
+) -> Option<Blur> {
+    if skip_effects {
+        None
+    } else if ignore_nested_blurs {
+        if frame_has_blur {
+            None
+        } else {
+            own
+        }
+    } else if !frame_has_blur {
+        combined(own).or(own)
+    } else {
+        None
+    }
+}
+
 struct RenderStats {
     pub counts: HashMap<Uuid, i32>,
 }
@@ -2349,22 +2393,16 @@ impl RenderState {
         // rendered before the save_layer in render_background_blur(), so here
         // shape.blur only ever holds a layer blur.
 
-        let frame_has_blur = Self::frame_clip_layer_blur(&shape).is_some();
-        let shape_has_blur = shape.blur.is_some();
-
-        if self.ignore_nested_blurs {
-            if frame_has_blur && shape_has_blur {
-                shape.to_mut().set_blur(None);
-            }
-        } else if !frame_has_blur {
-            if let Some(blur) = self.combined_layer_blur(shape.blur) {
-                shape.to_mut().set_blur(Some(blur));
-            }
-        } else if shape_has_blur {
-            shape.to_mut().set_blur(None);
-        }
-        if skip_effects {
-            shape.to_mut().set_blur(None);
+        // A copy only where the blur changes: most shapes have none
+        let blur = drawn_layer_blur(
+            shape.blur,
+            Self::frame_clip_layer_blur(&shape).is_some(),
+            self.ignore_nested_blurs,
+            skip_effects,
+            |own| self.combined_layer_blur(own),
+        );
+        if blur != shape.blur {
+            shape.to_mut().set_blur(blur);
         }
 
         // For non-text, non-SVG shapes in the normal rendering path, apply blur
@@ -4449,8 +4487,9 @@ impl RenderState {
 
         // Skip when focus mode excludes this subtree (the focus scope closes after this,
         // so is_active() still reflects this element's focus state here).
-        let needs_exit_strokes =
-            self.focus_mode.is_active() && exit_draws_strokes_over_children(element, visited_mask);
+        let needs_exit_strokes = self.focus_mode.is_active()
+            && exit_draws_strokes_over_children(element, visited_mask)
+            && exit_has_strokes(element);
 
         if needs_exit_strokes {
             let mut element_strokes: Cow<Shape> = Cow::Borrowed(element);
@@ -7506,6 +7545,78 @@ mod tests {
         }
 
         assert_eq!(nested_fills.len(), depth_inside_the_board);
+    }
+
+    #[test]
+    fn the_exit_pass_draws_only_the_strokes_it_has() {
+        let stroked = |mut shape: Shape, inner: bool| {
+            let style = crate::shapes::StrokeStyle::Solid;
+            shape.add_stroke(if inner {
+                Stroke::new_inner_stroke(4.0, style, None, None, None, None)
+            } else {
+                Stroke::new_outer_stroke(4.0, style, None, None, None, None)
+            });
+            shape
+        };
+
+        assert!(
+            !exit_has_strokes(&frame(true)),
+            "a clipped board without strokes"
+        );
+        assert!(!exit_has_strokes(&group(false)), "a group without strokes");
+        assert!(
+            exit_has_strokes(&stroked(frame(true), false)),
+            "a clipped board's stroke"
+        );
+        assert!(
+            exit_has_strokes(&stroked(frame(false), true)),
+            "a board's inner stroke"
+        );
+        assert!(
+            !exit_has_strokes(&stroked(frame(false), false)),
+            "the outer stroke of a board that shows its overflow, drawn before"
+        );
+        assert!(exit_has_strokes(&rect()), "a shape that inherits fills");
+    }
+
+    #[test]
+    fn a_shape_draws_with_a_blur_of_its_own_only_where_it_changes() {
+        let blur = Blur::new(BlurType::LayerBlur, false, 4.0);
+        let nested = Blur::new(BlurType::LayerBlur, false, 5.0);
+        let hidden = Blur::new(BlurType::LayerBlur, true, 4.0);
+        let not_combined = |_: Option<Blur>| -> Option<Blur> { unreachable!() };
+
+        // fast mode: none, so a shape without one stays as it is (no copy)
+        assert_eq!(
+            drawn_layer_blur(None, false, false, true, not_combined),
+            None
+        );
+        assert_eq!(
+            drawn_layer_blur(Some(blur), false, false, true, not_combined),
+            None
+        );
+        // the nested blurs round it
+        assert_eq!(
+            drawn_layer_blur(None, false, false, false, |_| Some(nested)),
+            Some(nested)
+        );
+        assert_eq!(
+            drawn_layer_blur(Some(hidden), false, false, false, |_| None),
+            Some(hidden)
+        );
+        // a clipped board that blurs as a layer
+        assert_eq!(
+            drawn_layer_blur(Some(blur), true, false, false, not_combined),
+            None
+        );
+        assert_eq!(
+            drawn_layer_blur(Some(blur), true, true, false, not_combined),
+            None
+        );
+        assert_eq!(
+            drawn_layer_blur(Some(blur), false, true, false, not_combined),
+            Some(blur)
+        );
     }
 
     #[test]
