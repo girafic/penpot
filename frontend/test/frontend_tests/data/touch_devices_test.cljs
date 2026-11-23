@@ -20,6 +20,7 @@
    [app.main.data.workspace.touch :as dwt]
    [app.main.data.workspace.undo :as dwu]
    [app.main.render-viewer-wasm :as rwv]
+   [app.main.store :as st]
    [app.main.ui.dashboard.grid :as grid]
    [app.main.ui.ds.tooltip.tooltip :as tooltip]
    [app.main.ui.workspace.phone-link :as phone-link]
@@ -35,6 +36,7 @@
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
+   [frontend-tests.helpers.mock :as mock]
    [okulary.core :as l]
    [potok.v2.core :as ptk]
    [rumext.v2 :as mf]))
@@ -631,6 +633,26 @@
     (t/is (true? (kbd/shift? #js {:shiftKey true})) "its key still counts")
     (finally
       (kbd/latch! :shift false))))
+
+(t/deftest the-alt-of-the-bar-shows-the-measures
+  ;; as the Alt key of a keyboard does (the shortcut `:show-measure`)
+  (let [hold!   @#'touch-bar/hold!
+        emitted (atom [])
+        shown?  (fn [] (reduce (fn [state event]
+                                 (if (satisfies? ptk/UpdateEvent event) (ptk/update event state) state))
+                               {} @emitted))]
+    (with-redefs [st/emit! (mock/emit-into emitted)]
+      (try
+        (hold! :alt "Alt" true)
+        (t/is (true? (get-in (shown?) [:workspace-global :show-distances?])) "held")
+        (hold! :alt "Alt" false)
+        (t/is (false? (get-in (shown?) [:workspace-global :show-distances?])) "let go")
+        (reset! emitted [])
+        (hold! :shift "Shift" true)
+        (t/is (nil? (get-in (shown?) [:workspace-global :show-distances?])) "Shift does not")
+        (finally
+          (kbd/latch! :alt false)
+          (kbd/latch! :shift false))))))
 
 (def ^:private render-thumbnail? @#'grid/render-thumbnail?)
 

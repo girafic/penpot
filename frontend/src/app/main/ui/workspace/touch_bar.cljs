@@ -55,14 +55,18 @@
 
 (defn- hold!
   "The modifier `latch` (its `key`) held, or let go: for what reads the
-  events and for what follows the keys (`app.main.streams`)."
+  events and for what follows the keys (`app.main.streams`). Alt shows
+  the measures too, as its key does (the shortcut `:show-measure`,
+  which hears the keys of a keyboard only)."
   [latch key on?]
   (kbd/latch! latch on?)
   (st/emit! (kbd/->KeyboardEvent (if on? :down :up) key
                                  (kbd/latched? :shift) (kbd/latched? :ctrl)
                                  (kbd/latched? :alt) (kbd/latched? :meta)
                                  (kbd/latched? (if (cf/check-platform? :macos) :meta :ctrl))
-                                 false nil)))
+                                 false nil))
+  (when (= latch :alt)
+    (st/emit! (dw/toggle-distances-display on?))))
 
 (defn- edited-bottom
   "Where what is edited ends on screen: the caret, else the editor."
