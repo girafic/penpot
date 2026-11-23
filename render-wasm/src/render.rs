@@ -5793,6 +5793,10 @@ impl RenderState {
             }
         };
 
+        // Whether Current holds nothing since it was last cleared: a tile that
+        // draws nothing (cached, empty) leaves it so, and needs no clear after.
+        let mut current_clean = false;
+
         while !should_stop {
             if let Some(current_tile) = self.current_tile {
                 // NOTE: For now we don't need to cover the case where the tile
@@ -5825,6 +5829,7 @@ impl RenderState {
                     // (`current_tile_had_shapes` was set when we populated pending_nodes
                     // for this tile).
                     if !is_empty || self.current_tile_had_shapes {
+                        current_clean = false;
                         if self.options.is_interactive_transform() {
                             // During drag, avoid snapshot-based caching. Draw Current directly
                             // into Target (and Cache, for the debug views) to reduce stalls,
@@ -5854,14 +5859,16 @@ impl RenderState {
                 }
             }
 
-            self.surfaces
-                .canvas(SurfaceId::Current)
-                .clear(self.background_color);
+            if !current_clean {
+                self.surfaces
+                    .canvas(SurfaceId::Current)
+                    .clear(self.background_color);
+                current_clean = true;
+            }
 
             // If we finish processing every node rendering is complete
             // let's check if there are more pending nodes
             if let Some(next_tile) = self.pending_tiles.pop() {
-                self.update_render_context(next_tile);
                 // Reset for the new tile. We'll flip it to true if the
                 // tile has shapes, so a later "is_empty=true" reflects
                 // a resumed-from-yield case rather than a genuinely
@@ -5875,21 +5882,26 @@ impl RenderState {
                 let viewer_masked_pass = self.viewer_masked_pass();
                 let current_scale = self.get_scale();
 
-                let Some(ids) = self.tiles.get_shapes_at(next_tile) else {
-                    // If the tile is empty we do not need to render it.
-                    continue;
-                };
-
                 // Never skip based on cached surfaces during viewer masked passes.
-                if !viewer_masked_pass
+                let cached = !viewer_masked_pass
                     && self
                         .surfaces
-                        .has_cached_tile_surface(next_tile, current_scale)
-                {
-                    // If the tile is cached, then we do not need to
-                    // render it.
+                        .has_cached_tile_surface(next_tile, current_scale);
+                let ids = if cached {
+                    None
+                } else {
+                    self.tiles.get_shapes_at(next_tile)
+                };
+                let Some(ids) = ids else {
+                    // A cached or empty tile renders nothing. It becomes the
+                    // current tile all the same, for the top of the loop to
+                    // take it and not the one before (which it would
+                    // composite again), but without the render context of
+                    // a tile that renders (its surfaces cleared, their
+                    // matrix set).
+                    self.current_tile = Some(next_tile);
                     continue;
-                }
+                };
 
                 // Check if any shape on this tile has a background blur.
                 // If so, we need ALL root shapes rendered (not just those
@@ -5918,6 +5930,7 @@ impl RenderState {
                     }
                 }
 
+                self.update_render_context(next_tile);
                 if !valid_ids.is_empty() {
                     self.current_tile_had_shapes = true;
                 }
