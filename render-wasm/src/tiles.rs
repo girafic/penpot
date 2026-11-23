@@ -362,6 +362,18 @@ impl TileHashMap {
         self.grid.get(&tile)
     }
 
+    /// How many shapes the index puts at `tiles`, each once however many
+    /// of them it touches.
+    pub fn distinct_at(&self, tiles: &[Tile]) -> usize {
+        let mut shapes = HashSet::new();
+        for tile in tiles {
+            if let Some(ids) = self.grid.get(tile) {
+                shapes.extend(ids.iter().copied());
+            }
+        }
+        shapes.len()
+    }
+
     pub fn remove_shape_at(&mut self, tile: Tile, id: Uuid) {
         if let Some(shapes) = self.grid.get_mut(&tile) {
             shapes.remove(&id);

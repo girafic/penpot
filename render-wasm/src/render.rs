@@ -3442,7 +3442,7 @@ impl RenderState {
             .iter()
             .filter(holds_shapes)
             .count();
-        settle_pass_wanted(PassRequest {
+        let request = PassRequest {
             sync_render,
             base_object: base_object.is_some(),
             interactive: self.options.is_interactive_transform(),
@@ -3454,6 +3454,16 @@ impl RenderState {
             uncached,
             shapes,
             ..Default::default()
+        };
+        // the shapes counted once only when the rest says yes: a set of
+        // them all
+        if !settle_pass_wanted(request) {
+            return false;
+        }
+        let distinct = self.tiles.distinct_at(&self.pending_tiles.visible_uncached);
+        settle_pass_wanted(PassRequest {
+            distinct,
+            ..request
         })
     }
 
@@ -6732,6 +6742,9 @@ struct PassRequest {
     /// The shapes the index puts at the uncached tiles (see
     /// `SETTLE_SHAPES_PER_TILE`).
     shapes: usize,
+    /// Those shapes, each once however many of the tiles it touches (see
+    /// `SETTLE_MIN_SPREAD`); 0 not counted.
+    distinct: usize,
 }
 
 /// Whether a render may stop between frames (see `start_render_loop`): it
@@ -6772,7 +6785,22 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
         && !request.no_bands
         && changes_most_tiles(request)
         && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
+        && (request.distinct == 0
+            || request.shapes as f32 >= SETTLE_MIN_SPREAD * request.distinct as f32)
 }
+
+/// How many of the uncached tiles a shape touches on average, at the
+/// least, for a settle pass to render them in bands (see
+/// `settle_pass_wanted`): a band draws a shape once where the tiles draw it
+/// once each. The shapes a tile holds could not tell the coffee aisle
+/// (~390 a tile at zoom to fit) from the page of 3000 boards at a zoom of
+/// 3.3 % (~400), which bands made slower; their spread does. Measured
+/// (zoom-settle, dpr 2): the coffee aisle 1.2 at zoom to fit, 1.3 to 1.5
+/// as it opens, 5.4 at 100 %; the 3000 boards 1.02 to 1.04 at 3.3 to 6 %,
+/// whose zooms there now show sharp in 181 and 74 ms, not 215 and 121; the
+/// Playground 1.00 at zoom to fit, about as fast either way (115 to 219 ms
+/// in runs of both).
+const SETTLE_MIN_SPREAD: f32 = 1.1;
 
 /// What a render does with the bands of a settle pass it planned (see
 /// `RenderState::render_settle_bands`).
@@ -7982,6 +8010,18 @@ mod tests {
             shapes: 9 * 1000,
             ..renewing
         }));
+        // its shapes spread over its tiles, as at zoom to fit
+        assert!(settle_pass_wanted(PassRequest {
+            shapes: 6406,
+            distinct: 5332,
+            ..renewing
+        }));
+        // the shapes not counted yet
+        assert!(settle_pass_wanted(PassRequest {
+            shapes: 9 * 400,
+            distinct: 0,
+            ..renewing
+        }));
         // a preview that plays keeps its own pass
         assert!(!viewport_pass_wanted(renewing));
 
@@ -8005,6 +8045,14 @@ mod tests {
                 "many small shapes, as 3000 boards",
                 PassRequest {
                     shapes: 9 * 3500,
+                    ..renewing
+                },
+            ),
+            (
+                "shapes each in a tile, as 3000 boards at 3.3 %",
+                PassRequest {
+                    shapes: 2691,
+                    distinct: 2624,
                     ..renewing
                 },
             ),
