@@ -43,10 +43,12 @@
         (mf/use-fn
          (mf/deps frame-id gap-type gap)
          (fn [event]
-           (dom/capture-pointer event)
-           (reset! resizing gap-type)
-           (reset! start (dom/get-client-position event))
-           (reset! original-value (:initial-value rect-data))))
+           ;; its drag ends once the pointer is let go: none without it (the
+           ;; press of a tap of a finger comes once it lifted)
+           (when (dom/capture-pointer event)
+             (reset! resizing gap-type)
+             (reset! start (dom/get-client-position event))
+             (reset! original-value (:initial-value rect-data)))))
 
         calc-modifiers
         (mf/use-fn
