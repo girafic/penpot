@@ -111,7 +111,15 @@ $phone-bottom-bar-room: px2rem(96);
 /// keeps what a finger tapped hovered until the next tap elsewhere, and a
 /// switch tapped off again looked on. Not for a hover that shows a
 /// control: a finger reaches the control by that very hover
-@mixin pointer-hover {
+/// @param {String} $also - A state that looks the same everywhere, as
+///   `.selected` (optional)
+@mixin pointer-hover($also: null) {
+  @if $also {
+    &#{$also} {
+      @content;
+    }
+  }
+
   @media (hover: hover) {
     &:hover {
       @content;

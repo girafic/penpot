@@ -64,12 +64,7 @@
   color: var(--color-foreground-secondary);
   cursor: pointer;
 
-  &.active {
-    background-color: var(--color-background-tertiary);
-    color: var(--color-accent-primary);
-  }
-
-  @include pointer-hover {
+  @include pointer-hover(".active") {
     background-color: var(--color-background-tertiary);
     color: var(--color-accent-primary);
   }

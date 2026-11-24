@@ -70,11 +70,7 @@
     color: var(--zoom-widget-foreground-color);
   }
 
-  &.selected {
-    --zoom-widget-foreground-color: var(--color-foreground-primary);
-  }
-
-  @include pointer-hover {
+  @include pointer-hover(".selected") {
     --zoom-widget-foreground-color: var(--color-foreground-primary);
   }
 }
