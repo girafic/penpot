@@ -13,6 +13,7 @@
    [app.main.data.exports.assets :as de]
    [app.main.data.viewer :as dv]
    [app.main.data.viewer.export-job :as vej]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.features :as features]
    [app.main.refs :as refs]
    [app.main.store :as st]
@@ -99,30 +100,45 @@
                               :on-cancel on-cancel
                               :on-open-tab on-open-tab}]))
 
+(defn export-timelines
+  "The timelines the animated export of the selected `shapes` of `page`
+  reads, by board id (see `uea/animation-export-boards`): the boards with
+  a timeline of their own or animated component copies in them, their
+  timelines as the export reads them. In the workspace (`from`) as its
+  Design tab offers them (see `dwa/board-export-timeline`); in the view
+  mode for a member of the team (`in-team?`) only (see
+  `dv/board-export-timeline`). `files` holds the files of the components,
+  by id."
+  [from page files shapes in-team?]
+  (let [workspace? (= from :workspace)
+        timeline   (if workspace? dwa/board-export-timeline dv/board-export-timeline)]
+    (if (and (or workspace? in-team?) (every? cfh/frame-shape? shapes))
+      (into {}
+            (keep (fn [{:keys [id]}]
+                    (when-let [tl (timeline page files id)]
+                      [id tl])))
+            shapes)
+      {})))
+
 (mf/defc exports
   {::mf/wrap [#(mf/memo % =)]}
-  [{:keys [shapes page-id file-id share-id type] :as props}]
+  [{:keys [shapes page-id file-id share-id type from] :as props}]
   (let [exports     (mf/use-state [])
         xstate      (mf/deref refs/export)
         vstate      (mf/deref refs/viewer-data)
-        page        (get-in vstate [:pages page-id])
+        ;; the Inspect tab of the workspace reads the page it edits, the
+        ;; view mode the one it shows
+        wpage       (mf/deref refs/workspace-page)
+        page        (if (= from :workspace) wpage (get-in vstate [:pages page-id]))
 
-        ;; a member of the team exports the animation of a board, as the
-        ;; workspace does (Penpot Motion): the selected boards with a
-        ;; timeline of their own or animated component copies in them,
-        ;; their timelines as the export reads them
+        ;; the animation of a board exports as the Design tab of the
+        ;; workspace offers it (Penpot Motion, see `export-timelines`)
         files       (mf/deref refs/files)
         in-team?    (get-in vstate [:permissions :in-team])
-        board-ids   (when (and in-team? (every? cfh/frame-shape? shapes))
-                      (mapv :id shapes))
         ;; by value: a new vector each render would build them again
-        boards-key  (str/join "," board-ids)
-        timelines   (mf/with-memo [page files boards-key]
-                      (into {}
-                            (keep (fn [id]
-                                    (when-let [tl (dv/board-export-timeline page files id)]
-                                      [id tl])))
-                            board-ids))
+        boards-key  (str/join "," (map :id shapes))
+        timelines   (mf/with-memo [from page files boards-key in-team?]
+                      (export-timelines from page files shapes in-team?))
         animated    (uea/animation-export-boards shapes timelines)
         animated-key (str/join "," (map :id animated))
         tab*        (mf/use-state nil)

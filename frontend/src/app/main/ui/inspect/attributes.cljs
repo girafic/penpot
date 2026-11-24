@@ -87,4 +87,5 @@
        :type type
        :page-id page-id
        :file-id file-id
-       :share-id share-id}]]))
+       :share-id share-id
+       :from from}]]))

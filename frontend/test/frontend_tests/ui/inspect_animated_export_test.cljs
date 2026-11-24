@@ -17,7 +17,7 @@
    [app.main.data.viewer.export-job :as vej]
    [app.main.store :as st]
    [app.main.ui.exports.animated :as uea]
-   [app.main.ui.inspect.exports]
+   [app.main.ui.inspect.exports :as ie]
    [app.util.dom :as dom]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
@@ -68,7 +68,7 @@
          (thd/settle))))))
 
 (def ^:private inspect-panel
-  @#'app.main.ui.inspect.exports/animated-export*)
+  @#'ie/animated-export*)
 
 (defn- inspect-props
   []
@@ -120,3 +120,17 @@
         (remove-watch st/state ::started)
         (st/emit! (vej/cancel-job))
         (swap! st/state #(-> % (dissoc :viewer-export-animation) (assoc :router router)))))))
+
+(t/deftest the-inspect-tab-of-the-workspace-offers-the-animated-export-too
+  ;; it read the page and the rights of the view mode only, which the
+  ;; workspace has none of: no animated export there
+  (let [page {:id (uuid/custom 31 2) :objects {board-id board} :timelines timelines}
+        rect {:id (uuid/custom 31 4) :type :rect :name "Rect"}]
+    (t/is (= [board-id] (keys (ie/export-timelines :workspace page {} [board] nil)))
+          "the workspace, as its Design tab")
+    (t/is (= {} (ie/export-timelines :viewer page {} [board] nil))
+          "the view mode for one out of the team: none")
+    (t/is (= [board-id] (keys (ie/export-timelines :viewer page {} [board] true)))
+          "and for a member of the team")
+    (t/is (= {} (ie/export-timelines :workspace page {} [board rect] nil))
+          "boards only")))
