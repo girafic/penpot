@@ -269,7 +269,7 @@
                :on-click on-toggle}
       (if playing?
         [:span {:class (stl/css :pause-icon)}]
-        [:> icon* {:icon-id i/play :size "s"}])]
+        [:> icon* {:icon-id i/play}])]
      [:button {:type "button"
                :class (stl/css :timeline-button)
                :title (tr "workspace.animation.rewind")
@@ -283,7 +283,7 @@
                           (tr "workspace.animation.mute"))
                  :aria-pressed (not muted?)
                  :on-click on-toggle-sound}
-        [:> icon* {:icon-id (if muted? i/volume-off i/volume) :size "s"}]])]))
+        [:> icon* {:icon-id (if muted? i/volume-off i/volume)}]])]))
 
 (mf/defc viewer-pagination
   [{:keys [index num-frames left-bar right-bar comment-sidebar animated sound board-id] :as props}]
