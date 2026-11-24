@@ -1680,8 +1680,7 @@ impl Surfaces {
         // Mark tile as invalid
         // Old content stays visible until new tile overwrites it atomically,
         // preventing flickering during tile re-renders.
-        self.tiles.remove(tile);
-        self.tiles.note_invalidation();
+        self.tiles.invalidate_tile(tile);
         // Also clear the corresponding region in the persistent atlas to avoid
         // leaving stale pixels when shapes move/delete.
         let keys: Vec<_> = self
@@ -1709,9 +1708,6 @@ impl Surfaces {
         if doc_rect.is_empty() {
             return;
         }
-        // also for the tiles of the area the cache does not hold yet
-        self.tiles.note_invalidation();
-
         let keys: Vec<TileCacheKey> = self
             .atlas
             .tile_doc_rects
@@ -1721,9 +1717,10 @@ impl Surfaces {
             })
             .collect();
 
+        // noted also with no key: see `TileTextureCache::invalidate_keys`
+        self.tiles.invalidate_keys(&keys);
         let gpu_state = get_gpu_state();
         for key in keys {
-            self.tiles.remove_at(key.tile, key.scale());
             let _ = self.atlas.clear_tile_in_atlas(gpu_state, key);
         }
         self.atlas.clear_doc_rect_in_atlas_clipped(doc_rect);
@@ -1984,6 +1981,23 @@ impl TileTextureCache {
     /// invalidation.
     pub fn note_invalidation(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    /// The tiles of an area invalidated (see `note_invalidation`): `keys`,
+    /// those the cache holds there, go. Noted with no key too: the tiles of
+    /// the area the cache does not hold yet, that a render on its way lists
+    /// to render, are stale as well.
+    pub fn invalidate_keys(&mut self, keys: &[TileCacheKey]) {
+        self.note_invalidation();
+        for key in keys {
+            self.remove_at(key.tile, key.scale());
+        }
+    }
+
+    /// `tile` invalidated at every scale (see `note_invalidation`).
+    pub fn invalidate_tile(&mut self, tile: Tile) {
+        self.note_invalidation();
+        self.remove(tile);
     }
 
     pub fn slot_size(&self) -> i32 {
@@ -2299,6 +2313,43 @@ mod tests {
         assert_eq!(cache.epoch(), epoch + 1, "an area invalidated");
         cache.clear();
         assert_eq!(cache.epoch(), epoch + 2, "all of it invalidated");
+    }
+
+    #[test]
+    fn an_area_invalidated_counts_where_the_cache_holds_no_tile_too() {
+        let mut cache = TileTextureCache::new(4 * TILE_SIZE, 4 * TILE_SIZE);
+        let epoch = cache.epoch();
+        cache.invalidate_keys(&[]);
+        assert_eq!(
+            cache.epoch(),
+            epoch + 1,
+            "the tiles a render lists, not cached yet, are stale too"
+        );
+
+        let key = TileCacheKey::new(Tile(1, 2), 1.0);
+        let other = TileCacheKey::new(Tile(2, 2), 1.0);
+        for k in [key, other] {
+            let tile_ref = cache.provider.allocate().expect("a slot");
+            cache.insert(k, tile_ref);
+        }
+        cache.invalidate_keys(&[key]);
+        assert!(!cache.has(Tile(1, 2), 1.0), "the tile of the area goes");
+        assert!(cache.has(Tile(2, 2), 1.0), "the others stay");
+        assert_eq!(cache.epoch(), epoch + 2);
+    }
+
+    #[test]
+    fn a_tile_invalidated_goes_at_every_scale() {
+        let mut cache = TileTextureCache::new(4 * TILE_SIZE, 4 * TILE_SIZE);
+        let epoch = cache.epoch();
+        for scale in [1.0, 2.0] {
+            let tile_ref = cache.provider.allocate().expect("a slot");
+            cache.insert(TileCacheKey::new(Tile(0, 1), scale), tile_ref);
+        }
+        cache.invalidate_tile(Tile(0, 1));
+        assert!(!cache.has(Tile(0, 1), 1.0));
+        assert!(!cache.has(Tile(0, 1), 2.0));
+        assert_eq!(cache.epoch(), epoch + 1);
     }
 
     #[test]
