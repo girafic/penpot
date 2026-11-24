@@ -29,6 +29,8 @@
 }
 
 .gradient-background {
+  // a finger drags here, and scrolls the picker elsewhere
+  touch-action: none;
   inline-size: 100%;
   block-size: px2rem(20);
   border-radius: $br-4;
@@ -46,6 +48,8 @@
 }
 
 .gradient-preview-stop {
+  // a finger drags here, and scrolls the picker elsewhere
+  touch-action: none;
   background-color: var(--color-foreground-primary);
   background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABHNCSVQICAgIfAhkiAAAADFJREFUOE9jZGBgEAFifOANPknGUQMYhkkYEEgG+NMJKAwIAbwJbdQABnBCIgRoG4gAIF8IsXB/Rs4AAAAASUVORK5CYII=");
   background-position: left center;

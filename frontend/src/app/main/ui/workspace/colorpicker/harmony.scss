@@ -21,6 +21,8 @@
 }
 
 .hue-wheel {
+  // a finger drags here, and scrolls the picker elsewhere
+  touch-action: none;
   width: deprecated.$s-196;
   height: deprecated.$s-196;
 }

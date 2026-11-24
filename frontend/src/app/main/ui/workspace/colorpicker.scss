@@ -26,7 +26,10 @@
   overflow: auto;
 }
 
+// as high as it is: in a low window the tooltip scrolls it (a gradient,
+// 900 px, was squeezed into the window and cut off)
 .colorpicker {
+  flex-shrink: 0;
   border-radius: $br-8;
   overflow: hidden;
 }

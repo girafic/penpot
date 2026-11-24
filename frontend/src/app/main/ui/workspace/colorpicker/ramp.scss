@@ -7,6 +7,8 @@
 @use "refactor/common-refactor.scss" as deprecated;
 
 .value-saturation-selector {
+  // a finger drags here, and scrolls the picker elsewhere
+  touch-action: none;
   background-color: rgb(var(--hue-rgb));
   position: relative;
   height: deprecated.$s-140;

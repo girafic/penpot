@@ -410,8 +410,7 @@
 
     [:*
      [:div {:class (stl/css :colorpicker)
-            :ref node-ref
-            :style {:touch-action "none"}}
+            :ref node-ref}
       [:div {:class (stl/css :top-actions)}
 
        [:div {:class (stl/css :top-actions-right)}
