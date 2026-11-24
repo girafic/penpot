@@ -87,12 +87,15 @@ fn draw_surface_src_rect_mipmapped(
 }
 
 /// The pixels of a surface of `surface` bounds that a draw of `src` with
-/// mipmaps takes: `src` and round it out to the grid its mip levels average
-/// on (up to 64 pixels a texel, past what a tile shrinks to), as they lie
-/// in all of the surface, so that the draw shows what it would from all of
-/// it.
+/// mipmaps takes: `src` with a texel of the coarsest level round it (a
+/// shrink by three samples a level past its edge, where its neighbours
+/// are), rounded out to the grid its mip levels average on (up to 64
+/// pixels a texel, past what a tile shrinks to), as they lie in all of the
+/// surface, so that the draw shows what it would from all of it: a tile of
+/// a band, 512² on the grid, takes 640².
 fn mip_source_bounds(src: skia::Rect, surface: IRect) -> IRect {
     const GRID: f32 = 64.0;
+    let src = src.with_outset((GRID, GRID));
     let bounds = IRect::from_ltrb(
         ((src.left / GRID).floor() * GRID) as i32,
         ((src.top / GRID).floor() * GRID) as i32,
@@ -2448,22 +2451,87 @@ mod tests {
     }
 
     #[test]
+    fn a_tile_on_the_grid_shrinks_by_three_with_mipmaps_as_from_all_of_its_surface() {
+        // a surface with stripes of colours all over, the tile in its middle
+        // on the grid of the mip levels, as the tiles of a band lie: shrunk
+        // by three (zoom 150 % at dpr 2), a mip level of it is sampled past
+        // its edge, where its neighbours are
+        let mut surface = skia::surfaces::raster_n32_premul((1024, 1024)).expect("surface");
+        let colors = [
+            skia::Color::RED,
+            skia::Color::BLUE,
+            skia::Color::GREEN,
+            skia::Color::YELLOW,
+            skia::Color::MAGENTA,
+        ];
+        for i in 0..128 {
+            let mut paint = skia::Paint::default();
+            paint.set_color(colors[i % colors.len()]);
+            let at = (i * 8) as f32;
+            surface
+                .canvas()
+                .draw_rect(skia::Rect::from_xywh(at, 0.0, 8.0, 1024.0), &paint);
+            paint.set_color(colors[(i * 3) % colors.len()].with_a(128));
+            surface
+                .canvas()
+                .draw_rect(skia::Rect::from_xywh(0.0, at, 1024.0, 4.0), &paint);
+        }
+        let mipmapped =
+            skia::SamplingOptions::new(skia::FilterMode::Linear, skia::MipmapMode::Nearest);
+        let src = skia::Rect::from_ltrb(256.0, 256.0, 768.0, 768.0);
+        let dst = skia::Rect::from_xywh(0.0, 0.0, 512.0 / 3.0, 512.0 / 3.0);
+        let draw = |mipmapped_draw: bool| {
+            let mut surface = surface.clone();
+            let mut out = skia::surfaces::raster_n32_premul((176, 176)).expect("out");
+            out.canvas().clear(skia::Color::TRANSPARENT);
+            if mipmapped_draw {
+                draw_surface_src_rect_mipmapped(&mut surface, out.canvas(), src, dst, mipmapped);
+            } else {
+                draw_surface_src_rect_to_dst(&mut surface, out.canvas(), src, dst, mipmapped);
+            }
+            out
+        };
+        let (mut whole, mut own) = (draw(false), draw(true));
+        let (whole, own) = (
+            whole.peek_pixels().expect("pixels"),
+            own.peek_pixels().expect("pixels"),
+        );
+        for y in 0..171 {
+            for x in 0..171 {
+                assert_eq!(
+                    whole.get_color((x, y)),
+                    own.get_color((x, y)),
+                    "at {x}, {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_mipmapped_draw_takes_its_source_on_the_grid_of_the_mip_levels() {
         let surface = IRect::from_wh(1024, 640);
         assert_eq!(
             mip_source_bounds(skia::Rect::from_xywh(256.0, 256.0, 512.0, 128.0), surface),
-            IRect::from_ltrb(256, 256, 768, 384),
-            "a tile on the grid"
+            IRect::from_ltrb(192, 192, 832, 448),
+            "a tile on the grid, with a texel of the coarsest level round it"
         );
         assert_eq!(
             mip_source_bounds(skia::Rect::from_ltrb(250.5, 70.2, 378.0, 230.0), surface),
-            IRect::from_ltrb(192, 64, 384, 256),
+            IRect::from_ltrb(128, 0, 448, 320),
             "rounded out to it"
         );
         assert_eq!(
             mip_source_bounds(skia::Rect::from_ltrb(980.0, 600.0, 1024.0, 640.0), surface),
-            IRect::from_ltrb(960, 576, 1024, 640),
+            IRect::from_ltrb(896, 512, 1024, 640),
             "within the surface"
+        );
+        assert_eq!(
+            mip_source_bounds(
+                skia::Rect::from_xywh(256.0, 256.0, 512.0, 512.0),
+                IRect::from_wh(2048, 1024)
+            ),
+            IRect::from_ltrb(192, 192, 832, 832),
+            "a tile of a band, 640² at most"
         );
     }
 
