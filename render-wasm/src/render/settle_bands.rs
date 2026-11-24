@@ -2,7 +2,16 @@
 //! the tiles a render renews, rendered in passes of bands of rows of them,
 //! every shape once a band, and put in the cache.
 
-use super::*;
+use std::collections::HashSet;
+
+use skia_safe as skia;
+
+use super::{
+    changes_most_tiles, performance, tiles, NodeRenderState, PassRequest, RenderState,
+    ShapesPoolRef,
+};
+use crate::error::Result;
+use crate::uuid::Uuid;
 
 impl RenderState {
     /// Drop the bands of a settle pass left for the next frames (see
@@ -193,7 +202,7 @@ impl RenderState {
     }
 
     /// `drop_settle_bands` for the plan `render_settle_bands` took.
-    pub(super) fn end_settle_bands(&mut self) {
+    fn end_settle_bands(&mut self) {
         self.surfaces.release_viewport_pass();
         self.reset_walk_state();
     }
@@ -204,7 +213,7 @@ impl RenderState {
     /// shapes left to walk in `pending_nodes`, for the next frame to go on
     /// with them as its `walk` (the surfaces hold the band so far).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_settle_band(
+    fn render_settle_band(
         &mut self,
         tree: ShapesPoolRef,
         timestamp: i32,
@@ -396,6 +405,7 @@ fn settle_band_rows(bounds: tiles::TileRect, margins: skia::ISize) -> Option<i32
 
 #[cfg(test)]
 mod tests {
+    use super::super::viewport_pass_wanted;
     use super::*;
 
     #[test]
