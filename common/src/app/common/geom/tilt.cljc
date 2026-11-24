@@ -1488,33 +1488,40 @@
     (if (empty? chains)
       ids
       (let [order  (vec ids)
-            depths (volatile! {})
-            ;; by the hundredth of a px: layers in one plane keep their order
-            depth  (fn [layer]
-                     (let [id (:id layer)]
-                       (if (contains? @depths id)
-                         (get @depths id)
-                         (let [z (or (some-> (depth-at objects layer point) (* 100) mth/round)
-                                     ##-Inf)]
-                           (vswap! depths assoc id z)
-                           z))))
-            ;; once a shape, not once a comparison
-            front-keys (into {}
-                             (map (fn [[id chain]]
-                                    [id (if (back-hidden? objects (get objects id) (ffirst chain))
-                                          :hidden
-                                          (mapv (fn [[space-id layer]] [space-id (:id layer) (depth layer)])
-                                                chain))]))
-                             chains)
             outer  #(ffirst (get chains %))
-            result (reduce (fn [out [space-id members]]
-                             ;; the places of its shapes, filled from the front
-                             (let [slots (keep-indexed (fn [i id] (when (= space-id (outer id)) i)) order)
-                                   front (sort (fn [a b] (compare-in-front (get front-keys a) (get front-keys b))) members)]
-                               (reduce (fn [out [i id]] (assoc out i id)) out (map vector slots front))))
-                           order
-                           (group-by outer (filter #(contains? chains %) order)))]
-        (if (= result order) ids result)))))
+            ;; the shapes of each outermost space, one alone keeping its place
+            groups (->> (filter #(contains? chains %) order)
+                        (group-by outer)
+                        (filter (fn [[_ members]] (next members))))]
+        (if (empty? groups)
+          ids
+          (let [depths (volatile! {})
+                ;; by the hundredth of a px: layers in one plane keep their order
+                depth  (fn [layer]
+                         (let [id (:id layer)]
+                           (if (contains? @depths id)
+                             (get @depths id)
+                             (let [z (or (some-> (depth-at objects layer point) (* 100) mth/round)
+                                         ##-Inf)]
+                               (vswap! depths assoc id z)
+                               z))))
+                ;; hidden where it, or a group or board it is in below the
+                ;; outermost space, turns its hidden back to the viewer
+                key-of (fn [id]
+                         (let [chain (get chains id)]
+                           (if (back-hidden? objects (get objects id) (ffirst chain))
+                             :hidden
+                             (mapv (fn [[space-id layer]] [space-id (:id layer) (depth layer)]) chain))))
+                ;; once a shape, not once a comparison
+                front-keys (into {} (comp (mapcat second) (map (juxt identity key-of))) groups)
+                result (reduce (fn [out [space-id members]]
+                                 ;; the places of its shapes, filled from the front
+                                 (let [slots (keep-indexed (fn [i id] (when (= space-id (outer id)) i)) order)
+                                       front (sort (fn [a b] (compare-in-front (get front-keys a) (get front-keys b))) members)]
+                                   (reduce (fn [out [i id]] (assoc out i id)) out (map vector slots front))))
+                               order
+                               groups)]
+            (if (= result order) ids result)))))))
 
 (def ^:private gizmo-steps
   "How many lines a ring of the gizmo is drawn with."
