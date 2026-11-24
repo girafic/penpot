@@ -362,16 +362,22 @@ impl TileHashMap {
         self.grid.get(&tile)
     }
 
-    /// How many shapes the index puts at `tiles`, each once however many
-    /// of them it touches.
-    pub fn distinct_at(&self, tiles: &[Tile]) -> usize {
-        let mut shapes = HashSet::new();
-        for tile in tiles {
-            if let Some(ids) = self.grid.get(tile) {
-                shapes.extend(ids.iter().copied());
+    /// The shapes of `roots` the index puts at `tiles`: summed over the
+    /// tiles, and each once however many of them it touches. The walk of a
+    /// tile draws the root shapes there, their children with them; the
+    /// index keeps a child at the tiles of the scale it was last rebuilt
+    /// in whole (a zoom renews its first level only), so children count
+    /// not.
+    pub fn root_spread(&self, tiles: &[Tile], roots: &HashSet<Uuid>) -> (usize, usize) {
+        let mut sum = 0;
+        let mut distinct = HashSet::new();
+        for ids in tiles.iter().filter_map(|tile| self.grid.get(tile)) {
+            for id in ids.iter().filter(|id| roots.contains(id)) {
+                sum += 1;
+                distinct.insert(*id);
             }
         }
-        shapes.len()
+        (sum, distinct.len())
     }
 
     pub fn remove_shape_at(&mut self, tile: Tile, id: Uuid) {
@@ -552,6 +558,26 @@ pub fn union_edit_dirty_rect(
 mod tests {
     use super::*;
     use skia_safe as skia;
+
+    #[test]
+    fn the_spread_counts_the_root_shapes_of_the_tiles() {
+        let root = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let child = Uuid::new_v4();
+        let mut index = TileHashMap::new();
+        index.add_shape_at(Tile(0, 0), root);
+        index.add_shape_at(Tile(1, 0), root);
+        index.add_shape_at(Tile(1, 0), other);
+        index.add_shape_at(Tile(0, 0), child);
+        let roots: HashSet<Uuid> = [root, other].into_iter().collect();
+        assert_eq!(
+            index.root_spread(&[Tile(0, 0), Tile(1, 0), Tile(5, 5)], &roots),
+            (3, 2),
+            "a root in two tiles counts twice and once; a child, a tile with none count not"
+        );
+        assert_eq!(index.root_spread(&[Tile(0, 0)], &roots), (1, 1));
+        assert_eq!(index.root_spread(&[Tile(5, 5)], &roots), (0, 0));
+    }
 
     #[test]
     fn tile_screen_xy_keeps_neighbors_abutted_at_half_pixel_offset() {

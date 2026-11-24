@@ -24,6 +24,7 @@ impl RenderState {
         &self,
         base_object: Option<&Uuid>,
         sync_render: bool,
+        tree: ShapesPoolRef,
     ) -> bool {
         let holds_shapes = |tile: &&tiles::Tile| !self.tiles.is_empty_at(**tile);
         let uncached = self
@@ -57,16 +58,18 @@ impl RenderState {
             shapes,
             ..Default::default()
         };
-        // the shapes counted once only when the rest says yes: a set of
-        // them all
-        if !settle_pass_wanted(request) {
-            return false;
+        // the root shapes counted once only when the rest says yes: a set
+        // of them all
+        settle_pass_wanted(request) && {
+            let roots: HashSet<Uuid> = tree
+                .get(&Uuid::nil())
+                .map(|root| root.children_ids_iter(false).copied().collect())
+                .unwrap_or_default();
+            let (sum, distinct) = self
+                .tiles
+                .root_spread(&self.pending_tiles.visible_uncached, &roots);
+            spreads_over_tiles(sum, distinct)
         }
-        let distinct = self.tiles.distinct_at(&self.pending_tiles.visible_uncached);
-        settle_pass_wanted(PassRequest {
-            distinct,
-            ..request
-        })
     }
 
     /// The bands of the visible tiles a render renews (those that hold
@@ -263,22 +266,29 @@ fn settle_pass_wanted(request: PassRequest) -> bool {
         && !request.no_bands
         && changes_most_tiles(request)
         && request.shapes <= SETTLE_SHAPES_PER_TILE * request.uncached
-        && (request.distinct == 0
-            || request.shapes as f32 >= SETTLE_MIN_SPREAD * request.distinct as f32)
 }
 
-/// How many of the uncached tiles a shape touches on average, at the
-/// least, for a settle pass to render them in bands (see
-/// `settle_pass_wanted`): a band draws a shape once where the tiles draw it
+/// Whether the root shapes at the uncached tiles a settle pass renders,
+/// `sum` over the tiles and `distinct` once each (see
+/// `TileHashMap::root_spread`), touch enough tiles each for bands (see
+/// `SETTLE_MIN_SPREAD_PERCENT`); not without any.
+fn spreads_over_tiles(sum: usize, distinct: usize) -> bool {
+    distinct > 0 && sum * 100 >= distinct * SETTLE_MIN_SPREAD_PERCENT
+}
+
+/// How many of the uncached tiles a root shape touches on average, in
+/// percent, at the least, for a settle pass to render them in bands (see
+/// `spreads_over_tiles`): a band draws a root once where the tiles draw it
 /// once each. The shapes a tile holds could not tell the coffee aisle
 /// (~390 a tile at zoom to fit) from the page of 3000 boards at a zoom of
 /// 3.3 % (~400), which bands made slower; their spread does. Measured
-/// (zoom-settle, dpr 2): the coffee aisle 1.2 at zoom to fit, 1.3 to 1.5
-/// as it opens, 5.4 at 100 %; the 3000 boards 1.02 to 1.04 at 3.3 to 6 %,
-/// whose zooms there now show sharp in 181 and 74 ms, not 215 and 121; the
-/// Playground 1.00 at zoom to fit, about as fast either way (115 to 219 ms
-/// in runs of both).
-const SETTLE_MIN_SPREAD: f32 = 1.1;
+/// (zoom-settle, the medians of three runs, as it opens, at zoom to fit,
+/// at 100 %): the coffee aisle at dpr 2 spreads 2.2, 1.33 and 6.0 and
+/// shows sharp by bands in 282, 63 and 54 ms, not 353, 79 and 57; at dpr 1
+/// it spreads 1.33, 1.11 and 2.0, and took by bands 57 ms at 1.11, not 43,
+/// and 62 at 2.0, not 78. The 3000 boards spread 1.07 and 1.10 at 3.3 and
+/// 6 %, the Playground 1.02 at zoom to fit.
+const SETTLE_MIN_SPREAD_PERCENT: usize = 120;
 
 /// What a render does with the bands of a settle pass it planned (see
 /// `RenderState::render_settle_bands`).
@@ -406,18 +416,6 @@ mod tests {
             shapes: 9 * 1000,
             ..renewing
         }));
-        // its shapes spread over its tiles, as at zoom to fit
-        assert!(settle_pass_wanted(PassRequest {
-            shapes: 6406,
-            distinct: 5332,
-            ..renewing
-        }));
-        // the shapes not counted yet
-        assert!(settle_pass_wanted(PassRequest {
-            shapes: 9 * 400,
-            distinct: 0,
-            ..renewing
-        }));
         // a preview that plays keeps its own pass
         assert!(!viewport_pass_wanted(renewing));
 
@@ -441,14 +439,6 @@ mod tests {
                 "many small shapes, as 3000 boards",
                 PassRequest {
                     shapes: 9 * 3500,
-                    ..renewing
-                },
-            ),
-            (
-                "shapes each in a tile, as 3000 boards at 3.3 %",
-                PassRequest {
-                    shapes: 2691,
-                    distinct: 2624,
                     ..renewing
                 },
             ),
@@ -497,6 +487,22 @@ mod tests {
         ];
         for (what, request) in tiles {
             assert!(!settle_pass_wanted(request), "{what}");
+        }
+    }
+
+    #[test]
+    fn bands_go_where_the_root_shapes_spread_over_the_tiles() {
+        let rows = [
+            ("each root in 1.2 tiles", (120, 100), true),
+            ("just below", (119, 100), false),
+            ("the coffee aisle at zoom to fit, dpr 2", (12, 9), true),
+            ("the coffee aisle at zoom to fit, dpr 1", (10, 9), false),
+            ("the 3000 boards at 6 %", (276, 252), false),
+            ("each root in its tile", (100, 100), false),
+            ("no root at them", (0, 0), false),
+        ];
+        for (what, (sum, distinct), bands) in rows {
+            assert_eq!(spreads_over_tiles(sum, distinct), bands, "{what}");
         }
     }
 

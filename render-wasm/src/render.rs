@@ -3390,7 +3390,7 @@ impl RenderState {
         // a page that opens): its visible tiles render in bands (see
         // `render_settle_bands`), which the tiled render then finds in the
         // cache.
-        if self.should_render_settle_pass(base_object, sync_render) {
+        if self.should_render_settle_pass(base_object, sync_render, tree) {
             self.settle_bands = self.plan_settle_bands();
         }
 
@@ -6473,9 +6473,6 @@ struct PassRequest {
     /// The shapes the index puts at the uncached tiles (see
     /// `SETTLE_SHAPES_PER_TILE`).
     shapes: usize,
-    /// Those shapes, each once however many of the tiles it touches (see
-    /// `SETTLE_MIN_SPREAD`); 0 not counted.
-    distinct: usize,
 }
 
 /// Whether a render may stop between frames (see `start_render_loop`): it
