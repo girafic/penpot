@@ -1970,9 +1970,9 @@ impl TileTextureCache {
     }
 
     /// Changes whenever tiles were invalidated (see `note_invalidation`):
-    /// a walk that renders tiles over several frames and finds it changed
-    /// since it stopped draws what may no longer be so (see
-    /// `RenderState::render_settle_bands`).
+    /// a render that goes on over several frames and finds it changed since
+    /// it started draws what may no longer be so, and starts again (see
+    /// `RenderState::render_restarts`).
     pub fn epoch(&self) -> u64 {
         self.epoch
     }

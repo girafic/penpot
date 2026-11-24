@@ -107,8 +107,9 @@ impl RenderState {
     /// a frame that froze the workspace). Whether it stopped for the frame
     /// with some left; it drops what is left (the tiles then render one by
     /// one) when the view, the quality or an interactive transform came
-    /// between frames, and starts the band it stopped in again when tiles
-    /// were invalidated between frames (see `band_step`).
+    /// between frames (see `band_step`). Tiles invalidated between frames
+    /// start the whole render again, its bands planned anew (see
+    /// `RenderState::render_restarts`).
     pub(super) fn render_settle_bands(
         &mut self,
         tree: ShapesPoolRef,
@@ -121,13 +122,7 @@ impl RenderState {
         let root_ids = tree.get(&Uuid::nil()).map(|root| root.children_ids(false));
         let same_view = plan.scale == self.get_scale() && plan.view == self.viewbox.area;
         let quiet = !self.options.is_fast_mode() && !self.options.is_interactive_transform();
-        let epoch = self.surfaces.tiles_epoch();
-        let step = band_step(
-            plan.walk.as_ref().map(|walk| walk.epoch),
-            epoch,
-            same_view,
-            quiet,
-        );
+        let step = band_step(plan.walk.is_some(), same_view, quiet);
         let width = plan.bounds.columns() * tiles::TILE_SIZE as i32;
         let height = plan.band_rows * tiles::TILE_SIZE as i32;
         // a band a frame stopped in goes on on its surfaces, which go with
@@ -136,13 +131,6 @@ impl RenderState {
             self.end_settle_bands();
             return Ok(false);
         };
-        if step == BandStep::Restart {
-            // Its `Current` holds the layers and clips the walk opened, and
-            // what it drew may show shapes where they no longer are: the
-            // band starts again on new surfaces.
-            plan.walk = None;
-            self.end_settle_bands();
-        }
         if !self.surfaces.begin_viewport_pass(width, height, true) {
             self.end_settle_bands();
             return Ok(false);
@@ -158,7 +146,7 @@ impl RenderState {
                 plan.bounds.x2(),
                 (plan.top + plan.band_rows - 1).min(plan.bounds.y2()),
             );
-            let walk = plan.walk.take().map(|walk| walk.nodes);
+            let walk = plan.walk.take();
             match self.render_settle_band(
                 tree,
                 timestamp,
@@ -170,10 +158,7 @@ impl RenderState {
             ) {
                 Ok(true) => {}
                 Ok(false) => {
-                    plan.walk = Some(BandWalk {
-                        nodes: std::mem::take(&mut self.pending_nodes),
-                        epoch,
-                    });
+                    plan.walk = Some(std::mem::take(&mut self.pending_nodes));
                     break;
                 }
                 Err(error) => {
@@ -303,9 +288,6 @@ enum BandStep {
     Start,
     /// The band a frame stopped in goes on where it stopped.
     Resume,
-    /// The band a frame stopped in starts again: tiles were invalidated
-    /// since, and what it drew may show shapes where they no longer are.
-    Restart,
     /// The bands left go: the tiles render one by one.
     Drop,
 }
@@ -313,17 +295,16 @@ enum BandStep {
 /// What a render does with the bands it planned: they go when the view or
 /// its scale changed (`same_view` false), or when fast mode or an
 /// interactive transform came between frames (`quiet` false). Else the
-/// band a frame stopped in, at the `walk_epoch` of the tile cache, goes
-/// on, unless the cache was invalidated since (`epoch` differs: the
-/// modifiers of an animation that paused cleaned, a shape deleted), as
-/// its tiles, not cached yet, are then cached as they were (review 11-23,
-/// B-R1); or the next band starts.
-fn band_step(walk_epoch: Option<u64>, epoch: u64, same_view: bool, quiet: bool) -> BandStep {
-    match walk_epoch {
-        _ if !(same_view && quiet) => BandStep::Drop,
-        None => BandStep::Start,
-        Some(walk_epoch) if walk_epoch == epoch => BandStep::Resume,
-        Some(_) => BandStep::Restart,
+/// band a frame stopped in (`walking`) goes on, or the next band starts.
+/// Tiles invalidated between frames start the whole render again (see
+/// `RenderState::render_restarts`), which plans its bands anew.
+fn band_step(walking: bool, same_view: bool, quiet: bool) -> BandStep {
+    if !(same_view && quiet) {
+        BandStep::Drop
+    } else if walking {
+        BandStep::Resume
+    } else {
+        BandStep::Start
     }
 }
 
@@ -351,20 +332,11 @@ pub(super) struct SettleBands {
     band_rows: i32,
     /// The top row of the band that renders next.
     top: i32,
-    /// What is left to walk of that band, when a frame stopped in it.
-    walk: Option<BandWalk>,
+    /// The shapes left to walk of that band, when a frame stopped in it.
+    walk: Option<Vec<NodeRenderState>>,
     /// The scale and the view it renders.
     scale: f32,
     view: skia::Rect,
-}
-
-/// What a frame that stopped in a band of a settle pass leaves to the next
-/// (see `RenderState::render_settle_bands`).
-struct BandWalk {
-    /// The shapes left to walk.
-    nodes: Vec<NodeRenderState>,
-    /// The epoch of the tile cache then (see `TileTextureCache::epoch`).
-    epoch: u64,
 }
 
 /// The pixels of a band of a settle pass (see
@@ -531,49 +503,31 @@ mod tests {
     #[test]
     fn a_band_goes_on_only_as_it_was_planned() {
         let steps = [
-            ("the first band", (None, 7, true, true), BandStep::Start),
+            ("the first band", (false, true, true), BandStep::Start),
             (
                 "a band a frame stopped in",
-                (Some(7), 7, true, true),
+                (true, true, true),
                 BandStep::Resume,
             ),
-            (
-                "tiles invalidated since it stopped",
-                (Some(6), 7, true, true),
-                BandStep::Restart,
-            ),
-            (
-                "a pan or a zoom since",
-                (Some(7), 7, false, true),
-                BandStep::Drop,
-            ),
+            ("a pan or a zoom since", (true, false, true), BandStep::Drop),
             (
                 "a pan before a band started",
-                (None, 7, false, true),
+                (false, false, true),
                 BandStep::Drop,
             ),
             (
                 "a transform or fast mode since",
-                (Some(7), 7, true, false),
-                BandStep::Drop,
-            ),
-            (
-                "a transform and tiles invalidated since",
-                (Some(6), 7, true, false),
+                (true, true, false),
                 BandStep::Drop,
             ),
             (
                 "fast mode before a band started",
-                (None, 7, true, false),
+                (false, true, false),
                 BandStep::Drop,
             ),
         ];
-        for (what, (walk_epoch, epoch, same_view, quiet), step) in steps {
-            assert_eq!(
-                band_step(walk_epoch, epoch, same_view, quiet),
-                step,
-                "{what}"
-            );
+        for (what, (walking, same_view, quiet), step) in steps {
+            assert_eq!(band_step(walking, same_view, quiet), step, "{what}");
         }
     }
 

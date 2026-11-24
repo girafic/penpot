@@ -115,6 +115,12 @@ fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<F
         if flags & RenderFlag::SyncTiles as u8 != 0 {
             render_state.preserve_target_during_render = true;
         }
+        // tiles invalidated since the render on its way started: it starts
+        // again, its last frame kept on screen, frame by frame
+        if is_partial && render_state.render_restarts() {
+            render_state.preserve_target_during_render = true;
+            render_state.settling_transform = true;
+        }
         let frame_type = if is_partial && !render_state.preserve_target_during_render {
             state
                 .continue_render_loop(timestamp)
@@ -1050,8 +1056,6 @@ pub extern "C" fn clean_modifiers() -> Result<()> {
         // here is redundant and doubles the per-emission cost.
         if !prev_modifier_ids.is_empty() && !render_state.options.is_interactive_transform() {
             render_state.update_tiles_shapes(&prev_modifier_ids, &state.shapes)?;
-            // as no shape was touched, nothing else starts it again
-            render_state.restart_render_on_its_way();
         }
     });
     Ok(())

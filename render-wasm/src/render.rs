@@ -1035,6 +1035,10 @@ pub(crate) struct RenderState {
     /// `start_render_loop`, which keeps its last frame on screen, still
     /// renders frame by frame (see `render_yields`).
     pub settling_transform: bool,
+    /// The epoch of the tile cache (see `TileTextureCache::epoch`) when the
+    /// render on its way started, none at rest: tiles invalidated since
+    /// start it again (see `render_restarts`).
+    render_epoch: Option<u64>,
     /// The bands of a settle pass left for the next frames (see
     /// `render_settle_bands`).
     settle_bands: Option<settle_bands::SettleBands>,
@@ -1283,6 +1287,7 @@ impl RenderState {
             interactive_target_seeded: false,
             preserve_target_during_render: false,
             settling_transform: false,
+            render_epoch: None,
             settle_bands: None,
             backbuffer_crop_cache: HashMap::default(),
             moving_extrects: HashMap::default(),
@@ -3268,23 +3273,20 @@ impl RenderState {
         self.focus_mode.reset();
     }
 
-    /// Start the render on its way again in the next frame, as frames
-    /// render it, keeping its last frame on screen till then (see
-    /// `render_yields`): tiles it lists to render, or rendered and put in
-    /// the cache already, were invalidated outside an interactive
-    /// transform (the modifiers of an animation that paused cleaned). It
-    /// would go on with the tiles it listed and the bands it planned as
-    /// they were, render none of those it rendered already again, and
-    /// leave holes where the cache lost them. Nothing to do without a
-    /// render on its way.
-    pub fn restart_render_on_its_way(&mut self) {
-        let on_its_way = self.settle_bands.is_some()
-            || self.current_tile.is_some()
-            || !self.pending_tiles.list.is_empty();
-        if on_its_way {
-            self.preserve_target_during_render = true;
-            self.settling_transform = true;
-        }
+    /// Whether the next frame starts the render on its way again rather
+    /// than go on with it (see `restarts`): tiles were invalidated since it
+    /// started, outside an interactive transform (the modifiers of an
+    /// animation that paused cleaned, a new background of the canvas, a
+    /// one-shot render that cleared the cache). It would go on with the
+    /// tiles it listed and the bands it planned as they were, render none
+    /// of those it put in the cache already again, and leave holes where
+    /// the cache lost them, or ghosts where it cached what moved since.
+    pub fn render_restarts(&self) -> bool {
+        restarts(
+            self.render_epoch,
+            self.surfaces.tiles_epoch(),
+            self.options.is_interactive_transform(),
+        )
     }
 
     pub fn start_render_loop(
@@ -3295,6 +3297,9 @@ impl RenderState {
         sync_render: bool,
     ) -> Result<FrameType> {
         self.clear(tree);
+        // nothing a render does invalidates tiles: what moves this, moved
+        // outside it (see `render_restarts`)
+        self.render_epoch = Some(self.surfaces.tiles_epoch());
 
         let _start = performance::begin_timed_log!("start_render_loop");
         let scale = self.get_scale();
@@ -3521,6 +3526,7 @@ impl RenderState {
         self.preview_mode = saved_preview_mode || base_object.is_some();
         self.present_frame(tree);
         self.preview_mode = saved_preview_mode;
+        self.render_epoch = None;
         performance::end_measure!("render_viewport_pass");
         Ok(Some(FrameType::Full))
     }
@@ -3618,6 +3624,7 @@ impl RenderState {
                 Self::drain_partial_gpu_soft();
             }
             FrameType::Full => {
+                self.render_epoch = None;
                 if !self.viewport_presented {
                     // A full-quality frame is now complete (no early viewport
                     // present). Rebuild crop cache and present.
@@ -3662,6 +3669,7 @@ impl RenderState {
         self.preview_mode = true;
         self.present_frame(tree);
         self.preview_mode = saved_preview_mode;
+        self.render_epoch = None;
         Ok(FrameType::Full)
     }
 
@@ -6486,6 +6494,15 @@ fn render_yields(
     !preserve_target || zoom_changed || interactive || settling
 }
 
+/// Whether a frame that would go on with the render on its way, started at
+/// the epoch `render_epoch` of the tile cache, starts it again: the cache
+/// is at `epoch` since, outside an interactive transform, which renews its
+/// tiles every frame and would never get to the end of a render begun
+/// again and again (see `RenderState::render_restarts`).
+fn restarts(render_epoch: Option<u64>, epoch: u64, interactive: bool) -> bool {
+    !interactive && render_epoch.is_some_and(|started| started != epoch)
+}
+
 /// The workspace during an interactive transform (whatever the quality it
 /// renders in), or the view mode playing an animation, when at least half
 /// of the visible tiles are to render again.
@@ -7623,5 +7640,27 @@ mod tests {
         assert!(render_yields(false, false, false, false));
         assert!(render_yields(true, true, false, false));
         assert!(render_yields(true, false, true, false));
+    }
+
+    #[test]
+    fn a_render_starts_again_once_tiles_were_invalidated_since_it_started() {
+        let rows = [
+            ("at rest", (None, 7, false), false),
+            (
+                "nothing invalidated since it started",
+                (Some(7), 7, false),
+                false,
+            ),
+            ("tiles invalidated since", (Some(6), 7, false), true),
+            ("during an interactive transform", (Some(6), 7, true), false),
+            ("at rest during one", (None, 7, true), false),
+        ];
+        for (what, (render_epoch, epoch, interactive), restart) in rows {
+            assert_eq!(
+                restarts(render_epoch, epoch, interactive),
+                restart,
+                "{what}"
+            );
+        }
     }
 }
