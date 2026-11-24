@@ -86,7 +86,7 @@
 (defn- set-param!
   "Passes `value` of a tunable parameter to the setter `fn-name` of
   `module`, when there is a value. A renderer without that setter (an
-  upstream merge dropped others, 03e6f119e5) says so in the console:
+  upstream merge dropped others, 03e6f119e5) warns in the log:
   the call of one it lacks failed its start (\"WebGL is not
   available\"), and leaving it out silently would hide that the value,
   as the budget of a frame on a tablet, does nothing."
@@ -94,7 +94,9 @@
   (when (some? value)
     (if (fn? (unchecked-get module fn-name))
       (h/call module fn-name value)
-      (js/console.warn (str "The renderer has no " fn-name ": " value " does nothing")))))
+      (log/warn :hint "the renderer lacks this setter, its value does nothing"
+                :setter fn-name
+                :value value))))
 
 (defn init-context
   "Create a WebGL2 context on `canvas` and run the WASM renderer init sequence.

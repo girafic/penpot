@@ -7,6 +7,7 @@
 (ns frontend-tests.render-wasm.webgl-test
   "Unit tests for `app.render-wasm.api.webgl` context init and release."
   (:require
+   [app.common.logging :as log]
    [app.render-wasm.api.webgl :as webgl]
    [cljs.test :as t :include-macros true]))
 
@@ -128,18 +129,24 @@
 (t/deftest init-says-when-the-renderer-lacks-the-setter-of-a-param
   ;; the call of one it lacks failed the start ("WebGL is not
   ;; available"); left out silently, a value would do nothing unseen
-  (let [{:keys [canvas module]} (fake-env {})
-        warned (atom [])
-        warn   (.-warn js/console)]
-    (set! (.-warn js/console) (fn [& args] (swap! warned conj (apply str args))))
-    (try
+  (t/async done
+    (let [{:keys [canvas module]} (fake-env {})
+          warned (atom [])]
+      ;; the log writes its records a moment later
+      (add-watch log/log-record ::lacks
+                 (fn [_ _ _ record]
+                   (when (= :warn (::log/level record))
+                     (swap! warned conj (::log/props record)))))
       (t/is (some? (webgl/init-context canvas (assoc (init-opts module)
                                                      :params {:max_blocking_time_ms 12})))
             "it starts")
-      (t/is (= 1 (count @warned)) "and says so")
-      (t/is (some? (re-find #"_set_max_blocking_time_ms" (first @warned))))
       (t/is (some? (webgl/init-context canvas (assoc (init-opts module) :params {})))
             "no value, nothing to say")
-      (t/is (= 1 (count @warned)))
-      (finally
-        (set! (.-warn js/console) warn)))))
+      (js/setTimeout
+       (fn []
+         (remove-watch log/log-record ::lacks)
+         (t/is (= 1 (count @warned)) "it says so, once")
+         (t/is (= "_set_max_blocking_time_ms" (get (first @warned) :setter)))
+         (t/is (= 12 (get (first @warned) :value)))
+         (done))
+       50))))
