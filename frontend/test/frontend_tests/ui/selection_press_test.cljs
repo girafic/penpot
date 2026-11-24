@@ -12,12 +12,13 @@
   (:require
    [app.common.types.shape :as cts]
    [app.common.uuid :as uuid]
-   [app.main.store :as st]
+   [app.main.refs :as refs]
    [app.main.ui.workspace.viewport.actions :as actions]
    [app.main.ui.workspace.viewport.selection :as selection]
    [app.util.touch :as touch]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
 
 (def ^:private pack-id (uuid/custom 3 1))
@@ -73,28 +74,30 @@
         shapes   [rect board]
         selected #{(:id rect) (:id board)}
         handlers @#'selection/multiple-handlers*
-        layout   (:workspace-layout @st/state)
         finger?  @touch/touch-ui]
-    (swap! st/state assoc :workspace-layout #{:display-artboard-names})
+    ;; the refs of the handles mocked: other tests replace the store they
+    ;; derive from (`set! st/state`)
     (try
-      (thd/with-dom
-        (fn [{:keys [root document]}]
-          (let [render (fn []
-                         (thd/render! root (mf/html [:svg [:> handlers {:shapes shapes
-                                                                        :selected selected
-                                                                        :zoom 1
-                                                                        :color "red"
-                                                                        :disabled false}]])))
-                top?   #(some? (.querySelector document "[data-position=\"top\"]"))]
-            (reset! touch/touch-ui false)
-            (render)
-            (t/is (top?) "a mouse: the name lies below the band of the top handle")
-            (thd/act #(reset! touch/touch-ui true))
-            (render)
-            (t/is (not (top?)) "a finger: the band reaches the name")
-            (thd/act #(reset! touch/touch-ui false))
-            (render)
-            (t/is (top?) "a mouse again"))))
+      (with-redefs [refs/workspace-layout  (l/atom #{:display-artboard-names})
+                    refs/workspace-selrect (l/atom nil)
+                    refs/current-transform (l/atom nil)]
+        (thd/with-dom
+          (fn [{:keys [root document]}]
+            (let [render (fn []
+                           (thd/render! root (mf/html [:svg [:> handlers {:shapes shapes
+                                                                          :selected selected
+                                                                          :zoom 1
+                                                                          :color "red"
+                                                                          :disabled false}]])))
+                  top?   #(some? (.querySelector document "[data-position=\"top\"]"))]
+              (reset! touch/touch-ui false)
+              (render)
+              (t/is (top?) "a mouse: the name lies below the band of the top handle")
+              (thd/act #(reset! touch/touch-ui true))
+              (render)
+              (t/is (not (top?)) "a finger: the band reaches the name")
+              (thd/act #(reset! touch/touch-ui false))
+              (render)
+              (t/is (top?) "a mouse again")))))
       (finally
-        (reset! touch/touch-ui finger?)
-        (swap! st/state assoc :workspace-layout layout)))))
+        (reset! touch/touch-ui finger?)))))
