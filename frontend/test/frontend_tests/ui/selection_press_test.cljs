@@ -12,8 +12,13 @@
   (:require
    [app.common.types.shape :as cts]
    [app.common.uuid :as uuid]
+   [app.main.store :as st]
    [app.main.ui.workspace.viewport.actions :as actions]
-   [cljs.test :as t :include-macros true]))
+   [app.main.ui.workspace.viewport.selection :as selection]
+   [app.util.touch :as touch]
+   [cljs.test :as t :include-macros true]
+   [frontend-tests.helpers.dom :as thd]
+   [rumext.v2 :as mf]))
 
 (def ^:private pack-id (uuid/custom 3 1))
 (def ^:private face-id (uuid/custom 3 2))
@@ -55,3 +60,41 @@
     (let [objs (objects :pack-attrs {:rotate-y 35})]
       (t/is (false? (actions/press-moves-selection? objs #{face-id} [])))
       (t/is (true? (actions/press-moves-selection? objs #{face-id} [face-id]))))))
+
+(t/deftest the-top-handle-of-several-selected-follows-the-grab-of-a-finger
+  ;; the same shapes at the same zoom: the band of the top handle grows
+  ;; for a finger (`touch/grab-scale`) and reaches the name of a board
+  ;; 15 px below the top, the side then has no handle
+  (let [rect     (-> (cts/setup-shape {:type :rect :x 0 :y 0 :width 100 :height 100})
+                     (merge {:id (uuid/custom 5 1) :parent-id uuid/zero :frame-id uuid/zero}))
+        board    (-> (cts/setup-shape {:type :frame :x 150 :y 15 :width 100 :height 100})
+                     (merge {:id (uuid/custom 5 2) :parent-id uuid/zero :frame-id uuid/zero}))
+        ;; the same values at each render, as the selection gives them
+        shapes   [rect board]
+        selected #{(:id rect) (:id board)}
+        handlers @#'selection/multiple-handlers*
+        layout   (:workspace-layout @st/state)
+        finger?  @touch/touch-ui]
+    (swap! st/state assoc :workspace-layout #{:display-artboard-names})
+    (try
+      (thd/with-dom
+        (fn [{:keys [root document]}]
+          (let [render (fn []
+                         (thd/render! root (mf/html [:svg [:> handlers {:shapes shapes
+                                                                        :selected selected
+                                                                        :zoom 1
+                                                                        :color "red"
+                                                                        :disabled false}]])))
+                top?   #(some? (.querySelector document "[data-position=\"top\"]"))]
+            (reset! touch/touch-ui false)
+            (render)
+            (t/is (top?) "a mouse: the name lies below the band of the top handle")
+            (thd/act #(reset! touch/touch-ui true))
+            (render)
+            (t/is (not (top?)) "a finger: the band reaches the name")
+            (thd/act #(reset! touch/touch-ui false))
+            (render)
+            (t/is (top?) "a mouse again"))))
+      (finally
+        (reset! touch/touch-ui finger?)
+        (swap! st/state assoc :workspace-layout layout)))))

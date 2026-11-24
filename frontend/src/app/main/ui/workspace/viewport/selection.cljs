@@ -510,7 +510,7 @@
         ;; read at each render: a finger or a mouse can change it with the
         ;; same shapes and zoom
         grab    (touch/grab-scale)
-        titled? (mf/with-memo [shape zoom grab]
+        titled? (mf/with-memo [shapes shape zoom grab]
                   (name-over-top? shapes (dm/get-in shape [:selrect :y])
                                   (/ (* resize-side-height grab) zoom)))
 
