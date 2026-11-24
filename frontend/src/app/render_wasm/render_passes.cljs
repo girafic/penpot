@@ -48,12 +48,12 @@
 
 (defn reduce?
   "Whether a device draws in fewer passes in `mode`, a phone or a tablet
-  (`handheld?`) or not."
-  [mode handheld?]
+  (`handheld`, see `handheld?`) or not."
+  [mode handheld]
   (case mode
     :on  true
     :off false
-    (boolean handheld?)))
+    (boolean handheld)))
 
 (defn- param-mode
   "The mode of the `passes` query param of a measure: 1 fewer passes, 2
