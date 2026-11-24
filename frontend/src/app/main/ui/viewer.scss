@@ -262,6 +262,9 @@
 
   height: deprecated.$s-32;
   width: deprecated.$s-32;
+
+  // Safari gives a button 11 px a side, which left its icon 8 px of the 32
+  padding: 0;
   background-color: var(--viewer-controls-background-color);
   color: var(--icon-foreground);
 
@@ -467,4 +470,3 @@
 [data-phone="true"] .viewer-bottom {
   display: none;
 }
-
