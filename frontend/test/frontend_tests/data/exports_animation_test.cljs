@@ -530,7 +530,7 @@
                                  (media-fakes (fn [_ _] (js/Promise.resolve nil)))))
         (.then (fn [result]
                  (t/is (= :unavailable (:status result)))
-                 (done))))))
+                 (done) nil)))))
 
 (t/deftest encode-video-unavailable-when-codec-unsupported
   (t/async
@@ -543,10 +543,10 @@
                 (media-fakes (fn [_ _] (js/Promise.resolve nil)))))
         (.then (fn [result]
                  (t/is (= :unavailable (:status result)))
-                 (done)))
+                 (done) nil))
         (.catch (fn [err]
                   (t/is (nil? err) (str err))
-                  (done))))))
+                  (done) nil)))))
 
 (t/deftest encode-video-lets-its-encoders-go-when-a-frame-throws
   ;; a frame transparent later (a restart with alpha) or a cancel stops
@@ -589,10 +589,10 @@
                  (t/is (= :ok (:status result)))
                  (t/is (= "video/webm" (:mtype result)))
                  (t/is (= 1 @*closed))
-                 (done)))
+                 (done) nil))
         (.catch (fn [err]
                   (t/is (nil? err) (str err))
-                  (done))))))
+                  (done) nil)))))
 
 (t/deftest encode-video-gives-the-page-its-turn-after-each-frame
   (t/async
@@ -710,10 +710,10 @@
                    (t/is (= "video/mp4" (:mtype result)))
                    (t/is (= ["avc"] @codecs))
                    (t/is (= 1 @*closed))
-                   (done)))
+                   (done) nil))
           (.catch (fn [err]
                     (t/is (nil? err) (str err))
-                    (done)))))))
+                    (done) nil))))))
 
 (t/deftest encode-video-passes-pixel-buffer
   (t/async
@@ -743,10 +743,10 @@
                          "the sRGB of the board, as limited range BT.709 video")
                    (t/is (even? (:w @seen)))
                    (t/is (even? (:h @seen)))
-                   (done)))
+                   (done) nil))
           (.catch (fn [err]
                     (t/is (nil? err) (str err))
-                    (done)))))))
+                    (done) nil))))))
 
 ;; SOUND
 
@@ -781,7 +781,7 @@
   [done]
   (fn [err]
     (t/is (nil? err) (str err))
-    (done)))
+    (done) nil))
 
 (t/deftest encode-video-adds-the-sound-after-the-frames
   (t/async
@@ -797,7 +797,7 @@
                              :frame :frame :frames-closed [:audio "mix"] :audio-closed :finalize]
                             @log)
                          "one audio track, added before the start, fed after the frames")
-                   (done)))
+                   (done) nil))
           (.catch (failed done))))))
 
 (t/deftest a-video-without-sound-has-no-audio-track
@@ -810,7 +810,7 @@
                    (t/is (= :ok (:status result)))
                    (t/is (nil? (:audio-dropped result)))
                    (t/is (= [:video-track :start :frame :frames-closed :finalize] @log))
-                   (done)))
+                   (done) nil))
           (.catch (failed done))))))
 
 (t/deftest a-video-goes-without-sound-when-no-codec-encodes-it
@@ -825,7 +825,7 @@
                    (t/is (true? (:audio-dropped result)))
                    (t/is (= [[:probe ["opus" "vorbis"]] :video-track :start :frame :frames-closed :finalize]
                             @log))
-                   (done)))
+                   (done) nil))
           (.catch (failed done))))))
 
 (t/deftest the-sound-of-a-video-takes-a-codec-its-format-carries
@@ -845,7 +845,7 @@
           (p/then (fn [codecs]
                     (t/is (= ["aac" "opus" nil "opus" "vorbis" nil] (vec codecs))
                           "MP4 takes AAC, else Opus; WebM Opus, else Vorbis")
-                    (done)))
+                    (done) nil))
           (p/catch (failed done))))))
 
 (defn- u32
@@ -977,7 +977,7 @@
            (fn [sound]
              (t/is (nil? sound) "no clip, no sound")
              (t/is (nil? @mixed))
-             (done)))
+             (done) nil))
           (p/catch (failed done))))))
 
 (defn- copy-scene
@@ -1165,7 +1165,7 @@
             (t/is (= doc (:doc read-back)) "the importer reads the document back")
             (t/is (= (vec png) image) "the image keeps its bytes"))
           (p/catch (fn [cause] (t/is (nil? cause))))
-          (p/finally (fn [] (done)))))))
+          (p/finally (finish done))))))
 
 (t/deftest a-dotlottie-plays-in-the-tab-with-its-images-in-it
   ;; lottie-web plays a Lottie, not the archive: its images as data URIs
@@ -1198,8 +1198,7 @@
                    (t/is (nil? (:preview-blob download)) "none for a download")
                    (t/is (instance? js/Blob (:preview-blob tab)) "the tab gets it")))
           (.catch (fn [cause] (t/is false (ex-message cause))))
-          ;; never `done` itself: it would adopt the promise of the next test
-          (.finally (fn [] (done)))))))
+          (.finally (finish done))))))
 
 (t/deftest one-export-runs-at-a-time-in-the-workspace
   ;; The canvas draws the frames of one: a second waits for nothing.
@@ -1901,11 +1900,11 @@
           (.then (fn [result]
                    (t/is (not= :ok (:status result)) "the export fails")))
           (.catch (fn [_] nil))
-          (.finally (fn []
-                      (t/is (= [false [:show-content :selrect]] (first (filter #(= [:show-content :selrect] (second %)) @applied)))
-                            "clipped for the frames")
-                      (t/is (= [true [:show-content :selrect]] (last @applied)) "and put back")
-                      (done)))))))
+          (.then (fn []
+                   (t/is (= [false [:show-content :selrect]] (first (filter #(= [:show-content :selrect] (second %)) @applied)))
+                         "clipped for the frames")
+                   (t/is (= [true [:show-content :selrect]] (last @applied)) "and put back")))
+          (.finally (finish done))))))
 
 (t/deftest an-export-reads-each-frame-off-the-gpu-as-the-next-draws
   ;; a frame waits for the GPU no more than the next one takes to draw
@@ -2192,8 +2191,8 @@
              (t/is (< (* 0.99 4096 2304) (* 5120 wide 2880 wide) (* 4096 2304)))
              (t/is (< 4070 (* 6000 tall) 4096) "a tall one as high as it takes")
              (t/is (nil? none) "none at all: unavailable")
-             (done)))
-          (.catch (fn [cause] (t/is (nil? cause) (str cause)) (done)))))))
+             (done) nil))
+          (.catch (fn [cause] (t/is (nil? cause) (str cause)) (done) nil))))))
 
 ;; THE ISSUES OF THE MARKUP EXPORTS
 
