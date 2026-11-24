@@ -436,7 +436,9 @@ impl DocAtlas {
     }
 
     /// Blit a Current-surface drawable rect into the doc atlas without
-    /// `image_snapshot` (GPU→GPU draw; avoids per-tile sync stalls).
+    /// `image_snapshot` (GPU→GPU draw; avoids per-tile sync stalls), but
+    /// for a draw with mipmaps: that one snapshots the tile alone (see
+    /// `draw_surface_src_rect_mipmapped`).
     fn blit_current_drawable_into_atlas(
         &mut self,
         gpu_state: &mut GpuState,
@@ -1519,7 +1521,8 @@ impl Surfaces {
         let gpu_state = get_gpu_state();
         let sampling = self.sampling_options;
 
-        // DocAtlas + tile atlas via Surface::draw (no image_snapshot sync).
+        // DocAtlas + tile atlas via Surface::draw (no image_snapshot sync,
+        // but a snapshot of the tile alone for a draw with mipmaps).
         // The doc atlas is at most 1:1 with the document, so the tile shrinks
         // into it once the device scale passes the atlas's (see
         // `shrink_sampling`).
