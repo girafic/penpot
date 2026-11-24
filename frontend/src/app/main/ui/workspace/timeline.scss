@@ -12,6 +12,7 @@
 @use "refactor/common-refactor.scss" as deprecated;
 @use "ds/typography.scss" as t;
 @use "./sidebar/common/range-slider.scss" as rs;
+@use "ds/mixins.scss" as *;
 
 $track-label-width: 300px;
 
@@ -176,7 +177,7 @@ $header-height: $ruler-height + $row-height;
   color: var(--color-foreground-secondary);
   cursor: pointer;
 
-  &:hover {
+  @include pointer-hover {
     background-color: var(--color-background-tertiary);
     color: var(--color-accent-primary);
   }
@@ -194,7 +195,7 @@ $header-height: $ruler-height + $row-height;
 // A button that stays on (the loop, full quality): filled while on, like
 // the pressed tools of the toolbar, so it shows under the pointer too.
 .toggle-btn {
-  &:hover {
+  @include pointer-hover {
     color: var(--color-foreground-primary);
   }
 
@@ -221,7 +222,7 @@ $header-height: $ruler-height + $row-height;
   letter-spacing: 0.05em;
   cursor: pointer;
 
-  &:hover {
+  @include pointer-hover {
     background-color: var(--color-background-tertiary);
     color: var(--color-foreground-primary);
   }
@@ -281,7 +282,7 @@ $header-height: $ruler-height + $row-height;
   font-size: inherit;
   cursor: pointer;
 
-  &:hover {
+  @include pointer-hover {
     background-color: var(--color-background-tertiary);
     color: var(--color-accent-primary);
   }
@@ -988,8 +989,10 @@ $header-height: $ruler-height + $row-height;
   color: var(--color-foreground-secondary);
   cursor: pointer;
 
-  &:hover:not(:disabled) {
-    color: var(--color-foreground-primary);
+  &:not(:disabled) {
+    @include pointer-hover {
+      color: var(--color-foreground-primary);
+    }
   }
 
   &:disabled {

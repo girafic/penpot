@@ -14,6 +14,7 @@
 @use "refactor/common-refactor.scss" as deprecated;
 @use "ds/_sizes.scss" as *;
 @use "ds/_borders.scss" as *;
+@use "ds/mixins.scss" as *;
 
 .workspace-header-right {
   display: flex;
@@ -69,8 +70,11 @@
     color: var(--zoom-widget-foreground-color);
   }
 
-  &:hover,
   &.selected {
+    --zoom-widget-foreground-color: var(--color-foreground-primary);
+  }
+
+  @include pointer-hover {
     --zoom-widget-foreground-color: var(--color-foreground-primary);
   }
 }
@@ -168,7 +172,7 @@
   border-radius: $br-6;
   color: var(--icon-foreground);
 
-  &:hover {
+  @include pointer-hover {
     background-color: transparent;
     border: none;
     color: var(--button-tertiary-foreground-color-focus);

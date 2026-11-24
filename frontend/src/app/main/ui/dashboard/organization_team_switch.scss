@@ -43,7 +43,7 @@
   border-radius: $br-8 0 0 $br-8;
   background-color: var(--menu-background-color);
 
-  &:hover {
+  @include pointer-hover {
     background-color: var(--menu-background-color-hover);
   }
 }

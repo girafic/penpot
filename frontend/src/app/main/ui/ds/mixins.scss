@@ -106,3 +106,15 @@ $phone-bottom-bar-room: px2rem(96);
   padding: calc(env(safe-area-inset-top) + #{$block-start}) calc(env(safe-area-inset-right) + #{$inline})
     calc(env(safe-area-inset-bottom) + #{$block-end}) calc(env(safe-area-inset-left) + #{$inline});
 }
+
+/// The hover of a button or a switch, only where something hovers: iOS
+/// keeps what a finger tapped hovered until the next tap elsewhere, and a
+/// switch tapped off again looked on. Not for a hover that shows a
+/// control: a finger reaches the control by that very hover
+@mixin pointer-hover {
+  @media (hover: hover) {
+    &:hover {
+      @content;
+    }
+  }
+}

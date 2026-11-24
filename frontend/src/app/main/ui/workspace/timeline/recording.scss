@@ -7,6 +7,7 @@
 @use "ds/_borders.scss" as *;
 @use "ds/_sizes.scss" as *;
 @use "ds/typography.scss" as t;
+@use "ds/mixins.scss" as *;
 
 // The microphone and, right beside it, the arrow of its options.
 .controls {
@@ -32,7 +33,7 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 
-  &:hover {
+  @include pointer-hover {
     background-color: var(--color-background-tertiary);
     color: var(--color-accent-primary);
   }
@@ -63,8 +64,12 @@
   color: var(--color-foreground-secondary);
   cursor: pointer;
 
-  &:hover,
   &.active {
+    background-color: var(--color-background-tertiary);
+    color: var(--color-accent-primary);
+  }
+
+  @include pointer-hover {
     background-color: var(--color-background-tertiary);
     color: var(--color-accent-primary);
   }

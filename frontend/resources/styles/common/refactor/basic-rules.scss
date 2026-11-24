@@ -10,6 +10,7 @@
 @use "./focus.scss" as *;
 @use "./shadows.scss" as *;
 @use "./z-index.scss" as *;
+@use "ds/mixins.scss" as ds;
 
 // SCROLLBAR
 %new-scrollbar {
@@ -76,7 +77,7 @@
 
   @include focus-primary;
 
-  &:hover {
+  @include ds.pointer-hover {
     background-color: var(--button-primary-background-color-hover);
     border: $s-1 solid var(--button-primary-border-color-hover);
     color: var(--button-primary-foreground-color-hover);
@@ -123,7 +124,7 @@
 
   @include focus-secondary;
 
-  &:hover {
+  @include ds.pointer-hover {
     background-color: var(--button-secondary-background-color-hover);
     border: $s-1 solid var(--button-secondary-border-color-hover);
     color: var(--button-secondary-foreground-color-hover);
@@ -174,7 +175,7 @@
 
   @include focus-tertiary;
 
-  &:hover {
+  @include ds.pointer-hover {
     background-color: var(--button-tertiary-background-color-hover);
     color: var(--button-tertiary-foreground-color-hover);
     border-color: var(--button-secondary-border-color-hover);

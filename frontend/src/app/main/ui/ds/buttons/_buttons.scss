@@ -7,6 +7,7 @@
 @use "ds/_borders.scss" as *;
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
+@use "ds/mixins.scss" as *;
 
 %base-button {
   --button-bg-color: initial;
@@ -31,7 +32,7 @@
   border: $b-1 solid var(--button-border-color);
   border-radius: $br-8;
 
-  &:hover {
+  @include pointer-hover {
     --button-bg-color: var(--button-hover-bg-color);
     --button-fg-color: var(--button-hover-fg-color);
   }

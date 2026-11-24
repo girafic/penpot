@@ -9,6 +9,7 @@
 @use "ds/_borders.scss" as *;
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
+@use "ds/mixins.scss" as *;
 
 .dashboard-templates-section {
   background-color: var(--color-background-tertiary);
@@ -123,7 +124,7 @@
   justify-content: center;
   pointer-events: all;
 
-  &:hover {
+  @include pointer-hover {
     border: $b-2 solid var(--color-background-tertiary);
     background-color: var(--color-accent-primary);
 

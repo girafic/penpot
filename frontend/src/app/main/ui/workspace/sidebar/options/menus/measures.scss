@@ -8,6 +8,7 @@
 @use "../../../sidebar/common/sidebar.scss" as sidebar;
 @use "ds/_utils.scss" as *;
 @use "../../../sidebar/common/keyframe-field.scss" as kf;
+@use "ds/mixins.scss" as *;
 
 .element-set {
   display: grid;
@@ -331,8 +332,10 @@
   color: var(--title-foreground-color);
   cursor: pointer;
 
-  &:hover .scene-arrow {
-    color: var(--title-foreground-color-hover);
+  @include pointer-hover {
+    .scene-arrow {
+      color: var(--title-foreground-color-hover);
+    }
   }
 }
 

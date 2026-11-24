@@ -11,6 +11,7 @@
 @use "ds/typography.scss" as t;
 @use "../../../sidebar/common/sidebar.scss" as sidebar;
 @use "../../../sidebar/common/keyframe-field.scss" as kf;
+@use "ds/mixins.scss" as *;
 
 .keyframe-toggle {
   display: grid;
@@ -29,8 +30,10 @@
     transform: rotate(45deg);
   }
 
-  &:hover .diamond {
-    border-color: var(--color-accent-primary);
+  @include pointer-hover {
+    .diamond {
+      border-color: var(--color-accent-primary);
+    }
   }
 
   &.active .diamond {
