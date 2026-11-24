@@ -983,12 +983,13 @@
   ;; board does
   (let [[inner-id child-id other-id] (map #(uuid/custom 3 %) [1 2 3])
         at     (gpt/point 200 200)
-        nested (fn [& {:keys [inner-z other-z inner-fills]}]
+        nested (fn [& {:keys [inner-z other-z inner-fills inner-back?]}]
                  (space (-> (cts/setup-shape {:type :frame :x 50 :y 50 :width 300 :height 300})
                             (merge {:id inner-id :parent-id group-id :frame-id board-id
                                     :shapes [child-id] :preserve-depth true :show-content true
                                     :translate-z inner-z})
-                            (cond-> (some? inner-fills) (assoc :fills inner-fills)))
+                            (cond-> (some? inner-fills) (assoc :fills inner-fills))
+                            (cond-> inner-back? (assoc :rotate-y 180 :backface-hidden true)))
                         (merge (rect 100 100 200 200 :parent-id inner-id :frame-id inner-id)
                                {:id child-id})
                         (merge (rect 100 100 200 200 :parent-id group-id) {:id other-id :translate-z other-z})))]
@@ -1005,4 +1006,9 @@
     (t/testing "a board with no fill opens into the space: its shapes sort with its layers"
       (let [objs (nested :inner-z 0 :other-z 50 :inner-fills [])]
         (t/is (= [other-id child-id]
-                 (gtl/front-first objs [child-id other-id] at)))))))
+                 (gtl/front-first objs [child-id other-id] at)))))
+
+    (t/testing "a board in front that turns its hidden back to the viewer: what it holds shows not"
+      (let [objs (nested :inner-z 50 :other-z 0 :inner-back? true)]
+        (t/is (= [other-id child-id inner-id]
+                 (gtl/front-first objs [child-id inner-id other-id] at)))))))
