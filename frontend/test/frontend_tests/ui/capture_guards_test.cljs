@@ -15,6 +15,8 @@
    [app.common.uuid :as uuid]
    [app.main.data.workspace.colors :as dc]
    [app.main.data.workspace.modifiers :as dwm]
+   [app.main.data.workspace.transforms :as dwt]
+   [app.main.features :as features]
    [app.main.store :as st]
    [app.main.ui.flex-controls.gap :as gap]
    [app.main.ui.flex-controls.margin :as margin]
@@ -56,7 +58,7 @@
   (`capture?`)."
   [element selector capture?]
   (let [emitted (atom [])]
-    (with-redefs [st/emit! (mock/stub (fn [& events] (swap! emitted into events) nil))]
+    (with-redefs [st/emit! (mock/emit-into emitted)]
       (thd/with-dom
         (fn [{:keys [root document window]}]
           (capture! window capture?)
@@ -91,6 +93,29 @@
     (t/testing "the margin"
       (t/is (false? (handle-drags? (margin) "rect.margin-rect" false)))
       (t/is (true? (handle-drags? (margin) "rect.margin-rect" true))))))
+
+(t/deftest a-held-drag-of-a-flex-handle-applies-once-the-capture-goes
+  ;; with the renderer of WASM, the end of the drag applies the modifiers
+  ;; and ends the transform at once: two events to `st/emit!`
+  (let [emitted   (atom [])
+        rect-data {:x 0 :y 0 :width 100 :height 10 :resize-axis :y :initial-value 10}]
+    (with-redefs [st/emit!                 (mock/emit-into emitted)
+                  features/active-feature? (fn [_ feature] (= feature "render-wasm/v1"))]
+      (thd/with-dom
+        (fn [{:keys [root document window]}]
+          (capture! window true)
+          (thd/render! root (mf/html [:svg [:> padding/padding-display*
+                                            {:frame-id (uuid/custom 4 1) :zoom 1 :rect-data rect-data
+                                             :mouse-pos (atom nil) :hover-value (atom 0)
+                                             :padding-num :p1 :padding {:p1 10 :p2 10 :p3 10 :p4 10}}]]))
+          (let [node  (.querySelector document "rect.handle")
+                types #(mapv ptk/type @emitted)]
+            (pointer! window node "pointerdown" 10 10)
+            (pointer! window node "pointermove" 10 40)
+            (t/is (some #{::dwm/set-wasm-modifiers} (types)) "the drag sets modifiers")
+            (pointer! window node "lostpointercapture" 10 40)
+            (t/is (some #{::dwm/apply-wasm-modifiers} (types)) "its end applies them")
+            (t/is (some #{::dwt/finish-transform} (types)) "and ends the transform")))))))
 
 (mf/defc ^:private drag-probe*
   [{:keys [on-drag-start on-drag-delta]}]
@@ -139,7 +164,7 @@
           ;; as its constructor makes it (the name of its type differs)
           picked  (ptk/type (dc/select-colorpicker-gradient-stop 0))]
       ;; no viewport rendered: its points are those of the page
-      (with-redefs [st/emit!  (mock/stub (fn [& events] (swap! emitted into events) nil))
+      (with-redefs [st/emit!  (mock/emit-into emitted)
                     st/stream stream
                     uwvv/point->viewport identity]
         (thd/with-dom

@@ -133,9 +133,11 @@
     (let [{:keys [canvas module]} (fake-env {})
           warned (atom [])]
       ;; the log writes its records a moment later
+      ;; its own: a test before it may warn meanwhile in the full run
       (add-watch log/log-record ::lacks
                  (fn [_ _ _ record]
-                   (when (= :warn (::log/level record))
+                   (when (and (= :warn (::log/level record))
+                              (= "app.render-wasm.api.webgl" (str (::log/logger record))))
                      (swap! warned conj (::log/props record)))))
       (t/is (some? (webgl/init-context canvas (assoc (init-opts module)
                                                      :params {:max_blocking_time_ms 12})))
