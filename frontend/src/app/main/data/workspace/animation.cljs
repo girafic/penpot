@@ -203,6 +203,19 @@
           ;; and those of the copies
           (cond-> bake (cta/drop-guides))))))
 
+(defn boards-export-timelines
+  "The timelines the exports of the boards `board-ids` of `page` read, by
+  board id, of those that have one (see `board-export-timeline`): their
+  own, or the animations of the component copies in them. The Design tab
+  and inspect read them so. `files` holds the files of the components,
+  by id."
+  [page files board-ids]
+  (into {}
+        (keep (fn [id]
+                (when-let [timeline (board-export-timeline page files id)]
+                  [id timeline])))
+        board-ids))
+
 (defn export-timeline
   "The timeline the exports of the active board read (see
   `board-export-timeline`, which takes `opts`)."

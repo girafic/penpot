@@ -37,17 +37,18 @@
    :strokes []
    :shapes []})
 
-(defn- ^:async kinds-given
-  "A promise of the kinds of the selection `shapes` that `component` gives
-  the exports of inspect, rendered with them: their component stands in
-  for itself and keeps what it gets, until what was rendered settled."
-  [component shapes]
+(defn- ^:async props-given
+  "A promise of the prop `prop` that `component`, rendered with the
+  selection `shapes` from `from`, gives the exports of inspect: their
+  component stands in for itself and keeps what it gets, until what was
+  rendered settled."
+  [component shapes prop from]
   (let [given   (atom [])
         objects (into {} (map (juxt :id identity)) shapes)]
     (await
      (mock/with-mocks*
        {ie/exports (fn [^js props]
-                     (swap! given conj (unchecked-get props "type"))
+                     (swap! given conj (unchecked-get props prop))
                      nil)}
        (await
         (thd/with-dom
@@ -58,10 +59,16 @@
                                                :libraries {}
                                                :fileId (uuid/next)
                                                :pageId (uuid/next)
-                                               :from :viewer
+                                               :from from
                                                :colorSpace "hex"}))
             (thd/settle))))))
     @given))
+
+(defn- ^:async kinds-given
+  "A promise of the kinds of the selection `shapes` that `component` gives
+  the exports of inspect (see `props-given`)."
+  [component shapes]
+  (await (props-given component shapes "type" :viewer)))
 
 (t/deftest ^:async the-styles-tab-gives-the-kind-of-the-selection
   (let [one (await (kinds-given styles-tab* [(board 0)]))
@@ -76,3 +83,14 @@
     (t/is (seq one) "it shows the exports")
     (t/is (every? #{:frame} one))
     (t/is (every? #{:multiple} two))))
+
+(t/deftest ^:async both-tabs-tell-the-exports-where-inspect-is
+  ;; the workspace reads its own page and exports its own way (see
+  ;; `ie/export-timelines`, `ctx/inspect-animated-export`): without
+  ;; `from` its inspect offered no animated export
+  (let [styles     (await (props-given styles-tab* [(board 0)] "from" :workspace))
+        attributes (await (props-given attributes* [(board 0)] "from" :workspace))]
+    (t/is (seq styles) "the styles tab shows the exports")
+    (t/is (every? #{:workspace} styles))
+    (t/is (seq attributes) "the attributes tab too")
+    (t/is (every? #{:workspace} attributes))))

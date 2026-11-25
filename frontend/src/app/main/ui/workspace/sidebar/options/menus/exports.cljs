@@ -299,11 +299,7 @@
         ;; by value: a new vector each render would make new refs below
         boards-key (str/join "," board-ids)
         timelines (mf/with-memo [page files boards-key]
-                    (into {}
-                          (keep (fn [id]
-                                  (when-let [tl (dwa/board-export-timeline page files id)]
-                                    [id tl])))
-                          board-ids))
+                    (dwa/boards-export-timelines page files board-ids))
         timeline  (get timelines (first (filter #(contains? timelines %) board-ids)))
 
         ;; Most formats rasterize through WASM: without it the tab offers

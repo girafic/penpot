@@ -127,20 +127,27 @@
   reads, by board id (see `uea/animation-export-boards`): the boards with
   a timeline of their own or animated component copies in them, their
   timelines as the export reads them. In the workspace (`from`) as its
-  Design tab offers them (see `dwa/board-export-timeline`); in the view
+  Design tab offers them (see `dwa/boards-export-timelines`); in the view
   mode for a member of the team (`in-team?`) only (see
   `dv/board-export-timeline`). `files` holds the files of the components,
   by id."
   [from page files shapes in-team?]
-  (let [workspace? (= from :workspace)
-        timeline   (if workspace? dwa/board-export-timeline dv/board-export-timeline)]
-    (if (and (or workspace? in-team?) (every? cfh/frame-shape? shapes))
-      (into {}
-            (keep (fn [{:keys [id]}]
-                    (when-let [tl (timeline page files id)]
-                      [id tl])))
-            shapes)
-      {})))
+  (cond
+    (not (every? cfh/frame-shape? shapes))
+    {}
+
+    (= from :workspace)
+    (dwa/boards-export-timelines page files (map :id shapes))
+
+    in-team?
+    (into {}
+          (keep (fn [{:keys [id]}]
+                  (when-let [timeline (dv/board-export-timeline page files id)]
+                    [id timeline])))
+          shapes)
+
+    :else
+    {}))
 
 (mf/defc exports
   {::mf/wrap [#(mf/memo % =)]}

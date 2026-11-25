@@ -420,6 +420,18 @@
     (t/is (< (js/Math.abs (- 12 (moved false))) 0.01) "there: where the rect was at 300 ms")
     (t/is (< (js/Math.abs (- 28 (moved true))) 0.01) "back: where it was at 700 ms, on its way back")))
 
+(t/deftest the-boards-export-the-timelines-of-those-that-have-one
+  (let [{:keys [objects bid cid]} (test-objects)
+        tl   (-> (cta/make-timeline {:board-id bid :duration 1000})
+                 (cta/add-keyframe cid {:time 0 :property :x :value 10}))
+        page {:objects objects :timelines {bid tl}}]
+    (t/is (= [bid] (keys (dwa/boards-export-timelines page {} [bid cid])))
+          "a shape with none has none")
+    (t/is (= (dwa/board-export-timeline page {} bid)
+             (get (dwa/boards-export-timelines page {} [bid]) bid))
+          "as each board reads its own")
+    (t/is (= {} (dwa/boards-export-timelines page {} [])))))
+
 (t/deftest guides-are-in-no-export
   (let [{:keys [objects bid cid]} (test-objects)
         tl     (-> (cta/make-timeline {:board-id bid :duration 1000})
