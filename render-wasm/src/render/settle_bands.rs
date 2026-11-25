@@ -287,16 +287,30 @@ fn spreads_over_tiles(sum: usize, distinct: usize) -> bool {
 
 /// How many of the uncached tiles a root shape touches on average, in
 /// percent, at the least, for a settle pass to render them in bands (see
-/// `spreads_over_tiles`): a band draws a root once where the tiles draw it
-/// once each. The shapes a tile holds could not tell the coffee aisle
-/// (~390 a tile at zoom to fit) from the page of 3000 boards at a zoom of
-/// 3.3 % (~400), which bands made slower; their spread does. Measured
-/// (zoom-settle, the medians of three runs, as it opens, at zoom to fit,
-/// at 100 %): the coffee aisle at dpr 2 spreads 2.2, 1.33 and 6.0 and
-/// shows sharp by bands in 282, 63 and 54 ms, not 353, 79 and 57; at dpr 1
-/// it spreads 1.33, 1.11 and 2.0, and took by bands 57 ms at 1.11, not 43,
-/// and 62 at 2.0, not 78. The 3000 boards spread 1.07 and 1.10 at 3.3 and
-/// 6 %, the Playground 1.02 at zoom to fit.
+/// `spreads_over_tiles`): a band draws a root once, with all it holds, where
+/// the tiles draw it once each. The shapes a tile holds could not tell the
+/// coffee aisle (~390 a tile at zoom to fit) from the page of 3000 boards at
+/// a zoom of 3.3 % (~400), which bands made slower; their spread does. The
+/// roots only: a root holding many small shapes spreads as it does, and
+/// bands draw it well. Measured (zoom-settle, release, the medians of 3 to
+/// 5 runs, ms until the view shows sharp; runs of one path differ by up to
+/// 15 %):
+/// - the coffee aisle at dpr 2 as it opens, at zoom to fit, at 100 % and
+///   back (spread 2.2, 1.33, 6.0, 1.33): 290, 65, 64, 42 by bands, not 380,
+///   69, 48, 54; at dpr 1 (1.33, 1.11, 2.0, 1.11): 212, 60, 71, 54, not
+///   242, 54, 76, 46, at 1.11 without bands either way;
+/// - the coffee prototype, 8 boards holding ~700 shapes, at zoom to fit,
+///   100 % and back (1.75, 2.5, 1.75): 54, 27, 14 by bands at dpr 2, not
+///   96, 42, 19, and 19, 8, 10 at dpr 1, not 43, 20, 15;
+/// - the 3000 boards in one plain group, which the index holds alone at all
+///   the tiles (16 at 3.3 % at dpr 2): a tile walks all the boards, a band
+///   once. At 3.3 and 6 %: 352 and 102 by bands at dpr 2, not 414 and 134,
+///   329 and 115 at dpr 1, not 380 and 148; at 100 % 30 at dpr 2, not 26,
+///   and 80 at dpr 1, not 60. Its boards counted in its place (tried for a
+///   review) spread 1.07 and 1.10 at 3.3 and 6 %, so no bands there: 501
+///   and 150;
+/// - the 3000 boards spread 1.07 and 1.10 at 3.3 and 6 %: 252 and 43
+///   without bands; the Playground 1.02 at zoom to fit.
 const SETTLE_MIN_SPREAD_PERCENT: usize = 120;
 
 /// What a render does with the bands of a settle pass it planned (see
@@ -507,6 +521,9 @@ mod tests {
             ("just below", (119, 100), false),
             ("the coffee aisle at zoom to fit, dpr 2", (12, 9), true),
             ("the coffee aisle at zoom to fit, dpr 1", (10, 9), false),
+            ("the coffee prototype at zoom to fit, dpr 1", (14, 8), true),
+            ("the 3000 boards in one group at 3.3 %", (16, 1), true),
+            ("the 3000 boards at 3.3 %", (804, 749), false),
             ("the 3000 boards at 6 %", (276, 252), false),
             ("each root in its tile", (100, 100), false),
             ("no root at them", (0, 0), false),
