@@ -23,6 +23,11 @@ pub struct FontStore {
     font_mgr: FontMgr,
     font_provider: textlayout::TypefaceFontProvider,
     font_collection: textlayout::FontCollection,
+    /// The same fonts for the texts that render unhinted (see
+    /// `UnhintedText`): the paragraph cache of a collection keys on neither
+    /// the hinting nor the subpixels of a style, and gave them the hinted
+    /// glyphs of the texts laid out before.
+    font_collection_unhinted: textlayout::FontCollection,
     debug_font: Font,
     ui_font: Font,
     fallback_fonts: HashSet<String>,
@@ -40,8 +45,13 @@ impl FontStore {
             "Failed to create empty FontMgr".to_string(),
         ))?;
         let font_provider = load_default_provider(&font_mgr);
-        let mut font_collection = skia::textlayout::FontCollection::new();
-        font_collection.set_default_font_manager(FontMgr::from(font_provider.clone()), None);
+        let collection = || {
+            let mut collection = skia::textlayout::FontCollection::new();
+            collection.set_default_font_manager(FontMgr::from(font_provider.clone()), None);
+            collection
+        };
+        let font_collection = collection();
+        let font_collection_unhinted = collection();
 
         let debug_typeface = font_provider
             .match_family_style(default_font().as_str(), skia::FontStyle::default())
@@ -60,6 +70,7 @@ impl FontStore {
             font_mgr,
             font_provider,
             font_collection,
+            font_collection_unhinted,
             debug_font,
             ui_font,
             fallback_fonts: HashSet::new(),
@@ -76,8 +87,14 @@ impl FontStore {
         &self.font_provider
     }
 
+    /// The fonts of the texts that render now: those that render unhinted
+    /// have their own (see `font_collection_unhinted`).
     pub fn font_collection(&self) -> &textlayout::FontCollection {
-        &self.font_collection
+        if crate::shapes::renders_unhinted() {
+            &self.font_collection_unhinted
+        } else {
+            &self.font_collection
+        }
     }
 
     pub fn debug_font(&self) -> &Font {
@@ -115,6 +132,7 @@ impl FontStore {
 
         self.font_provider.register_typeface(typeface, font_name);
         self.font_collection.clear_caches();
+        self.font_collection_unhinted.clear_caches();
 
         if is_fallback {
             self.fallback_fonts.insert(alias);

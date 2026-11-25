@@ -356,6 +356,31 @@ impl FocusMode {
     }
 }
 
+/// The skew and the perspective of `smooth_text_matrix`: a text 1000 px
+/// wide moves by a hundredth of a px at its ends, and by less in depth.
+const SMOOTH_TEXT_SKEW: f32 = 1e-5;
+const SMOOTH_TEXT_PERSPECTIVE: f32 = 1e-9;
+
+/// `matrix` after a skew and a perspective about `center` too small to see,
+/// for a text in 3D: through it the text renders one way at any size and
+/// grows smoothly as the view comes nearer. Through a matrix that keeps the
+/// x axis on the x axis, as the projection of a layer of a 3D space that
+/// faces the viewer and the image of a plane do, Skia snaps the baselines of
+/// a text to whole px (`SkFont::setBaselineSnap`, which the paragraphs of a
+/// text cannot turn off); through one without perspective it draws a text
+/// below 18 px from glyph masks and above from distance fields
+/// (`GrContextOptions::fMinDistanceFieldFontSize`), with perspective from
+/// distance fields always. As the view came nearer the sign at the end of
+/// the coffee aisle, its text moved against the sign by up to a px, a jump
+/// at a time, and changed its look at once at 18 px.
+fn smooth_text_matrix(matrix: &Matrix, center: skia::Point) -> Matrix {
+    let mut lens = Matrix::skew((0.0, SMOOTH_TEXT_SKEW));
+    lens.set_persp_x(SMOOTH_TEXT_PERSPECTIVE);
+    lens.pre_translate((-center.x, -center.y));
+    lens.post_translate((center.x, center.y));
+    Matrix::concat(matrix, &lens)
+}
+
 fn text_layout_cache_rotation_only(tree: ShapesPoolRef, shape: &Shape) -> bool {
     tree.get_raw(&shape.id)
         .zip(tree.get_layout_modifier(&shape.id))
@@ -2489,6 +2514,16 @@ impl RenderState {
             Type::Text(stored_text_content) => {
                 self.tile_atlas_flushed = true;
 
+                // in 3D or into the image of a plane, unhinted and through a
+                // matrix that keeps it as it falls: as it grows it grows
+                // smoothly (see `UnhintedText`, `smooth_text_matrix`)
+                let three_d = projection.is_some() || self.flat_plane.is_some();
+                let _unhinted = three_d.then(crate::shapes::UnhintedText::begin);
+                let matrix = if three_d {
+                    smooth_text_matrix(&matrix, center)
+                } else {
+                    matrix
+                };
                 self.surfaces.apply_mut(surface_ids, |s| {
                     s.canvas().concat(&matrix);
                 });
@@ -6562,6 +6597,34 @@ mod tests {
     /// of the shelf before, near the viewer, and that shelf's end. The top and
     /// the end spread far left off the board; their orders with the plank went
     /// round in a circle there, which drew the plank over the packs.
+    #[test]
+    fn a_text_in_3d_draws_one_way_at_its_baselines_as_they_fall() {
+        // the sign at the end of the coffee aisle: a layer that faces the
+        // viewer, its projection a scale and a move
+        let mut facing = Matrix::scale((0.62, 0.62));
+        facing.post_translate((40.0, 30.0));
+        let center = skia::Point::new(640.0, 1507.0);
+        let unsnapped = smooth_text_matrix(&facing, center);
+        assert_eq!(facing.skew_y(), 0.0, "Skia snaps the baselines through it");
+        assert_ne!(
+            unsnapped.skew_y(),
+            0.0,
+            "the x axis off the x axis: no snap"
+        );
+        assert!(
+            unsnapped.has_perspective(),
+            "distance fields at any size: no switch from glyph masks at 18 px"
+        );
+        for point in [
+            center,
+            skia::Point::new(450.0, 1490.0),
+            skia::Point::new(829.0, 1524.0),
+        ] {
+            let moved = (unsnapped.map_point(point) - facing.map_point(point)).length();
+            assert!(moved < 0.01, "{point:?} moves by {moved} px");
+        }
+    }
+
     #[test]
     fn what_covers_nothing_on_the_board_needs_no_order() {
         let eye = [640.0, 1560.0, 760.0];

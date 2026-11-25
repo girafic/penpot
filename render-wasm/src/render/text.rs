@@ -342,6 +342,10 @@ pub fn try_paint_from_layout_cache(
     if text_content.fills_override().is_some() {
         return Ok(false);
     }
+    // so is their hinting (see `UnhintedText`)
+    if crate::shapes::renders_unhinted() {
+        return Ok(false);
+    }
     let cache_usable = if layout_cache_rotation_only {
         text_content.layout_cache_versions_match()
     } else {

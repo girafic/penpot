@@ -1627,6 +1627,42 @@ impl Paragraph {
     }
 }
 
+thread_local! {
+    /// Whether the text that renders now renders unhinted (see
+    /// `UnhintedText`).
+    static UNHINTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While it lives, the texts that render render unhinted: the outlines of
+/// their glyphs keep their shape at any size, where the slight hinting of
+/// Skia fits their heights to whole px of the size they render at. A text in
+/// 3D that the view comes nearer grows smoothly, where hinted it grew a px
+/// at a time (the sign at the end of the coffee aisle).
+pub struct UnhintedText {
+    was: bool,
+}
+
+impl UnhintedText {
+    pub fn begin() -> Self {
+        Self {
+            was: UNHINTED.with(|unhinted| unhinted.replace(true)),
+        }
+    }
+}
+
+impl Drop for UnhintedText {
+    fn drop(&mut self) {
+        UNHINTED.with(|unhinted| unhinted.set(self.was));
+    }
+}
+
+/// Whether the texts that render now render unhinted (see `UnhintedText`):
+/// the paragraphs of the layout cache, hinted, then paint none of them, and
+/// they lay out in fonts of their own (see `FontStore::font_collection`).
+pub fn renders_unhinted() -> bool {
+    UNHINTED.with(Cell::get)
+}
+
 /// Capitalize the first letter of each word, preserving all original whitespace.
 /// Matches CSS `text-transform: capitalize` behavior: a "word" starts after
 /// any non-letter character (whitespace, punctuation, digits, symbols).
@@ -1790,6 +1826,9 @@ impl TextSpan {
         fill_layer_from_bottom: Option<usize>,
     ) -> skia::textlayout::TextStyle {
         let mut style = skia::textlayout::TextStyle::default();
+        if renders_unhinted() {
+            style.set_font_hinting(skia::FontHinting::None);
+        }
         let paint = if remove_alpha {
             let mut paint = paint::Paint::default();
             paint.set_color(skia::Color::BLACK);
@@ -2244,6 +2283,36 @@ mod tests {
             process_ignored_chars("a\x01b", Browser::Firefox as u8),
             "ab"
         );
+    }
+
+    #[test]
+    fn a_text_renders_unhinted_only_while_asked() {
+        let paragraph = test_paragraph(&["Motion Roasters"]);
+        let span = &paragraph.children()[0];
+        let bounds = Rect::from_xywh(0.0, 0.0, 200.0, 20.0);
+        let hinting = || {
+            span.to_style(&bounds, &HashSet::new(), false, 1.2)
+                .font_hinting()
+        };
+        assert_eq!(hinting(), skia::FontHinting::Slight, "as Skia hints it");
+        {
+            let _three_d = UnhintedText::begin();
+            {
+                let _nested = UnhintedText::begin();
+            }
+            assert_eq!(
+                hinting(),
+                skia::FontHinting::None,
+                "in 3D, a nested one too"
+            );
+            assert!(renders_unhinted(), "the hinted layout cache paints it not");
+        }
+        assert_eq!(
+            hinting(),
+            skia::FontHinting::Slight,
+            "and after it as before"
+        );
+        assert!(!renders_unhinted());
     }
 
     fn test_paragraph(texts: &[&str]) -> Paragraph {
