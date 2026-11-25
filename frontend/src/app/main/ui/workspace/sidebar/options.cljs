@@ -12,6 +12,7 @@
    [app.common.files.helpers :as cfh]
    [app.common.geom.shapes :as gsh]
    [app.common.types.shape.layout :as ctl]
+   [app.main.data.exports.animation-workspace :as deaw]
    [app.main.data.helpers :as dsh]
    [app.main.data.workspace :as udw]
    [app.main.data.workspace.animation :as dwa]
@@ -252,6 +253,18 @@
          :selected selected
          :libraries libraries}])]))
 
+(def ^:private inspect-animated-export
+  "The animated export of inspect in the workspace, as the Design tab runs
+  it (see `ctx/inspect-animated-export`)."
+  {:progress-ref refs/export-animation
+   :on-export deaw/export-from-panel!
+   :on-cancel #(st/emit! (deaw/cancel-export-animation))
+   :on-open-tab (fn [progress]
+                  (deaw/open-job-tab! @st/state (:job progress))
+                  (st/emit! (deaw/job-tab-reopened (get-in progress [:job :job-id]))))
+   :on-export-here (fn [progress]
+                     (st/emit! (deaw/export-job-here (get-in progress [:job :job-id]))))})
+
 (mf/defc inspect-tab*
   {::mf/private true}
   [{:keys [objects shapes] :as props}]
@@ -263,7 +276,8 @@
                          {:frame frame
                           :from :workspace})]
 
-    [:> hrs/right-sidebar* props]))
+    [:> (mf/provider ctx/inspect-animated-export) {:value inspect-animated-export}
+     [:> hrs/right-sidebar* props]]))
 
 (defn- generate-options-tabs
   []

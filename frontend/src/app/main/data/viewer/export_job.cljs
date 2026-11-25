@@ -9,7 +9,9 @@
   the tab the workspace exports in (see
   `app.main.data.exports.animation-tab`), which loads the file itself.
   The view mode has nothing to save: its jobs say so (`:saved`), and
-  their tab loads at once, waiting for nobody. The view mode follows its
+  their tab loads at once, waiting for nobody. Only the view mode: the
+  Inspect tab of the workspace, which has edits to save, exports as the
+  workspace does (see `app.main.ui.context/inspect-animated-export`). The view mode follows its
   jobs under `:viewer-export-animation` as the workspace does (see
   `app.main.data.exports.animation-follow`): the job lives in the store,
   and the panel may go and come back meanwhile. Light: none of the

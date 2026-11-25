@@ -16,11 +16,13 @@
    [app.common.uuid :as uuid]
    [app.main.data.viewer.export-job :as vej]
    [app.main.store :as st]
+   [app.main.ui.context :as ctx]
    [app.main.ui.exports.animated :as uea]
    [app.main.ui.inspect.exports :as ie]
    [app.util.dom :as dom]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
 
 (def ^:private board-id (uuid/custom 31 1))
@@ -134,3 +136,31 @@
           "and for a member of the team")
     (t/is (= {} (ie/export-timelines :workspace page {} [board rect] nil))
           "boards only")))
+
+(t/deftest ^:async in-the-workspace-the-panel-exports-as-the-workspace-does
+  ;; the view mode's job loads the file as saved: the workspace saves
+  ;; first, exports in place while a version is previewed, and shares how
+  ;; far it is with the Design tab (`ctx/inspect-animated-export`)
+  (let [log      (atom [])
+        progress (l/atom nil)
+        here     {:progress-ref progress
+                  :on-export (fn [_] (swap! log conj :export))
+                  :on-cancel (fn [] (swap! log conj :cancel))
+                  :on-open-tab (fn [_] (swap! log conj :open-tab))
+                  :on-export-here (fn [_] (swap! log conj :here))}]
+    (await
+     (with-redefs [dom/open-new-window (fn [& _] (swap! log conj :window) nil)]
+       (thd/with-dom
+         (fn [{:keys [root document window]}]
+           (thd/render! root (mf/html [:> (mf/provider ctx/inspect-animated-export) {:value here}
+                                       [:> inspect-panel (inspect-props)]]))
+           (thd/click! window (export-button document))
+           (t/is (= [:export] @log) "the workspace's export: no tab of the view mode")
+           (t/is (nil? (:viewer-export-animation @st/state)) "no job of the view mode")
+           ;; how far the workspace's export is shows here
+           (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? false :offer? true}))
+           (t/is (= 2 (offer-buttons document)) "open the tab again, and export here")
+           (thd/click! window (last (.querySelectorAll document "[class*=animated-offer] button")))
+           (t/is (= :here (last @log)))
+           ;; what the panel asked the browser answers before the DOM goes
+           (thd/settle)))))))

@@ -64,3 +64,13 @@
   which it does in motion mode."
   (mf/create-context false))
 
+(def inspect-animated-export
+  "How the animated export of inspect runs (see
+  `app.main.ui.inspect.exports`): nil in the view mode, which exports in a
+  tab that loads the file as saved; in the workspace its own way, given
+  by the workspace (it saves first, exports in place while a version is
+  previewed, and shares how far it is with the Design tab): a map of
+  `:progress-ref`, `:on-export`, `:on-cancel`, `:on-open-tab` and
+  `:on-export-here`, the last two given how far the export is."
+  (mf/create-context nil))
+
