@@ -1031,7 +1031,8 @@ pub(crate) struct RenderState {
     /// (e.g. adding a rect) so the workspace stays visible while only affected
     /// tiles are re-rendered asynchronously.
     pub preserve_target_during_render: bool,
-    /// Set when an interactive transform ends (`set_modifiers_end`): the next
+    /// Set when an interactive transform ends (`set_modifiers_end`), or when
+    /// a render on its way starts again (see `frame_start`): the next
     /// `start_render_loop`, which keeps its last frame on screen, still
     /// renders frame by frame (see `render_yields`).
     pub settling_transform: bool,
@@ -3274,13 +3275,14 @@ impl RenderState {
     }
 
     /// Whether the next frame starts the render on its way again rather
-    /// than go on with it (see `restarts`): tiles were invalidated since it
-    /// started, outside an interactive transform (the modifiers of an
-    /// animation that paused cleaned, a new background of the canvas, a
-    /// one-shot render that cleared the cache). It would go on with the
-    /// tiles it listed and the bands it planned as they were, render none
-    /// of those it put in the cache already again, and leave holes where
-    /// the cache lost them, or ghosts where it cached what moved since.
+    /// than go on with it (see `restarts` and `frame_start`): tiles were
+    /// invalidated since it started, outside an interactive transform (the
+    /// modifiers of an animation that paused cleaned, a new background of
+    /// the canvas; an edit starts it again by itself). It would go on with
+    /// the tiles it listed and the bands it planned as they were, render
+    /// none of those it put in the cache already again, and leave holes
+    /// where the cache lost them, or ghosts where it cached what moved
+    /// since.
     pub fn render_restarts(&self) -> bool {
         restarts(
             self.render_epoch,
@@ -6478,7 +6480,8 @@ struct PassRequest {
 /// Whether a render may stop between frames (see `start_render_loop`): it
 /// does, except for a localized shape edit on a stable viewbox (e.g.
 /// recoloring), which keeps the last frame on screen (`preserve_target`) and
-/// renders in one frame. A render after a zoom or an interactive transform
+/// renders in one frame, a render on its way too (see `frame_start`). A
+/// render after a zoom or an interactive transform
 /// (`settling`: the end of a drag or of an animation preview) keeps its last
 /// frame too, which stands for the new one until it is ready, and yields:
 /// a big scene renders its tiles in full quality over several frames.
@@ -6498,6 +6501,40 @@ fn render_yields(
 /// again and again (see `RenderState::render_restarts`).
 fn restarts(render_epoch: Option<u64>, epoch: u64, interactive: bool) -> bool {
     !interactive && render_epoch.is_some_and(|started| started != epoch)
+}
+
+/// How a frame of the workspace goes on (see `frame_start`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameStart {
+    /// The render on its way goes on.
+    Continue,
+    /// A render starts: a new one, or one that an edit or a sync of the
+    /// tiles starts again keeping its last frame, which renders in one frame
+    /// unless a zoom or a transform makes it yield (see `render_yields`).
+    Start,
+    /// The render on its way starts again, its last frame kept, frame by
+    /// frame: tiles were invalidated since it started, and nothing else
+    /// starts it again (see `restarts`).
+    Restart,
+}
+
+/// How a frame goes on: `partial`, one that would go on with the render on
+/// its way; `preserve`, an edit or a sync of the tiles starts a render that
+/// keeps the last frame; `restarts`, the tiles were invalidated since the
+/// render on its way started (see `RenderState::render_restarts`). An edit
+/// renders in one go, as it always did; the epoch starts again only what
+/// nothing else does (the modifiers of a paused animation cleaned, a new
+/// background), as a series of edits (images arriving, a script, a key held
+/// down) would otherwise start it again and again, frame by frame (review
+/// 11-24b, A-M1).
+pub fn frame_start(partial: bool, preserve: bool, restarts: bool) -> FrameStart {
+    if !partial || preserve {
+        FrameStart::Start
+    } else if restarts {
+        FrameStart::Restart
+    } else {
+        FrameStart::Continue
+    }
 }
 
 /// The workspace during an interactive transform (whatever the quality it
@@ -7637,6 +7674,40 @@ mod tests {
         assert!(render_yields(false, false, false, false));
         assert!(render_yields(true, true, false, false));
         assert!(render_yields(true, false, true, false));
+    }
+
+    #[test]
+    fn an_edit_renders_in_one_go_and_the_epoch_restarts_only_what_nothing_else_does() {
+        let rows = [
+            (
+                "a frame that starts a render",
+                (false, false, false),
+                FrameStart::Start,
+            ),
+            (
+                "a render on its way, nothing since",
+                (true, false, false),
+                FrameStart::Continue,
+            ),
+            (
+                "tiles invalidated since it started",
+                (true, false, true),
+                FrameStart::Restart,
+            ),
+            (
+                "an edit, the epoch moved by it",
+                (true, true, true),
+                FrameStart::Start,
+            ),
+            (
+                "a sync of the tiles",
+                (true, true, false),
+                FrameStart::Start,
+            ),
+        ];
+        for (what, (partial, preserve, restarts), start) in rows {
+            assert_eq!(frame_start(partial, preserve, restarts), start, "{what}");
+        }
     }
 
     #[test]

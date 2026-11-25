@@ -21,7 +21,7 @@ use std::collections::HashMap;
 #[allow(unused_imports)]
 use crate::error::{Error, Result};
 use crate::render::raster::RasterFormat;
-use crate::render::{FrameType, RenderFlag};
+use crate::render::{frame_start, FrameStart, FrameType, RenderFlag};
 
 use globals::{get_design_state, get_gpu_state, get_render_state, get_resources, has_render_state};
 
@@ -115,13 +115,16 @@ fn render_frame(state: &mut state::State, timestamp: i32, flags: u8) -> Result<F
         if flags & RenderFlag::SyncTiles as u8 != 0 {
             render_state.preserve_target_during_render = true;
         }
-        // tiles invalidated since the render on its way started: it starts
-        // again, its last frame kept on screen, frame by frame
-        if is_partial && render_state.render_restarts() {
+        let start = frame_start(
+            is_partial,
+            render_state.preserve_target_during_render,
+            is_partial && render_state.render_restarts(),
+        );
+        if start == FrameStart::Restart {
             render_state.preserve_target_during_render = true;
             render_state.settling_transform = true;
         }
-        let frame_type = if is_partial && !render_state.preserve_target_during_render {
+        let frame_type = if start == FrameStart::Continue {
             state
                 .continue_render_loop(timestamp)
                 .map_err(|_| Error::RecoverableError("Error rendering".to_string()))?

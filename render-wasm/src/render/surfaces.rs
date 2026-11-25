@@ -1982,7 +1982,7 @@ impl TileTextureCache {
     /// scale), whether the cache holds them yet or not. What only makes
     /// room (`remove_at` of an empty tile, `gc`) or adds a tile is no
     /// invalidation.
-    pub fn note_invalidation(&mut self) {
+    fn note_invalidation(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
     }
 
