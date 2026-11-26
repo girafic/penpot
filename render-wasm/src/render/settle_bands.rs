@@ -292,9 +292,13 @@ fn spreads_over_tiles(sum: usize, distinct: usize) -> bool {
 /// coffee aisle (~390 a tile at zoom to fit) from the page of 3000 boards at
 /// a zoom of 3.3 % (~400), which bands made slower; their spread does. The
 /// roots only: a root holding many small shapes spreads as it does, and
-/// bands draw it well. Measured (zoom-settle, release, the medians of 3 to
-/// 5 runs, ms until the view shows sharp; runs of one path differ by up to
-/// 15 %):
+/// bands drew such pages faster as they opened, at zoom to fit and at 3.3
+/// and 6 %. At 100 %, with few uncached tiles, they lost 16 to 20 ms in
+/// both cases measured (the coffee aisle at dpr 2, the grouped 3000 boards
+/// at dpr 1), more than the noise: a cost each band has, whatever it draws,
+/// which a least number of uncached tiles for bands could spare (not done).
+/// Measured (zoom-settle, release, the medians of 3 to 5 runs, ms until the
+/// view shows sharp; runs of one path differ by up to 15 %):
 /// - the coffee aisle at dpr 2 as it opens, at zoom to fit, at 100 % and
 ///   back (spread 2.2, 1.33, 6.0, 1.33): 290, 65, 64, 42 by bands, not 380,
 ///   69, 48, 54; at dpr 1 (1.33, 1.11, 2.0, 1.11): 212, 60, 71, 54, not

@@ -369,7 +369,9 @@ const SMOOTH_TEXT_PERSPECTIVE: f32 = 1e-9;
 /// a text to whole px (`SkFont::setBaselineSnap`, which the paragraphs of a
 /// text cannot turn off); through one without perspective it draws a text
 /// below 18 px from glyph masks and above from distance fields
-/// (`GrContextOptions::fMinDistanceFieldFontSize`), with perspective from
+/// (`GrContextOptions::fMinDistanceFieldFontSize`, 18 by default, compared
+/// in `sktext::gpu::SubRunControl::isSDFT`; the surfaces here do not ask for
+/// device independent fonts, which would lower it), with perspective from
 /// distance fields always. As the view came nearer the sign at the end of
 /// the coffee aisle, its text moved against the sign by up to a px, a jump
 /// at a time, and changed its look at once at 18 px.
@@ -6614,11 +6616,6 @@ fn changes_most_tiles(request: PassRequest) -> bool {
 mod tests {
     use super::*;
 
-    /// Four faces of the coffee aisle at 7 s of its camera walk (dumped from
-    /// the CLJS sort): a plank, the front of a pack on it, the top of a pack
-    /// of the shelf before, near the viewer, and that shelf's end. The top and
-    /// the end spread far left off the board; their orders with the plank went
-    /// round in a circle there, which drew the plank over the packs.
     #[test]
     fn a_text_in_3d_draws_one_way_at_its_baselines_as_they_fall() {
         // the sign at the end of the coffee aisle: a layer that faces the
@@ -6670,6 +6667,11 @@ mod tests {
         }
     }
 
+    /// Four faces of the coffee aisle at 7 s of its camera walk (dumped from
+    /// the CLJS sort): a plank, the front of a pack on it, the top of a pack
+    /// of the shelf before, near the viewer, and that shelf's end. The top and
+    /// the end spread far left off the board; their orders with the plank went
+    /// round in a circle there, which drew the plank over the packs.
     #[test]
     fn what_covers_nothing_on_the_board_needs_no_order() {
         let eye = [640.0, 1560.0, 760.0];
