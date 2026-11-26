@@ -5,11 +5,12 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns frontend-tests.ui.inspect-animated-export-test
-  "The animated export panel of inspect in the view mode (Penpot Motion):
-  what it offers when the tab said nothing, the tab opened in the click
-  before the job starts (a tab opened later is blocked on a phone), how
-  far the export is kept in the store while the panel goes and comes
-  back, and the tab opened again."
+  "The animated export panel of inspect (Penpot Motion), in the view mode
+  and in the workspace, which runs it its own way (see
+  `ctx/inspect-animated-export`): what it offers when the tab said
+  nothing, the tab opened in the click before the job starts (a tab
+  opened later is blocked on a phone), how far the export is kept in the
+  store while the panel goes and comes back, and the tab opened again."
   (:require
    [app.common.geom.rect :as grc]
    [app.common.types.animation :as cta]
@@ -22,6 +23,7 @@
    [app.util.dom :as dom]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.dom :as thd]
+   [frontend-tests.helpers.mock :as mock]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
 
@@ -93,31 +95,33 @@
                    (swap! log conj :started))))
     (try
       (await
-       (with-redefs [dom/open-new-window (fn [& _] (swap! log conj :open) nil)]
-         (thd/with-dom
-           (fn [{:keys [root document window]}]
-             (thd/render! root (mf/element inspect-panel (inspect-props)))
-             (let [idle (.-textContent (export-button document))]
-               (thd/click! window (export-button document))
-               (t/is (= [:open :started] @log) "the tab opened in the click, then the job started")
-               (t/is (some? (get-in @st/state [:viewer-export-animation :job :job-id])))
-
-               ;; the panel goes (another tab of inspect) and comes back
-               (thd/render! root nil)
-               (thd/render! root (mf/element inspect-panel (inspect-props)))
-               (t/is (not= idle (.-textContent (export-button document)))
-                     "it shows the export going on, from the store")
-
-               ;; the tab said nothing: it is opened again, in the click
-               (let [job-id (get-in @st/state [:viewer-export-animation :job :job-id])]
-                 (thd/act #(swap! st/state assoc-in [:viewer-export-animation :offer?] true))
-                 (t/is (= 1 (offer-buttons document)))
-                 (thd/click! window (.querySelector document "[class*=animated-offer] button"))
-                 (t/is (= [:open :started :open] @log) "opened again")
-                 (t/is (false? (get-in @st/state [:viewer-export-animation :offer?])) "the offer gone")
-                 (t/is (= job-id (get-in @st/state [:viewer-export-animation :job :job-id])) "the same job"))
-               ;; what the panel asked the browser answers before the DOM goes
-               (thd/settle))))))
+       (mock/with-mocks*
+         {dom/open-new-window (fn [& _] (swap! log conj :open) nil)}
+         (await
+          (thd/with-dom
+            (fn [{:keys [root document window]}]
+              (thd/render! root (mf/element inspect-panel (inspect-props)))
+              (let [idle (.-textContent (export-button document))]
+                (thd/click! window (export-button document))
+                (t/is (= [:open :started] @log) "the tab opened in the click, then the job started")
+                (t/is (some? (get-in @st/state [:viewer-export-animation :job :job-id])))
+ 
+                ;; the panel goes (another tab of inspect) and comes back
+                (thd/render! root nil)
+                (thd/render! root (mf/element inspect-panel (inspect-props)))
+                (t/is (not= idle (.-textContent (export-button document)))
+                      "it shows the export going on, from the store")
+ 
+                ;; the tab said nothing: it is opened again, in the click
+                (let [job-id (get-in @st/state [:viewer-export-animation :job :job-id])]
+                  (thd/act #(swap! st/state assoc-in [:viewer-export-animation :offer?] true))
+                  (t/is (= 1 (offer-buttons document)))
+                  (thd/click! window (.querySelector document "[class*=animated-offer] button"))
+                  (t/is (= [:open :started :open] @log) "opened again")
+                  (t/is (false? (get-in @st/state [:viewer-export-animation :offer?])) "the offer gone")
+                  (t/is (= job-id (get-in @st/state [:viewer-export-animation :job :job-id])) "the same job"))
+                ;; what the panel asked the browser answers before the DOM goes
+                (thd/settle)))))))
       (finally
         (remove-watch st/state ::started)
         (st/emit! (vej/cancel-job))
@@ -149,24 +153,26 @@
                   :on-open-tab (fn [_] (swap! log conj :open-tab))
                   :on-export-here (fn [_] (swap! log conj :here))}]
     (await
-     (with-redefs [dom/open-new-window (fn [& _] (swap! log conj :window) nil)]
-       (thd/with-dom
-         (fn [{:keys [root document window]}]
-           (thd/render! root (mf/html [:> (mf/provider ctx/inspect-animated-export) {:value here}
-                                       [:> inspect-panel (inspect-props)]]))
-           (thd/click! window (export-button document))
-           (t/is (= [:export] @log) "the workspace's export: no tab of the view mode")
-           (t/is (nil? (:viewer-export-animation @st/state)) "no job of the view mode")
-           ;; how far the workspace's export is shows here
-           (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? false :offer? true}))
-           (t/is (= 2 (offer-buttons document)) "open the tab again, and export here")
-           (thd/click! window (first (.querySelectorAll document "[class*=animated-offer] button")))
-           (t/is (= :open-tab (last @log)) "the tab of the workspace's job again")
-           (thd/click! window (last (.querySelectorAll document "[class*=animated-offer] button")))
-           (t/is (= :here (last @log)))
-           ;; the tab answered: what the button does now is cancel
-           (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? true}))
-           (thd/click! window (export-button document))
-           (t/is (= :cancel (last @log)) "the workspace's cancel")
-           ;; what the panel asked the browser answers before the DOM goes
-           (thd/settle)))))))
+     (mock/with-mocks*
+       {dom/open-new-window (fn [& _] (swap! log conj :window) nil)}
+       (await
+        (thd/with-dom
+          (fn [{:keys [root document window]}]
+            (thd/render! root (mf/html [:> (mf/provider ctx/inspect-animated-export) {:value here}
+                                        [:> inspect-panel (inspect-props)]]))
+            (thd/click! window (export-button document))
+            (t/is (= [:export] @log) "the workspace's export: no tab of the view mode")
+            (t/is (nil? (:viewer-export-animation @st/state)) "no job of the view mode")
+            ;; how far the workspace's export is shows here
+            (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? false :offer? true}))
+            (t/is (= 2 (offer-buttons document)) "open the tab again, and export here")
+            (thd/click! window (first (.querySelectorAll document "[class*=animated-offer] button")))
+            (t/is (= :open-tab (last @log)) "the tab of the workspace's job again")
+            (thd/click! window (last (.querySelectorAll document "[class*=animated-offer] button")))
+            (t/is (= :here (last @log)))
+            ;; the tab answered: what the button does now is cancel
+            (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? true}))
+            (thd/click! window (export-button document))
+            (t/is (= :cancel (last @log)) "the workspace's cancel")
+            ;; what the panel asked the browser answers before the DOM goes
+            (thd/settle))))))))

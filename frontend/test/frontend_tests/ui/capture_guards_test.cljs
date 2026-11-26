@@ -113,6 +113,8 @@
             (pointer! window node "pointerdown" 10 10)
             (pointer! window node "pointermove" 10 40)
             (t/is (some #{::dwm/set-wasm-modifiers} (types)) "the drag sets modifiers")
+            (t/is (not-any? #{::dwm/apply-wasm-modifiers ::dwt/finish-transform} (types))
+                  "nothing applied while the pointer is held")
             (pointer! window node "lostpointercapture" 10 40)
             (t/is (some #{::dwm/apply-wasm-modifiers} (types)) "its end applies them")
             (t/is (some #{::dwt/finish-transform} (types)) "and ends the transform")))))))
