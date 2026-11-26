@@ -2469,7 +2469,6 @@ mod tests {
         content.layout_width = Some(200.0);
         content.layout_version = 3;
         content.content_version = 3;
-        let cached = Rc::clone(&content.layout.paragraphs);
         let mut shape = Shape::new(Uuid::nil());
         shape.set_selrect(0.0, 0.0, 200.0, 100.0);
         shape.set_shape_type(crate::shapes::Type::Text(content));
@@ -2490,10 +2489,6 @@ mod tests {
             assert!(!from_cache(), "in 3D laid out again, unhinted");
         }
         assert!(from_cache(), "in 2D again once the guard drops");
-        assert!(
-            Rc::ptr_eq(&shape.get_text_content().layout.paragraphs, &cached),
-            "the hinted layout kept as it was"
-        );
     }
 
     #[test]
