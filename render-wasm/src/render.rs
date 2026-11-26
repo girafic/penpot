@@ -388,11 +388,38 @@ fn smooth_text_matrix(matrix: &Matrix, center: skia::Point) -> Matrix {
 /// layers tilt or move in depth (`has_projection`), or any text while a flat
 /// plane of a 3D space renders into its image (`in_flat_plane`, see
 /// `RenderState::render_plane_image`). Both paths of `render_shape`, the
-/// direct one and the layered one, draw it so: the workspace and the view
-/// mode as an export does, and a text that a playback drew into the image
-/// of a plane looks the same once the playback rests.
+/// direct one and the layered one, draw it so, and its background blur
+/// masks it so: the workspace and the view mode as an export does, and a
+/// text that a playback drew into the image of a plane looks the same once
+/// the playback rests.
 fn text_in_3d(is_text: bool, has_projection: bool, in_flat_plane: bool) -> bool {
     is_text && (has_projection || in_flat_plane)
+}
+
+/// The matrix `shape` draws through: its transform about its middle, moved
+/// by `offset` (a shadow's), then its tilts (`projection`, see
+/// `tilt_projection`); for a text in 3D (`three_d`, see `text_in_3d`)
+/// through `smooth_text_matrix` too. Both paths of `render_shape` and the
+/// mask of a background blur take it from here, so none draws a text in 3D
+/// another way.
+fn draw_matrix(
+    shape: &Shape,
+    projection: Option<Matrix>,
+    offset: Option<(f32, f32)>,
+    three_d: bool,
+) -> Matrix {
+    let mut matrix = shape.centered_transform();
+    if let Some(offset) = offset {
+        matrix.pre_translate(offset);
+    }
+    if let Some(projection) = projection {
+        matrix.post_concat(&projection);
+    }
+    if three_d {
+        smooth_text_matrix(&matrix, shape.center())
+    } else {
+        matrix
+    }
 }
 
 fn text_layout_cache_rotation_only(tree: ShapesPoolRef, shape: &Shape) -> bool {
@@ -1464,14 +1491,13 @@ impl RenderState {
         Some(stack)
     }
 
-    /// The matrix `shape` is drawn through: its transform around its middle,
-    /// then its tilts.
-    fn shape_draw_matrix(&self, shape: &Shape) -> Matrix {
-        let matrix = shape.centered_transform();
-        match self.cached_tilt_projection(&shape.id) {
-            Some(projection) => Matrix::concat(&projection, &matrix),
-            None => matrix,
-        }
+    /// Whether `shape` draws as a text in 3D now (see `text_in_3d`).
+    fn draws_text_in_3d(&self, shape: &Shape) -> bool {
+        text_in_3d(
+            matches!(shape.shape_type, Type::Text(_)),
+            self.cached_tilt_projection(&shape.id).is_some(),
+            self.flat_plane.is_some(),
+        )
     }
 
     /// `bounds` of `shape`, in the plane of the layers it is in, as they
@@ -1623,7 +1649,10 @@ impl RenderState {
             .surfaces
             .get_render_context_translation(self.render_area, scale);
 
-        let matrix = self.shape_draw_matrix(shape);
+        // a text in 3D masks the blur as it draws (see `text_in_3d`)
+        let three_d = self.draws_text_in_3d(shape);
+        let _unhinted = three_d.then(crate::shapes::UnhintedText::begin);
+        let matrix = draw_matrix(shape, self.cached_tilt_projection(&shape.id), None, three_d);
 
         self.surfaces.canvas(target_surface).save();
 
@@ -2278,12 +2307,9 @@ impl RenderState {
         let skip_effects = fast_mode;
 
         // a text in 3D draws unhinted and through `smooth_text_matrix` on
-        // either path below (see `text_in_3d`)
-        let three_d = text_in_3d(
-            matches!(shape.shape_type, Type::Text(_)),
-            self.cached_tilt_projection(&shape.id).is_some(),
-            self.flat_plane.is_some(),
-        );
+        // either path below, as its background blur masks it (see
+        // `text_in_3d`, `draw_matrix`)
+        let three_d = self.draws_text_in_3d(shape);
         let _unhinted = three_d.then(crate::shapes::UnhintedText::begin);
 
         let has_nested_fills = self
@@ -2369,11 +2395,7 @@ impl RenderState {
             }
             self.apply_view_clip(shape, target_surface as u32);
 
-            let matrix = if three_d {
-                smooth_text_matrix(&self.shape_draw_matrix(shape), shape.center())
-            } else {
-                self.shape_draw_matrix(shape)
-            };
+            let matrix = draw_matrix(shape, self.cached_tilt_projection(&shape.id), None, three_d);
             if !matrix.is_identity() {
                 self.surfaces.apply_mut(target_surface as u32, |s| {
                     s.canvas().concat(&matrix);
@@ -2495,20 +2517,9 @@ impl RenderState {
             None
         };
 
-        let center = shape.center();
-        let mut matrix = shape.transform;
-        matrix.post_translate(center);
-        matrix.pre_translate(-center);
-
-        // Apply the additional transformation matrix if exists
-        if let Some(offset) = offset {
-            matrix.pre_translate(offset);
-        }
-
-        // Then its tilts (see `tilt_projection`)
-        if let Some(projection) = projection {
-            matrix.post_concat(&projection);
-        }
+        // moved by a shadow's offset, then tilted; a text in 3D through the
+        // lens too
+        let mut matrix = draw_matrix(&shape, projection, offset, three_d);
 
         match &shape.shape_type {
             Type::SVGRaw(sr) => {
@@ -2541,13 +2552,8 @@ impl RenderState {
             Type::Text(stored_text_content) => {
                 self.tile_atlas_flushed = true;
 
-                // in 3D (see `text_in_3d`), unhinted since the start of
-                // `render_shape`
-                let matrix = if three_d {
-                    smooth_text_matrix(&matrix, center)
-                } else {
-                    matrix
-                };
+                // in 3D (see `text_in_3d`): unhinted since the start of
+                // `render_shape`, through the lens of `draw_matrix`
                 self.surfaces.apply_mut(surface_ids, |s| {
                     s.canvas().concat(&matrix);
                 });
@@ -6664,6 +6670,48 @@ mod tests {
         ];
         for (what, (text, projection, plane), three_d) in rows {
             assert_eq!(text_in_3d(text, projection, plane), three_d, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_text_in_3d_draws_through_the_lens_on_both_paths() {
+        // the title of the sign, turned a little, its layer facing the viewer
+        let mut shape = Shape::new(Uuid::new_v4());
+        shape.set_selrect(450.0, 1490.0, 829.0, 1524.0);
+        shape.set_transform(0.995, 0.0998, -0.0998, 0.995, 0.0, 0.0);
+        let mut facing = Matrix::scale((0.62, 0.62));
+        facing.post_translate((40.0, 30.0));
+        let offset = (3.0, 4.0);
+
+        let mut moved = shape.centered_transform();
+        moved.pre_translate(offset);
+        assert_eq!(
+            draw_matrix(&shape, Some(facing), Some(offset), false),
+            Matrix::concat(&facing, &moved),
+            "a shadow's offset under the tilts"
+        );
+        assert_eq!(
+            draw_matrix(&shape, Some(facing), None, false),
+            Matrix::concat(&facing, &shape.centered_transform()),
+            "in 2D as it drew before"
+        );
+
+        let flat = draw_matrix(&shape, Some(facing), Some(offset), false);
+        let lensed = draw_matrix(&shape, Some(facing), Some(offset), true);
+        assert!(!flat.has_perspective());
+        assert!(lensed.has_perspective(), "distance fields at any size");
+        assert_eq!(
+            lensed,
+            smooth_text_matrix(&flat, shape.center()),
+            "the lens about the middle of the text"
+        );
+        for point in [
+            shape.center(),
+            skia::Point::new(450.0, 1490.0),
+            skia::Point::new(829.0, 1524.0),
+        ] {
+            let by = (lensed.map_point(point) - flat.map_point(point)).length();
+            assert!(by < 0.01, "{point:?} moves by {by} px");
         }
     }
 

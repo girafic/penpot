@@ -30,6 +30,16 @@
   `get_width(selrect.width())`), via `text::try_paint_from_layout_cache`.
   The walker computes `text_layout_cache_rotation_only` from `tree` and
   passes it into `render_shape`; stroke/shadow paths pass `false`.
+- Except a text in 3D (`text_in_3d`: under a tilt projection, or any text
+  while a flat plane renders its image): `render_shape` holds an
+  `UnhintedText` guard for the whole call, so `try_paint_from_layout_cache`
+  refuses the hinted cache and the paragraphs lay out in
+  `FontStore::font_collection_unhinted` (Skia's ParagraphCache keys on
+  neither hinting nor subpixel). Both paths of `render_shape` and the
+  background-blur text mask draw through `draw_matrix(.., three_d)`, which
+  adds `smooth_text_matrix` (tiny skew + perspective: no baseline snap, no
+  mask→SDF switch at 18 device px). A new text paint path must take its
+  matrix from `draw_matrix` too.
 - `TextContentLayout` paragraphs are `Rc`-shared on `Clone` so modifier clones
   (rotate/pan) keep the paint cache; `needs_update` is paragraphs-empty only.
   Decorations are skipped when no span requests underline/strike.
