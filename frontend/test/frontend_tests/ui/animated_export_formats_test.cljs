@@ -116,11 +116,11 @@
      (fn [{:keys [document root]}]
        (let [exported (atom [])]
          (thd/render! root (mf/element uea/animated-export*
-                                       (panel-props {:format :sequence :image-format :png}
+                                       (panel-props {:format :sequence :image-format :png :size "w800"}
                                                     :on-export #(swap! exported conj %))))
          (.click (export-button document))
          (t/is (= [[board-id]] (mapv #(mapv :board-id (:boards %)) @exported)))
-         (t/is (number? (get-in (first @exported) [:boards 0 :scale])) "at the scale of its size")
+         (t/is (= 2 (get-in (first @exported) [:boards 0 :scale])) "at the scale of its size: 800 of its 400 px")
          (thd/settle))))))
 
 (t/deftest ^:async the-panel-exports-the-kind-of-a-format

@@ -12,6 +12,7 @@
    [app.common.uuid :as uuid]
    [app.main.data.exports.animation-follow :as follow]
    [app.main.data.exports.animation-workspace :as deaw]
+   [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
    [app.main.ui.inspect.right-sidebar :as hrs]
@@ -50,7 +51,7 @@
       (on-cancel)
       (on-open-tab {:job job})
       (on-export-here {:job job}))
-    (t/is (some? progress-ref) "how far it is: the workspace's")
+    (t/is (identical? refs/export-animation progress-ref) "how far it is: the workspace's")
     (t/is (identical? deaw/export-from-panel! on-export) "it saves first, as the Design tab")
     (t/is (= [job] @opened) "the tab of the job opened again")
     (t/is (= [::deaw/cancel-export-animation ::follow/job-tab-reopened ::deaw/export-job-here]
