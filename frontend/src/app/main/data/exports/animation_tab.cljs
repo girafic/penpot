@@ -227,12 +227,6 @@
     (fn []
       (swap! live #(cond-> % (identical? draw (:draw-frame %)) (dissoc :draw-frame))))))
 
-(defn job-boards
-  "The boards of the job `params`, `[{:board-id :scale}]`: its `:boards`
-  (several, into a ZIP), else its board."
-  [{:keys [board-id scale boards]}]
-  (or (not-empty boards) [{:board-id board-id :scale scale}]))
-
 (defn- run-job
   "A promise of the export of the job `params` on `page` (see
   `dea/run-exports`), its boards into a ZIP named after the file,
@@ -251,7 +245,7 @@
                              (and (:wasm? params) (job/renders? (:format params)))
                              (assoc :on-frame show-frame!))
                            (select-keys params job/param-keys)
-                           (job-boards params)
+                           (job/job-boards params)
                            (get-in files [(:file-id params) :name]))]
       (swap! live assoc :cancel cancel)
       promise)))

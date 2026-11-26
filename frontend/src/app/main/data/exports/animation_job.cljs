@@ -104,13 +104,14 @@
   (uuid/next))
 
 (defn job-params
-  "The job (see `schema:params`) exporting the board `board-id` of the
-  page `page-id` of the file `file-id`, or the `boards`
-  (`[{:board-id :scale}]`) into a ZIP, as `params` (see
-  `dea/export-animation`), with the renderer `wasm?`: from the workspace
-  (see `deaw/export-job`) or the view mode (see
+  "The job (see `schema:params`) exporting, on the page `page-id` of the
+  file `file-id`, the `boards` (`[{:board-id :scale}]`) of `params`, one
+  as a file and several into a ZIP, else the board `board-id`, as
+  `params` (see `dea/export-animation`), with the renderer `wasm?`: from
+  the workspace (see `deaw/export-job`) or the view mode (see
   `app.main.data.viewer.export-job`), which has nothing to save first
-  (`saved`)."
+  (`saved`). It keeps `:boards` for several boards only (see
+  `job-boards`)."
   [{:keys [file-id page-id board-id wasm? saved]}
    {:keys [format quality fps scale loop? audio? boards] :as params}]
   (cond-> {:file-id file-id
@@ -131,6 +132,12 @@
                                format-options)
     (true? saved)        (assoc :saved true)
     (> (count boards) 1) (assoc :boards (vec boards))))
+
+(defn job-boards
+  "The boards of the job `params`, `[{:board-id :scale}]`: its `:boards`
+  (several, into a ZIP), else its one board (see `job-params`)."
+  [{:keys [board-id scale boards]}]
+  (or (not-empty boards) [{:board-id board-id :scale scale}]))
 
 (defn encode-params
   "The query params of the tab of the job `params` (see `schema:params`),

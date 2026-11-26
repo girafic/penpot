@@ -10,6 +10,7 @@
   (:require
    [app.common.uuid :as uuid]
    [app.main.data.exports.animation :as dea]
+   [app.main.data.exports.animation-follow :as follow]
    [app.main.data.exports.animation-job :as job]
    [app.main.data.exports.animation-workspace :as deaw]
    [app.main.data.persistence :as dps]
@@ -17,6 +18,7 @@
    [app.main.store :as st]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
+   [frontend-tests.helpers.async :as async]
    [frontend-tests.helpers.export-job :as thj]
    [frontend-tests.helpers.mock :as mock]
    [potok.v2.core :as ptk]
@@ -282,17 +284,44 @@
     (t/is (= [shown 2] ((juxt :board-id :scale) job)) "not the active board")
     (t/is (nil? (:boards job)) "one board is no list")))
 
-(t/deftest a-job-of-one-board-exports-that-board-here
+(t/deftest ^:async a-job-of-one-board-exports-that-board-here
   (let [job      (new-job)
-        exported (atom nil)]
-    (with-redefs [dea/export-animation (fn [params]
-                                         (reset! exported params)
-                                         (ptk/data-event ::exported))]
-      (rx/sub! (ptk/watch (deaw/export-job-here (:job-id job)) {:export-animation {:job job}} nil)
-               (fn [_])))
+        exported (atom nil)
+        seen     (atom [])]
+    (await
+     (mock/with-mocks*
+       {dea/export-animation (fn [params]
+                               (reset! exported params)
+                               (ptk/data-event ::exported))}
+       (await (async/observe
+               (ptk/watch (deaw/export-job-here (:job-id job)) {:export-animation {:job job}} nil)
+               :on-next #(swap! seen conj (ptk/type %))))))
+    (t/is (= [::follow/job-ended ::exported] @seen) "the tab given up first, then exported here")
     (t/is (= [{:board-id (:board-id job) :scale (:scale job)}] (:boards @exported))
           "its board, not the active one")
     (t/is (= :mp4 (:format @exported)) "as the job says")))
+
+(t/deftest ^:async a-job-of-several-boards-exports-them-all-here
+  (let [boards   [{:board-id (uuid/next) :scale 2} {:board-id (uuid/next) :scale 0.5}]
+        job      (assoc (new-job) :boards boards)
+        exported (atom nil)]
+    (await
+     (mock/with-mocks*
+       {dea/export-animation (fn [params]
+                               (reset! exported params)
+                               (ptk/data-event ::exported))}
+       (await (async/observe
+               (ptk/watch (deaw/export-job-here (:job-id job)) {:export-animation {:job job}} nil)))))
+    (t/is (= boards (:boards @exported)) "into a ZIP, as in the tab")))
+
+(t/deftest the-boards-of-a-job
+  (let [[a b] [(uuid/next) (uuid/next)]]
+    (t/is (= [{:board-id a :scale 2}] (job/job-boards {:board-id a :scale 2}))
+          "one board: a job of one has no :boards")
+    (t/is (= [{:board-id a :scale 2}] (job/job-boards {:board-id a :scale 2 :boards []})))
+    (t/is (= [{:board-id a :scale 2} {:board-id b :scale 1}]
+             (job/job-boards {:board-id a :scale 2 :boards [{:board-id a :scale 2} {:board-id b :scale 1}]}))
+          "several, as they are")))
 
 (t/deftest the-job-of-several-boards
   (let [[a b] [(uuid/next) (uuid/next)]

@@ -82,7 +82,7 @@
   to play it (`{:kind :url :name}`, see `preview-kind`) and its buttons
   (`:cancel` `:download` `:close`)."
   [{:keys [status params page percent cancelling? result error frame-scale progress]}]
-  (let [boards (dat/job-boards params)
+  (let [boards (job/job-boards params)
         index  (min (or (:board progress) 0) (dec (count boards)))
         ;; the board it exports: of several, the one at `index`
         shape  (get-in page [:objects (:board-id (nth boards index))])
@@ -128,7 +128,7 @@
                       ;; the file it made: the board, or the ZIP of several
                       (:name result)
                       (get-in page [:objects
-                                    (:board-id (get (dat/job-boards params) (or (:board progress) 0)))
+                                    (:board-id (get (job/job-boards params) (or (:board progress) 0)))
                                     :name])))]
     (cond-> {:board board}
       (= :exporting status) (assoc :percent (or percent 0)))))

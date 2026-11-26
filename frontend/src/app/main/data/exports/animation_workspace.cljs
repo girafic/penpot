@@ -39,10 +39,11 @@
        (some? (some-> (unchecked-get globals "navigator") (unchecked-get "locks")))))
 
 (defn export-job
-  "The job (see `job/schema:params`) exporting the active board of the
-  workspace in `state`, or the `boards` (`[{:board-id :scale}]`) into a
-  ZIP, as `params` (see `dea/export-animation`) in a tab of its own, with
-  the renderer of the workspace."
+  "The job (see `job/schema:params`) exporting the `:boards` of `params`
+  (`[{:board-id :scale}]`: the panel names those it shows, one too, see
+  `job/job-params`), else the active board of the workspace in `state`,
+  as `params` (see `dea/export-animation`) in a tab of its own, with the
+  renderer of the workspace."
   [state params]
   (job/job-params {:file-id (:current-file-id state)
                    :page-id (:current-page-id state)
@@ -114,9 +115,8 @@
 
 (defn export-job-here
   "Give up the tab of the job `job-id`, which did not open, and export in
-  place (see `dea/export-animation`) what it exports: its `:boards`, or
-  its one board (a job of one board has no `:boards`, see
-  `job/job-params`), not the active one."
+  place (see `dea/export-animation`) what it exports (see
+  `job/job-boards`), not the active board."
   [job-id]
   (ptk/reify ::export-job-here
     ptk/WatchEvent
@@ -126,8 +126,7 @@
           (rx/of (follow/job-ended :export-animation job-id {:type :cancel})
                  (dea/export-animation
                   (assoc (select-keys job (into job/param-keys [:scale]))
-                         :boards (or (not-empty (:boards job))
-                                     [{:board-id (:board-id job) :scale (:scale job)}]))))
+                         :boards (job/job-boards job))))
           (rx/empty))))))
 
 (defn export-from-panel!

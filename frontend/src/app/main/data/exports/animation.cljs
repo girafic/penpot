@@ -2429,9 +2429,10 @@
     (st/emit! (dwm/settle-local-transform))))
 
 (defn- export-in-place
-  "A promise of the export of the active board, or of the `:boards` of
-  `params` into a ZIP named after the file (see `run-exports`), run in
-  the workspace tab, downloaded: the canvas renders in full quality
+  "A promise of the export of the `:boards` of `params` (the panel names
+  those it shows, one too; several go into a ZIP named after the file,
+  see `run-exports`), else of the active board, run in the workspace
+  tab, downloaded: the canvas renders in full quality
   meanwhile and shows the animation at the playhead again after. It
   starts once its texts are laid out with their faces (see
   `texts-laid-out`), with the file as it is then: what was edited
