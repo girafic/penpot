@@ -132,7 +132,8 @@
   `cta/schema:export`); `on-change` with what a field changes of them,
   for all the boards. `progress` the export going on (see
   `export-button-state`); `on-export` with the params of the export (see
-  `dea/export-animation`), `on-cancel`, and `on-open-tab` and
+  `dea/export-animation`), which name the boards it shows (`:boards`),
+  one too, `on-cancel`, and `on-open-tab` and
   `on-export-here` (none where it cannot export in place) when the tab
   of the job said nothing. `formats` it
   offers, `issues` of each (none in the view mode, which loads not what
@@ -321,7 +322,7 @@
 
         on-export-click
         (mf/use-fn
-         (mf/deps on-export format quality fps scale loop? audio? svg-opts several? export-boards
+         (mf/deps on-export format quality fps scale loop? audio? svg-opts export-boards
                   image layout sound)
          (fn []
            (on-export (cond-> (merge {:format format
@@ -334,7 +335,10 @@
                         (= format :sequence) (assoc :image-format image)
                         (= format :sprite)   (assoc :sprite-layout layout)
                         (= format :audio)    (assoc :audio-format sound)
-                        several?             (assoc :boards export-boards)))))
+                        ;; the boards it shows, one too: the workspace would
+                        ;; export its active board, the root of the first
+                        ;; shape selected, which may be another
+                        :always              (assoc :boards export-boards)))))
 
         format-label (daf/format-label format export)
 

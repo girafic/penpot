@@ -13,6 +13,7 @@
    [app.main.data.exports.animation-job :as job]
    [app.main.data.exports.animation-workspace :as deaw]
    [app.main.data.persistence :as dps]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.store :as st]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
@@ -272,6 +273,26 @@
               :scale 2 :loop? false :audio? true :wasm? true}
              (dissoc job :board-id :job-id)))
     (t/is (uuid? (:job-id job)))))
+
+(t/deftest the-board-a-panel-names-is-the-one-exported
+  (let [[shown active] [(uuid/next) (uuid/next)]
+        ;; the active board: the root of the first shape selected
+        job (with-redefs [dwa/active-board-id (constantly active)]
+              (deaw/export-job {} {:format :mp4 :boards [{:board-id shown :scale 2}]}))]
+    (t/is (= [shown 2] ((juxt :board-id :scale) job)) "not the active board")
+    (t/is (nil? (:boards job)) "one board is no list")))
+
+(t/deftest a-job-of-one-board-exports-that-board-here
+  (let [job      (new-job)
+        exported (atom nil)]
+    (with-redefs [dea/export-animation (fn [params]
+                                         (reset! exported params)
+                                         (ptk/data-event ::exported))]
+      (rx/sub! (ptk/watch (deaw/export-job-here (:job-id job)) {:export-animation {:job job}} nil)
+               (fn [_])))
+    (t/is (= [{:board-id (:board-id job) :scale (:scale job)}] (:boards @exported))
+          "its board, not the active one")
+    (t/is (= :mp4 (:format @exported)) "as the job says")))
 
 (t/deftest the-job-of-several-boards
   (let [[a b] [(uuid/next) (uuid/next)]

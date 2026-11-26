@@ -108,6 +108,21 @@
        (t/is (false? (.-disabled (export-button document))) "as a grid it fits")
        (thd/settle)))))
 
+(t/deftest ^:async the-panel-names-the-board-it-exports
+  ;; one board too: the workspace would export its active board, the root
+  ;; of the first shape selected, which may be another
+  (await
+   (thd/with-dom
+     (fn [{:keys [document root]}]
+       (let [exported (atom [])]
+         (thd/render! root (mf/element uea/animated-export*
+                                       (panel-props {:format :sequence :image-format :png}
+                                                    :on-export #(swap! exported conj %))))
+         (.click (export-button document))
+         (t/is (= [[board-id]] (mapv #(mapv :board-id (:boards %)) @exported)))
+         (t/is (number? (get-in (first @exported) [:boards 0 :scale])) "at the scale of its size")
+         (thd/settle))))))
+
 (t/deftest ^:async the-panel-exports-the-kind-of-a-format
   (await
    (thd/with-dom

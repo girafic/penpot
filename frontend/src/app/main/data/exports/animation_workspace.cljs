@@ -114,7 +114,9 @@
 
 (defn export-job-here
   "Give up the tab of the job `job-id`, which did not open, and export in
-  place (see `dea/export-animation`)."
+  place (see `dea/export-animation`) what it exports: its `:boards`, or
+  its one board (a job of one board has no `:boards`, see
+  `job/job-params`), not the active one."
   [job-id]
   (ptk/reify ::export-job-here
     ptk/WatchEvent
@@ -122,14 +124,17 @@
       (let [job (get-in state [:export-animation :job])]
         (if (= job-id (:job-id job))
           (rx/of (follow/job-ended :export-animation job-id {:type :cancel})
-                 (dea/export-animation (select-keys job (into job/param-keys [:scale :boards]))))
+                 (dea/export-animation
+                  (assoc (select-keys job (into job/param-keys [:scale]))
+                         :boards (or (not-empty (:boards job))
+                                     [{:board-id (:board-id job) :scale (:scale job)}]))))
           (rx/empty))))))
 
 (defn export-from-panel!
-  "Export the active board, or the `:boards` of `params`, as `params` (see
-  `dea/export-animation`), from the click of the panel: in a tab of its
-  own, opened now (see `start-export-job`), or in place (see
-  `export-in-tab?`)."
+  "Export the `:boards` of `params` (the panel names those it shows, one
+  too), else the active board, as `params` (see `dea/export-animation`),
+  from the click of the panel: in a tab of its own, opened now (see
+  `start-export-job`), or in place (see `export-in-tab?`)."
   [params]
   (let [state @st/state]
     (if (export-in-tab? state)
