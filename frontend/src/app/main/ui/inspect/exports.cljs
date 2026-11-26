@@ -94,21 +94,13 @@
         ;; the tab did not say it is there: open it again, in this click
         on-open-tab
         (mf/use-fn
-         (mf/deps workspace-export progress)
-         (fn []
+         (mf/deps workspace-export)
+         (fn [progress]
            (if-let [open! (:on-open-tab workspace-export)]
              (open! progress)
              (when-let [job (:job progress)]
                (vej/open-job-tab (:router @st/state) job)
-               (st/emit! (vej/job-tab-reopened (:job-id job)))))))
-
-        ;; the workspace exports in place too; the view mode cannot
-        on-export-here
-        (mf/use-fn
-         (mf/deps workspace-export progress)
-         (fn []
-           (when-let [here! (:on-export-here workspace-export)]
-             (here! progress))))]
+               (st/emit! (vej/job-tab-reopened (:job-id job)))))))]
 
     [:> uea/animated-export* {:boards boards
                               :timelines timelines
@@ -120,7 +112,9 @@
                               :on-export on-export
                               :on-cancel on-cancel
                               :on-open-tab on-open-tab
-                              :on-export-here (when (:on-export-here workspace-export) on-export-here)}]))
+                              ;; the workspace exports in place too; the
+                              ;; view mode cannot
+                              :on-export-here (:on-export-here workspace-export)}]))
 
 (defn export-timelines
   "The timelines the animated export of the selected `shapes` of `page`

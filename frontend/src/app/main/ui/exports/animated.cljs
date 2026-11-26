@@ -6,10 +6,12 @@
 
 (ns app.main.ui.exports.animated
   "The settings and the button of the animated export of boards (Penpot
-  Motion): the workspace keeps the settings with the timeline of a board
-  (see `app.main.ui.workspace.sidebar.options.menus.exports`), the view
-  mode for one export (see `app.main.ui.inspect.exports`). Light: none of
-  the encoders, so that the view mode can show it without loading them."
+  Motion): the Design tab of the workspace keeps the settings with the
+  timeline of a board (see
+  `app.main.ui.workspace.sidebar.options.menus.exports`), Inspect, in the
+  view mode and in the workspace, for one export (see
+  `app.main.ui.inspect.exports`). Light: none of the encoders, so that
+  the view mode can show it without loading them."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data :as d]
@@ -134,8 +136,8 @@
   `export-button-state`); `on-export` with the params of the export (see
   `dea/export-animation`), which name the boards it shows (`:boards`),
   one too, `on-cancel`, and `on-open-tab` and
-  `on-export-here` (none where it cannot export in place) when the tab
-  of the job said nothing. `formats` it
+  `on-export-here` (none where it cannot export in place) with
+  `progress` when the tab of the job said nothing. `formats` it
   offers, `issues` of each (none in the view mode, which loads not what
   finds them, see `dea/export-issues`), `render-wasm?`,
   `codec-supported?` (a promise of whether the browser encodes a format,
@@ -330,15 +332,24 @@
                                       :fps fps
                                       :scale scale
                                       :loop? loop?
-                                      :audio? audio?}
+                                      :audio? audio?
+                                      ;; the boards it shows, one too: the
+                                      ;; workspace would export its active
+                                      ;; board, the root of the first shape
+                                      ;; selected, which may be another
+                                      :boards export-boards}
                                      svg-opts)
                         (= format :sequence) (assoc :image-format image)
                         (= format :sprite)   (assoc :sprite-layout layout)
-                        (= format :audio)    (assoc :audio-format sound)
-                        ;; the boards it shows, one too: the workspace would
-                        ;; export its active board, the root of the first
-                        ;; shape selected, which may be another
-                        :always              (assoc :boards export-boards)))))
+                        (= format :audio)    (assoc :audio-format sound)))))
+
+        ;; the tab of the job said nothing: open it again, in this click,
+        ;; or export here
+        on-open-tab-click
+        (mf/use-fn (mf/deps on-open-tab progress) #(on-open-tab progress))
+
+        on-export-here-click
+        (mf/use-fn (mf/deps on-export-here progress) #(on-export-here progress))
 
         format-label (daf/format-label format export)
 
@@ -508,13 +519,13 @@
          [:div {:class (stl/css :animated-offer)}
           [:> button* {:variant "primary"
                        :class (stl/css :animated-export-btn)
-                       :on-click on-open-tab}
+                       :on-click on-open-tab-click}
            (tr "workspace.options.export.open-tab")]
           ;; not where it cannot export in place (the view mode)
           (when (fn? on-export-here)
             [:> button* {:variant "secondary"
                          :class (stl/css :animated-export-btn)
-                         :on-click on-export-here}
+                         :on-click on-export-here-click}
              (tr "workspace.options.export.export-here")])])
 
        [:> button* {:variant (if (:offer? view) "ghost" "secondary")

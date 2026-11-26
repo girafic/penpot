@@ -105,13 +105,13 @@
                 (thd/click! window (export-button document))
                 (t/is (= [:open :started] @log) "the tab opened in the click, then the job started")
                 (t/is (some? (get-in @st/state [:viewer-export-animation :job :job-id])))
- 
+
                 ;; the panel goes (another tab of inspect) and comes back
                 (thd/render! root nil)
                 (thd/render! root (mf/element inspect-panel (inspect-props)))
                 (t/is (not= idle (.-textContent (export-button document)))
                       "it shows the export going on, from the store")
- 
+
                 ;; the tab said nothing: it is opened again, in the click
                 (let [job-id (get-in @st/state [:viewer-export-animation :job :job-id])]
                   (thd/act #(swap! st/state assoc-in [:viewer-export-animation :offer?] true))
@@ -145,31 +145,33 @@
   ;; the view mode's job loads the file as saved: the workspace saves
   ;; first, exports in place while a version is previewed, and shares how
   ;; far it is with the Design tab (`ctx/inspect-animated-export`)
-  (let [log      (atom [])
-        progress (l/atom nil)
-        here     {:progress-ref progress
-                  :on-export (fn [_] (swap! log conj :export))
-                  :on-cancel (fn [] (swap! log conj :cancel))
-                  :on-open-tab (fn [_] (swap! log conj :open-tab))
-                  :on-export-here (fn [_] (swap! log conj :here))}]
+  (let [log              (atom [])
+        progress         (l/atom nil)
+        offer            {:in-progress true :in-tab? true :opened? false :offer? true
+                          :job {:job-id (uuid/custom 31 5)}}
+        workspace-export {:progress-ref progress
+                          :on-export (fn [_] (swap! log conj :export))
+                          :on-cancel (fn [] (swap! log conj :cancel))
+                          :on-open-tab (fn [progress] (swap! log conj [:open-tab progress]))
+                          :on-export-here (fn [progress] (swap! log conj [:here progress]))}]
     (await
      (mock/with-mocks*
        {dom/open-new-window (fn [& _] (swap! log conj :window) nil)}
        (await
         (thd/with-dom
           (fn [{:keys [root document window]}]
-            (thd/render! root (mf/html [:> (mf/provider ctx/inspect-animated-export) {:value here}
+            (thd/render! root (mf/html [:> (mf/provider ctx/inspect-animated-export) {:value workspace-export}
                                         [:> inspect-panel (inspect-props)]]))
             (thd/click! window (export-button document))
             (t/is (= [:export] @log) "the workspace's export: no tab of the view mode")
             (t/is (nil? (:viewer-export-animation @st/state)) "no job of the view mode")
             ;; how far the workspace's export is shows here
-            (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? false :offer? true}))
+            (thd/act #(reset! progress offer))
             (t/is (= 2 (offer-buttons document)) "open the tab again, and export here")
             (thd/click! window (first (.querySelectorAll document "[class*=animated-offer] button")))
-            (t/is (= :open-tab (last @log)) "the tab of the workspace's job again")
+            (t/is (= [:open-tab offer] (last @log)) "the tab of the workspace's job again, given how far it is")
             (thd/click! window (last (.querySelectorAll document "[class*=animated-offer] button")))
-            (t/is (= :here (last @log)))
+            (t/is (= [:here offer] (last @log)) "given how far it is: the job to export here")
             ;; the tab answered: what the button does now is cancel
             (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? true}))
             (thd/click! window (export-button document))

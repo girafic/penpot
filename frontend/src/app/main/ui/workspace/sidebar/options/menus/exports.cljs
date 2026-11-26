@@ -81,7 +81,8 @@
   `uea/animated-export*`."
   {::mf/private true}
   [{:keys [boards timelines formats issues render-wasm?]}]
-  (let [{:keys [progress-ref on-export on-cancel]} animated-export-handlers
+  (let [{:keys [progress-ref on-export on-cancel on-open-tab on-export-here]}
+        animated-export-handlers
         progress  (mf/deref progress-ref)
         board-ids (mapv :id boards)
         export    (:export (get timelines (:id (first boards))))
@@ -94,18 +95,7 @@
            (let [undo-id (js/Symbol)]
              (st/emit! (dwu/start-undo-transaction undo-id))
              (run! #(st/emit! (dwa/set-export % export)) board-ids)
-             (st/emit! (dwu/commit-undo-transaction undo-id)))))
-
-        ;; the tab of the job said nothing: open it again, in this click
-        on-open-tab
-        (mf/use-fn
-         (mf/deps progress)
-         #((:on-open-tab animated-export-handlers) progress))
-
-        on-export-here
-        (mf/use-fn
-         (mf/deps progress)
-         #((:on-export-here animated-export-handlers) progress))]
+             (st/emit! (dwu/commit-undo-transaction undo-id)))))]
 
     ;; The section sits at the bottom of the panel, above the timeline
     ;; dock that clips it, so the selects open upwards.
