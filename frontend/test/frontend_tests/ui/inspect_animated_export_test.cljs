@@ -160,7 +160,13 @@
            ;; how far the workspace's export is shows here
            (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? false :offer? true}))
            (t/is (= 2 (offer-buttons document)) "open the tab again, and export here")
+           (thd/click! window (first (.querySelectorAll document "[class*=animated-offer] button")))
+           (t/is (= :open-tab (last @log)) "the tab of the workspace's job again")
            (thd/click! window (last (.querySelectorAll document "[class*=animated-offer] button")))
            (t/is (= :here (last @log)))
+           ;; the tab answered: what the button does now is cancel
+           (thd/act #(reset! progress {:in-progress true :in-tab? true :opened? true}))
+           (thd/click! window (export-button document))
+           (t/is (= :cancel (last @log)) "the workspace's cancel")
            ;; what the panel asked the browser answers before the DOM goes
            (thd/settle)))))))

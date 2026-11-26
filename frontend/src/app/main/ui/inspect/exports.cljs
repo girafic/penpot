@@ -55,16 +55,16 @@
   `dea/export-issues`, which needs the encoders)."
   {::mf/private true}
   [{:keys [boards timelines page file-id]}]
-  (let [here         (mf/use-ctx ctx/inspect-animated-export)
-        stored       (:export (get timelines (:id (first boards))))
-        changes*     (mf/use-state {})
-        export       (merge stored (deref changes*))
-        progress     (mf/deref (or (:progress-ref here) export-progress-ref))
-        render-wasm? (features/use-feature "render-wasm/v1")
+  (let [workspace-export (mf/use-ctx ctx/inspect-animated-export)
+        stored           (:export (get timelines (:id (first boards))))
+        changes*         (mf/use-state {})
+        export           (merge stored (deref changes*))
+        progress         (mf/deref (or (:progress-ref workspace-export) export-progress-ref))
+        render-wasm?     (features/use-feature "render-wasm/v1")
         ;; the sound alone of boards with audio clips, all of them (as the
         ;; workspace offers the formats of all the boards)
-        clips?       (every? #(seq (:audio-clips (get timelines (:id %)))) boards)
-        formats      (daf/offered-formats render-wasm? clips?)
+        clips?           (every? #(seq (:audio-clips (get timelines (:id %)))) boards)
+        formats          (daf/offered-formats render-wasm? clips?)
 
         on-change
         (mf/use-fn #(swap! changes* merge %))
@@ -72,9 +72,9 @@
         ;; in the tab, opened in this click; in the workspace its own way
         on-export
         (mf/use-fn
-         (mf/deps here file-id page boards render-wasm?)
+         (mf/deps workspace-export file-id page boards render-wasm?)
          (fn [params]
-           (if-let [export! (:on-export here)]
+           (if-let [export! (:on-export workspace-export)]
              (export! params)
              (let [job (vej/board-job {:file-id file-id
                                        :page-id (:id page)
@@ -86,17 +86,17 @@
 
         on-cancel
         (mf/use-fn
-         (mf/deps here)
-         #(if-let [cancel! (:on-cancel here)]
+         (mf/deps workspace-export)
+         #(if-let [cancel! (:on-cancel workspace-export)]
             (cancel!)
             (st/emit! (vej/cancel-job))))
 
         ;; the tab did not say it is there: open it again, in this click
         on-open-tab
         (mf/use-fn
-         (mf/deps here progress)
+         (mf/deps workspace-export progress)
          (fn []
-           (if-let [open! (:on-open-tab here)]
+           (if-let [open! (:on-open-tab workspace-export)]
              (open! progress)
              (when-let [job (:job progress)]
                (vej/open-job-tab (:router @st/state) job)
@@ -105,9 +105,9 @@
         ;; the workspace exports in place too; the view mode cannot
         on-export-here
         (mf/use-fn
-         (mf/deps here progress)
+         (mf/deps workspace-export progress)
          (fn []
-           (when-let [here! (:on-export-here here)]
+           (when-let [here! (:on-export-here workspace-export)]
              (here! progress))))]
 
     [:> uea/animated-export* {:boards boards
@@ -120,7 +120,7 @@
                               :on-export on-export
                               :on-cancel on-cancel
                               :on-open-tab on-open-tab
-                              :on-export-here (when (:on-export-here here) on-export-here)}]))
+                              :on-export-here (when (:on-export-here workspace-export) on-export-here)}]))
 
 (defn export-timelines
   "The timelines the animated export of the selected `shapes` of `page`
@@ -140,11 +140,7 @@
     (dwa/boards-export-timelines page files (map :id shapes))
 
     in-team?
-    (into {}
-          (keep (fn [{:keys [id]}]
-                  (when-let [timeline (dv/board-export-timeline page files id)]
-                    [id timeline])))
-          shapes)
+    (dv/boards-export-timelines page files (map :id shapes))
 
     :else
     {}))

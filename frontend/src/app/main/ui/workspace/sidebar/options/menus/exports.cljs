@@ -55,19 +55,36 @@
        (= (unchecked-get old-props "values")
           (unchecked-get new-props "values"))))
 
+(def animated-export-handlers
+  "How the workspace runs an animated export from a panel, the Design tab
+  (see `animated-exports*`) and inspect, which `ctx/inspect-animated-export`
+  gives it (see `app.main.ui.inspect.exports`): how far it is under
+  `:progress-ref`; `:on-export` with the params of the panel (see
+  `deaw/export-from-panel!`); `:on-cancel`; `:on-open-tab` and
+  `:on-export-here` with how far it is, when the tab of its job said
+  nothing."
+  {:progress-ref   refs/export-animation
+   :on-export      deaw/export-from-panel!
+   :on-cancel      #(st/emit! (deaw/cancel-export-animation))
+   :on-open-tab    (fn [{:keys [job]}]
+                     (deaw/open-job-tab! @st/state job)
+                     (st/emit! (deaw/job-tab-reopened (:job-id job))))
+   :on-export-here (fn [{:keys [job]}]
+                     (st/emit! (deaw/export-job-here (:job-id job))))})
+
 (mf/defc animated-exports*
   "The Animated export of the `boards` selected (one, or several into a
   ZIP), with their `timelines` (by board id), as the workspace has it:
   the settings of the first, kept with its timeline (see
   `dwa/set-export`), which a change sets for all at once, and the export
-  in a tab of its own (see `deaw/export-from-panel!`). See
+  the workspace's way (see `animated-export-handlers`). See
   `uea/animated-export*`."
   {::mf/private true}
   [{:keys [boards timelines formats issues render-wasm?]}]
-  (let [progress  (mf/deref refs/export-animation)
+  (let [{:keys [progress-ref on-export on-cancel]} animated-export-handlers
+        progress  (mf/deref progress-ref)
         board-ids (mapv :id boards)
         export    (:export (get timelines (:id (first boards))))
-        job-id    (get-in progress [:job :job-id])
 
         ;; one change for all the boards, undone at once
         on-change
@@ -79,22 +96,16 @@
              (run! #(st/emit! (dwa/set-export % export)) board-ids)
              (st/emit! (dwu/commit-undo-transaction undo-id)))))
 
-        ;; in a tab of its own, opened in this click
-        on-export
-        (mf/use-fn #(deaw/export-from-panel! %))
-
-        on-cancel
-        (mf/use-fn #(st/emit! (deaw/cancel-export-animation)))
-
+        ;; the tab of the job said nothing: open it again, in this click
         on-open-tab
         (mf/use-fn
-         (mf/deps progress job-id)
-         (fn []
-           (deaw/open-job-tab! @st/state (:job progress))
-           (st/emit! (deaw/job-tab-reopened job-id))))
+         (mf/deps progress)
+         #((:on-open-tab animated-export-handlers) progress))
 
         on-export-here
-        (mf/use-fn (mf/deps job-id) #(st/emit! (deaw/export-job-here job-id)))]
+        (mf/use-fn
+         (mf/deps progress)
+         #((:on-export-here animated-export-handlers) progress))]
 
     ;; The section sits at the bottom of the panel, above the timeline
     ;; dock that clips it, so the selects open upwards.

@@ -52,17 +52,9 @@
      :board-b (get-in page [:objects (cthi/id :board-b)])
      :board-c (get-in page [:objects (cthi/id :board-c)])}))
 
-(defn- timelines-of
-  [page files boards]
-  (into {}
-        (keep (fn [{:keys [id]}]
-                (when-let [tl (dv/board-export-timeline page files id)]
-                  [id tl])))
-        boards))
-
 (t/deftest a-board-animated-by-its-copies-exports
   (let [{:keys [page files board-b board-c]} (scene)
-        timelines (timelines-of page files [board-b board-c])
+        timelines (dv/boards-export-timelines page files (map :id [board-b board-c]))
         timeline  (get timelines (:id board-b))]
     (t/is (nil? (get-in page [:timelines (:id board-b)])) "no timeline of its own")
     (t/is (some? timeline) "the one of its copies")

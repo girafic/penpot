@@ -242,6 +242,7 @@
    [frontend-tests.ui.viewer-board-change-test]
    [frontend-tests.ui.viewer-zoom-widget-test]
    [frontend-tests.ui.viewport-outlines-test]
+   [frontend-tests.ui.workspace-export-handlers-test]
    [frontend-tests.ui.workspace-libraries-test]
    [frontend-tests.util-clipboard-test]
    [frontend-tests.util-dom-pointer-test]
@@ -528,6 +529,7 @@
    'frontend-tests.ui.viewer-board-change-test
    'frontend-tests.ui.viewer-zoom-widget-test
    'frontend-tests.ui.viewport-outlines-test
+   'frontend-tests.ui.workspace-export-handlers-test
    'frontend-tests.ui.workspace-libraries-test
    'frontend-tests.util-clipboard-test
    'frontend-tests.util-dom-pointer-test

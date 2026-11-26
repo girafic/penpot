@@ -1706,6 +1706,18 @@
       (-> (cltl/board-timeline timelines (or (get objects board-id) {:id board-id}))
           (cltl/with-copies copies objects stored?)))))
 
+(defn boards-export-timelines
+  "The timelines the animated export of the boards `board-ids` of `page`
+  reads, by board id, of those that have one (see
+  `board-export-timeline`): as the Design tab of the workspace offers
+  them (see `dwa/boards-export-timelines`)."
+  [page files board-ids]
+  (into {}
+        (keep (fn [id]
+                (when-let [timeline (board-export-timeline page files id)]
+                  [id timeline])))
+        board-ids))
+
 (defn board-sound?
   "Whether the board `board-id` of `page` plays sound: its own audio
   clips, or those of the mains of the component copies in it (see
