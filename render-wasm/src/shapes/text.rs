@@ -1643,6 +1643,7 @@ pub struct UnhintedText {
 }
 
 impl UnhintedText {
+    #[must_use = "the texts render hinted again as soon as it drops"]
     pub fn begin() -> Self {
         Self {
             was: UNHINTED.with(|unhinted| unhinted.replace(true)),
@@ -2459,6 +2460,40 @@ mod tests {
         let mut shape = Shape::new(Uuid::nil());
         shape.set_selrect(0.0, 0.0, 200.0, 100.0);
         assert!(content.has_usable_paint_layout(&shape));
+    }
+
+    #[test]
+    fn a_text_in_3d_paints_past_the_hinted_layout_cache() {
+        let mut content = sample_text_content();
+        content.layout.paragraphs = Rc::new(vec![vec![]]);
+        content.layout_width = Some(200.0);
+        content.layout_version = 3;
+        content.content_version = 3;
+        let cached = Rc::clone(&content.layout.paragraphs);
+        let mut shape = Shape::new(Uuid::nil());
+        shape.set_selrect(0.0, 0.0, 200.0, 100.0);
+        shape.set_shape_type(crate::shapes::Type::Text(content));
+        let mut surface = skia::surfaces::raster_n32_premul((16, 16)).expect("surface");
+        let mut from_cache = || {
+            crate::render::text::try_paint_from_layout_cache(
+                None,
+                Some(surface.canvas()),
+                &shape,
+                None,
+                false,
+            )
+            .expect("paints")
+        };
+        assert!(from_cache(), "in 2D from the cache");
+        {
+            let _three_d = UnhintedText::begin();
+            assert!(!from_cache(), "in 3D laid out again, unhinted");
+        }
+        assert!(from_cache(), "in 2D again once the guard drops");
+        assert!(
+            Rc::ptr_eq(&shape.get_text_content().layout.paragraphs, &cached),
+            "the hinted layout kept as it was"
+        );
     }
 
     #[test]

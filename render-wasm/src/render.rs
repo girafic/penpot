@@ -381,6 +381,18 @@ fn smooth_text_matrix(matrix: &Matrix, center: skia::Point) -> Matrix {
     Matrix::concat(matrix, &lens)
 }
 
+/// Whether a shape draws as a text in 3D, unhinted and through
+/// `smooth_text_matrix` (see `UnhintedText`): a text (`is_text`) that its
+/// layers tilt or move in depth (`has_projection`), or any text while a flat
+/// plane of a 3D space renders into its image (`in_flat_plane`, see
+/// `RenderState::render_plane_image`). Both paths of `render_shape`, the
+/// direct one and the layered one, draw it so: the workspace and the view
+/// mode as an export does, and a text that a playback drew into the image
+/// of a plane looks the same once the playback rests.
+fn text_in_3d(is_text: bool, has_projection: bool, in_flat_plane: bool) -> bool {
+    is_text && (has_projection || in_flat_plane)
+}
+
 fn text_layout_cache_rotation_only(tree: ShapesPoolRef, shape: &Shape) -> bool {
     tree.get_raw(&shape.id)
         .zip(tree.get_layout_modifier(&shape.id))
@@ -2263,6 +2275,15 @@ impl RenderState {
             && shape.should_use_antialias(self.get_scale(), self.options.antialias_threshold);
         let skip_effects = fast_mode;
 
+        // a text in 3D draws unhinted and through `smooth_text_matrix` on
+        // either path below (see `text_in_3d`)
+        let three_d = text_in_3d(
+            matches!(shape.shape_type, Type::Text(_)),
+            self.cached_tilt_projection(&shape.id).is_some(),
+            self.flat_plane.is_some(),
+        );
+        let _unhinted = three_d.then(crate::shapes::UnhintedText::begin);
+
         let has_nested_fills = self
             .nested_fills
             .last()
@@ -2346,7 +2367,11 @@ impl RenderState {
             }
             self.apply_view_clip(shape, target_surface as u32);
 
-            let matrix = self.shape_draw_matrix(shape);
+            let matrix = if three_d {
+                smooth_text_matrix(&self.shape_draw_matrix(shape), shape.center())
+            } else {
+                self.shape_draw_matrix(shape)
+            };
             if !matrix.is_identity() {
                 self.surfaces.apply_mut(target_surface as u32, |s| {
                     s.canvas().concat(&matrix);
@@ -2514,11 +2539,8 @@ impl RenderState {
             Type::Text(stored_text_content) => {
                 self.tile_atlas_flushed = true;
 
-                // in 3D or into the image of a plane, unhinted and through a
-                // matrix that keeps it as it falls: as it grows it grows
-                // smoothly (see `UnhintedText`, `smooth_text_matrix`)
-                let three_d = projection.is_some() || self.flat_plane.is_some();
-                let _unhinted = three_d.then(crate::shapes::UnhintedText::begin);
+                // in 3D (see `text_in_3d`), unhinted since the start of
+                // `render_shape`
                 let matrix = if three_d {
                     smooth_text_matrix(&matrix, center)
                 } else {
@@ -6622,6 +6644,29 @@ mod tests {
         ] {
             let moved = (unsnapped.map_point(point) - facing.map_point(point)).length();
             assert!(moved < 0.01, "{point:?} moves by {moved} px");
+        }
+    }
+
+    #[test]
+    fn a_text_draws_in_3d_under_a_projection_or_into_a_plane() {
+        let rows = [
+            ("a text in 2D", (true, false, false), false),
+            (
+                "a text its layers tilt or move in depth",
+                (true, true, false),
+                true,
+            ),
+            (
+                "a text rendered into the image of a plane",
+                (true, false, true),
+                true,
+            ),
+            ("both", (true, true, true), true),
+            ("a rect under a projection", (false, true, false), false),
+            ("a rect in a plane", (false, false, true), false),
+        ];
+        for (what, (text, projection, plane), three_d) in rows {
+            assert_eq!(text_in_3d(text, projection, plane), three_d, "{what}");
         }
     }
 

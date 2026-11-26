@@ -87,8 +87,11 @@ impl FontStore {
         &self.font_provider
     }
 
-    /// The fonts of the texts that render now: those that render unhinted
-    /// have their own (see `font_collection_unhinted`).
+    /// The fonts of the texts that render now: while an `UnhintedText` lives
+    /// (a text in 3D, see `RenderState::render_shape`), those of
+    /// `font_collection_unhinted`, which lay a text out unhinted; else the
+    /// hinted ones. What lays a text out under the guard and keeps it would
+    /// keep it unhinted.
     pub fn font_collection(&self) -> &textlayout::FontCollection {
         if crate::shapes::renders_unhinted() {
             &self.font_collection_unhinted
@@ -298,8 +301,27 @@ fn load_default_provider(font_mgr: &FontMgr) -> skia::textlayout::TypefaceFontPr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shapes::{FontFamily, FontStyle};
+    use crate::render::RenderResources;
+    use crate::shapes::{FontFamily, FontStyle, UnhintedText};
     use crate::uuid::Uuid;
+
+    #[test]
+    fn a_text_in_3d_lays_out_in_fonts_of_its_own() {
+        let mut resources = RenderResources::try_new_headless().expect("headless resources");
+        let _guard = crate::globals::TestRenderResourcesGuard::install(&mut resources);
+        let hinted: *const textlayout::FontCollection = crate::utils::get_font_collection();
+        {
+            let _three_d = UnhintedText::begin();
+            assert!(
+                !std::ptr::eq(crate::utils::get_font_collection(), hinted),
+                "unhinted: their own, past the shapes the hinted ones keep"
+            );
+        }
+        assert!(
+            std::ptr::eq(crate::utils::get_font_collection(), hinted),
+            "the hinted ones again once the guard drops"
+        );
+    }
 
     #[test]
     fn font_face_css_uses_registered_url() {

@@ -33,6 +33,8 @@ pub fn get_fallback_fonts() -> &'static HashSet<String> {
     get_resources().fonts.get_fallback()
 }
 
+/// The fonts the texts lay out in: while an `UnhintedText` lives, the
+/// unhinted ones (see `FontStore::font_collection`).
 pub fn get_font_collection() -> &'static FontCollection {
     if crate::globals::has_render_resources() {
         get_resources().fonts.font_collection()
