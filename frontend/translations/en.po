@@ -8171,6 +8171,87 @@ msgstr "Audio (%s)"
 msgid "workspace.animation.audio"
 msgstr "Audio"
 
+msgid "workspace.animation.audio-effects"
+msgstr "Effects"
+
+msgid "workspace.animation.audio-preset"
+msgstr "Preset of effects"
+
+msgid "workspace.animation.audio-preset-choose"
+msgstr "Apply a preset"
+
+msgid "workspace.animation.audio-preset-none"
+msgstr "No effects"
+
+msgid "workspace.animation.audio-preset-telephone"
+msgstr "Telephone"
+
+msgid "workspace.animation.audio-preset-radio"
+msgstr "Radio"
+
+msgid "workspace.animation.audio-preset-through-a-wall"
+msgstr "Through a wall"
+
+msgid "workspace.animation.audio-preset-small-room"
+msgstr "Small room"
+
+msgid "workspace.animation.audio-preset-hall"
+msgstr "Hall"
+
+msgid "workspace.animation.audio-preset-echo"
+msgstr "Echo"
+
+msgid "workspace.animation.audio-preset-voice-over"
+msgstr "Voice-over"
+
+msgid "workspace.animation.audio-pan"
+msgstr "Pan"
+
+msgid "workspace.animation.audio-pan-hint"
+msgstr "Pan: -100 is all left, 100 all right"
+
+msgid "workspace.animation.audio-low-cut"
+msgstr "Low cut"
+
+msgid "workspace.animation.audio-high-cut"
+msgstr "High cut"
+
+msgid "workspace.animation.audio-compressor"
+msgstr "Even out"
+
+msgid "workspace.animation.audio-echo"
+msgstr "Echo"
+
+msgid "workspace.animation.audio-echo-time"
+msgstr "Time between echoes"
+
+msgid "workspace.animation.audio-echo-feedback"
+msgstr "Repeats: how loud each echo comes back"
+
+msgid "workspace.animation.audio-amount"
+msgstr "Amount"
+
+msgid "workspace.animation.audio-echo-time-short"
+msgstr "Time"
+
+msgid "workspace.animation.audio-echo-feedback-short"
+msgstr "Repeats"
+
+msgid "workspace.animation.audio-reverb-decay-short"
+msgstr "Length"
+
+msgid "workspace.animation.audio-reverb"
+msgstr "Reverb"
+
+msgid "workspace.animation.audio-reverb-decay"
+msgstr "Length of the reverb"
+
+msgid "workspace.animation.audio-normalize"
+msgstr "Normalize"
+
+msgid "workspace.animation.audio-normalize-hint"
+msgstr "Set the volume so the loudest moment of each clip plays at -1 dB"
+
 msgid "workspace.animation.add-audio"
 msgstr "Add audio"
 

@@ -37,7 +37,7 @@
    [app.main.ui.ds.controls.checkbox :refer [checkbox*]]
    [app.main.ui.ds.foundations.assets.icon :refer [icon*] :as i]
    [app.main.ui.icons :as deprecated-icon]
-   [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-menu*]]
+   [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-menu* audio-effects-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.border-radius :refer  [border-radius-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.camera :refer [camera-menu* perspective-slider*]]
    [app.main.ui.workspace.sidebar.options.menus.input-wrapper-tokens :refer [numeric-input-wrapper*]]
@@ -1500,4 +1500,6 @@
      (when ^boolean motion-mode?
        [:> wiggle-menu* {:ids ids}])
      (when ^boolean motion-mode?
-       [:> audio-menu* {:ids ids}])]))
+       [:> audio-menu* {:ids ids}])
+     (when ^boolean motion-mode?
+       [:> audio-effects-menu*])]))

@@ -1,0 +1,58 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS INC
+
+@use "ds/typography.scss" as t;
+@use "../../../sidebar/common/sidebar.scss" as sidebar;
+
+.audio-effects {
+  @include sidebar.option-grid-structure;
+
+  grid-column: 1 / -1;
+  row-gap: var(--sp-xs);
+}
+
+.effects-title {
+  grid-column: 1 / -1;
+}
+
+// a row of the grid: the name (or the checkbox of an effect) over three
+// columns, its value over five
+.effect-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.effect-name {
+  @include t.use-typography("body-small");
+
+  grid-column: span 3;
+  color: var(--color-foreground-secondary);
+}
+
+.effect-toggle {
+  grid-column: span 3;
+}
+
+.effect-value {
+  grid-column: span 5;
+  min-inline-size: 0;
+}
+
+.effect-preset {
+  grid-column: 1 / -1;
+}
+
+// a value of an echo or a reverb, under its checkbox: its name in line
+// with the label of the checkbox
+.effect-sub {
+  padding-inline-start: var(--sp-xxl);
+}
+
+.effect-normalize {
+  grid-column: 1 / -1;
+}

@@ -880,10 +880,14 @@
                         (set! (.-lineWidth ctx) 1.5)
                         (.stroke ctx)))))
                 (let [room (- x1 x0 32)
-                      ;; its speed when it is not the one of its file, as a factor
-                      name (if (= 1 (ctau/clip-speed clip))
-                             (:name clip)
-                             (dm/str (:name clip) " · " (/ (mth/round (* 100 (ctau/clip-speed clip))) 100) "×"))]
+                      ;; its speed when it is not the one of its file, as a
+                      ;; factor, and whether its sound goes through effects
+                      name (cond-> (:name clip)
+                             (not= 1 (ctau/clip-speed clip))
+                             (dm/str " · " (/ (mth/round (* 100 (ctau/clip-speed clip))) 100) "×")
+
+                             (ctau/has-effects? clip)
+                             (dm/str " · fx"))]
                   (when (pos? room)
                     (set! (.-font ctx) (dm/str "11px " font))
                     (when-let [text (fit-text ctx name room)]

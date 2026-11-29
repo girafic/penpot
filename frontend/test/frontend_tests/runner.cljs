@@ -163,6 +163,7 @@
    [frontend-tests.tokens.tokenscript-test]
    [frontend-tests.tokens.workspace-tokens-remap-test]
    [frontend-tests.ui.animated-export-formats-test]
+   [frontend-tests.ui.audio-effects-test]
    [frontend-tests.ui.board-play-test]
    [frontend-tests.ui.canvas-comments-test]
    [frontend-tests.ui.canvas-window-test]
@@ -482,6 +483,7 @@
    'frontend-tests.ui.easing-menu-test
    'frontend-tests.ui.error-boundary-test
    'frontend-tests.ui.animated-export-formats-test
+   'frontend-tests.ui.audio-effects-test
    'frontend-tests.ui.export-animation-test
    'frontend-tests.ui.exports-menu-test
    'frontend-tests.ui.frame-titles-test

@@ -9,10 +9,12 @@
   lane of its timeline, named after its file (a double click renames
   it), which selects its clips in the timeline dock, plays or mutes them
   and removes them; the add button picks audio files to add at the
-  playhead."
+  playhead; and the effects of the clips selected in the dock (see
+  `app.main.ui.workspace.sidebar.options.menus.audio-effects`)."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
+   [app.common.types.audio-clip :as ctau]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.audio :as dwaa]
    [app.main.store :as st]
@@ -20,6 +22,7 @@
    [app.main.ui.components.title-bar :refer [title-bar*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
+   [app.main.ui.workspace.sidebar.options.menus.audio-effects :refer [audio-effects*]]
    [app.main.ui.workspace.sidebar.options.menus.motion :refer [use-section-open]]
    [app.main.ui.workspace.timeline.audio-lane :refer [use-lane-rename]]
    [app.util.dom :as dom]
@@ -148,3 +151,14 @@
             [:> audio-lane* {:key (dm/str (:lane row))
                              :row row
                              :selected selected}])])])))
+
+(mf/defc audio-effects-menu*
+  "The effects of the audio clips selected in the timeline dock, whatever
+  layers are selected on the canvas: selecting a clip leaves them."
+  []
+  (let [timeline (mf/deref ref:timeline)
+        selected (mf/deref ref:selected-clips)
+        clips    (mf/with-memo [timeline selected]
+                   (ctau/audio-clips {:audio-clips (select-keys (:audio-clips timeline) selected)}))]
+    (when (seq clips)
+      [:> audio-effects* {:clips clips}])))
