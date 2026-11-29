@@ -226,3 +226,103 @@
         tl (timeline-with 5000 a b)]
     (t/is (= #{100 500 1000 1300} (set (ctau/clip-times tl))))
     (t/is (= #{1000 1300} (set (ctau/clip-times tl :clip-ids #{(:id a)}))))))
+
+;; EFFECTS
+
+(def ^:private effects
+  {:low-cut 120 :high-cut 6000 :compressor 0.5 :pan -0.25
+   :echo {:time 300 :feedback 0.4 :mix 0.35}
+   :reverb {:decay 1.5 :mix 0.3}})
+
+(t/deftest the-schema-bounds-the-effects
+  (let [valid (ctau/make-audio-clip (merge (clip) effects))]
+    (t/is (ctau/valid-audio-clip? valid))
+    (doseq [[path v] [[[:low-cut] 19] [[:low-cut] 2001] [[:high-cut] 499] [[:high-cut] 20001]
+                      [[:compressor] 1.1] [[:pan] -1.1] [[:pan] 1.1]
+                      [[:echo :time] 9] [[:echo :time] 2001] [[:echo :feedback] 0.95] [[:echo :mix] -0.1]
+                      [[:reverb :decay] 0.05] [[:reverb :decay] 11] [[:reverb :mix] 1.5]]]
+      (t/is (not (ctau/valid-audio-clip? (assoc-in valid path v))) (str path " " v)))
+    (t/is (not (ctau/valid-audio-clip? (update valid :echo dissoc :time))) "an echo has all its values")))
+
+(t/deftest a-clip-keeps-its-effects-within-bounds
+  (let [made (ctau/make-audio-clip (merge (clip) effects))]
+    (t/is (= effects (ctau/clip-effects made)))
+    (t/is (ctau/has-effects? made))
+    (t/is (not (ctau/has-effects? (ctau/make-audio-clip (clip)))) "none, off: old clips sound as they did"))
+  (let [made (ctau/make-audio-clip (merge (clip) {:low-cut 5 :high-cut 99999.6 :compressor 3 :pan -7
+                                                  :echo {:time 5000 :feedback 1 :mix 2}
+                                                  :reverb {:decay 0 :mix -1}}))]
+    (t/is (ctau/valid-audio-clip? made))
+    (t/is (= {:low-cut 20 :high-cut 20000 :compressor 1 :pan -1
+              :echo {:time 2000 :feedback 0.9 :mix 1}
+              :reverb {:decay 0.1 :mix 0}}
+             (ctau/clip-effects made))))
+  (t/testing "a pan in the middle is left out"
+    (t/is (not (contains? (ctau/make-audio-clip (clip :pan 0)) :pan))))
+  (t/testing "the values of an echo or a reverb not given start where turning it on does"
+    (t/is (= {:time 300 :feedback 0.4 :mix 0.8}
+             (:echo (ctau/make-audio-clip (clip :echo {:mix 0.8 :time "soon"})))))
+    (t/is (= (:reverb ctau/default-effects) (:reverb (ctau/make-audio-clip (clip :reverb {})))))))
+
+(t/deftest edits-keep-the-effects
+  (let [c  (merge (clip :duration 2000) effects)
+        tl (timeline-with 5000 c)
+        id (:id c)]
+    (doseq [[label edited] [["moved" (ctau/move-audio-clip tl id 500)]
+                            ["trimmed" (ctau/trim-audio-clip-end tl id 1000)]
+                            ["faster" (ctau/set-audio-clip-speed tl id 2)]
+                            ["louder" (ctau/set-audio-clip-volume tl id 2)]]]
+      (t/is (= effects (ctau/clip-effects (the-clip edited c))) label))
+    (let [split (ctau/split-audio-clip tl id 1000 (uuid/next))]
+      (t/is (= [effects effects] (mapv ctau/clip-effects (vals (:audio-clips split))))
+            "both halves of a split"))))
+
+(t/deftest setting-effects-changes-only-the-ones-given
+  (let [c  (merge (clip) effects)
+        tl (timeline-with 5000 c)
+        id (:id c)
+        of #(ctau/clip-effects (the-clip % c))]
+    (t/is (= (assoc effects :pan 1) (of (ctau/set-audio-clip-effects tl id {:pan 1}))))
+    (t/is (= (dissoc effects :reverb) (of (ctau/set-audio-clip-effects tl id {:reverb nil}))) "nil takes it away")
+    (t/is (= (assoc-in effects [:echo :mix] 0.9) (of (ctau/set-audio-clip-effects tl id {:echo {:mix 0.9}})))
+          "the other values of the echo stay")
+    (t/is (= (dissoc effects :pan) (of (ctau/set-audio-clip-effects tl id {:pan 0}))) "a pan back in the middle")
+    (let [plain (clip)
+          tl    (timeline-with 5000 plain)]
+      (t/is (= {:echo {:time 300 :feedback 0.4 :mix 0.5}}
+               (ctau/clip-effects (the-clip (ctau/set-audio-clip-effects tl (:id plain) {:echo {:mix 0.5}}) plain)))
+            "an echo turned on starts from the defaults"))
+    (let [locked (ctau/set-audio-clip-locked tl id true)]
+      (t/is (= locked (ctau/set-audio-clip-effects locked id {:pan 1})) "a locked clip takes none"))))
+
+(t/deftest a-preset-gives-a-clip-its-effects
+  (let [c  (merge (clip :volume 0.5 :speed 2 :fade-in 100) effects)
+        tl (timeline-with 5000 c)
+        id (:id c)]
+    (t/is (= {:low-cut 300 :high-cut 3400 :compressor 0.4}
+             (ctau/clip-effects (the-clip (ctau/apply-effect-preset tl id :telephone) c)))
+          "in place of its own")
+    (t/is (= [0.5 2 100] ((juxt :volume :speed :fade-in) (the-clip (ctau/apply-effect-preset tl id :hall) c)))
+          "its volume, speed and fades stay")
+    (t/is (nil? (ctau/clip-effects (the-clip (ctau/apply-effect-preset tl id :none) c))) "none takes them all away")
+    (t/is (= tl (ctau/apply-effect-preset tl id :stadium)) "a preset that does not exist"))
+  (t/testing "the presets are within bounds"
+    (doseq [{:keys [id effects]} ctau/effect-presets]
+      (t/is (= (not-empty effects) (ctau/clip-effects (ctau/make-audio-clip (merge (clip) effects)))) (str id)))))
+
+(t/deftest the-tail-of-the-effects
+  (t/is (= 0 (ctau/effect-tail-ms nil)) "none")
+  (t/is (= 50 (ctau/effect-tail-ms {:low-cut 120})) "filters ring on a little")
+  (t/is (= 1500 (ctau/effect-tail-ms {:reverb {:decay 1.5 :mix 0.3}})))
+  (t/is (= 300 (ctau/effect-tail-ms {:echo {:time 300 :feedback 0 :mix 0.5}})) "a single echo")
+  (t/is (= 1800 (ctau/effect-tail-ms {:echo {:time 300 :feedback 0.2 :mix 0.5}}))
+        "each a fifth as loud as the one before: the sixth is 60 dB down")
+  (t/is (= ctau/max-tail-ms (ctau/effect-tail-ms {:echo {:time 2000 :feedback 0.9 :mix 1}})) "at most")
+  (t/is (= 1500 (ctau/effect-tail-ms {:echo {:time 300 :feedback 0 :mix 0.5} :reverb {:decay 1.5 :mix 0.3}}))
+        "the longer one"))
+
+(t/deftest a-normalized-clip-peaks-at-minus-one-db
+  (t/is (= 1.782 (ctau/normalized-volume 0.5)))
+  (t/is (= 0.891 (ctau/normalized-volume 1)))
+  (t/is (= ctau/max-volume (ctau/normalized-volume 0.01)) "at most four times as loud")
+  (t/is (nil? (ctau/normalized-volume 0)) "a silent clip stays"))

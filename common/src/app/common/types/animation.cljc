@@ -1105,10 +1105,12 @@
   :speed :points}` each, by `:at`, the ms from `elapsed` when the part
   starts, `:length` how long it plays, `:offset` the ms into its file it
   plays from, at `:speed` (so `:length` times `:speed` ms of the file,
-  see `ctau/clip-speed`), `:points` its gain (see `ctau/gain-points`). As the keyframes, the clips play on each cycle of
-  a loop and not past the end of the timeline; muted ones do not play,
-  and the way back of ping-pong is silent (sound does not play
-  backwards). Live playback and the exports both schedule by it."
+  see `ctau/clip-speed`), `:points` its gain (see `ctau/gain-points`)
+  and, for a clip with effects, `:effects` (see `ctau/clip-effects`). As
+  the keyframes, the clips play on each cycle of a loop and not past the
+  end of the timeline; muted ones do not play, and the way back of
+  ping-pong is silent (sound does not play backwards). Live playback and
+  the exports both schedule by it."
   [timeline elapsed span]
   (let [duration (max 1 (:duration timeline))
         mode     (playback-mode timeline)
@@ -1127,14 +1129,16 @@
                       ;; it sounds from there, as far into its file
                       from  (max start cycle elapsed)
                       to    (min stop end)]
-               :when (< from to)]
-           {:clip-id (:id clip)
-            :audio-id (:audio-id clip)
-            :at (- from elapsed)
-            :offset (+ (:offset clip) (* (- from start) (ctau/clip-speed clip)))
-            :length (- to from)
-            :speed (ctau/clip-speed clip)
-            :points (ctau/gain-points clip (- from start) (- to from))})
+               :when (< from to)
+               :let  [effects (ctau/clip-effects clip)]]
+           (cond-> {:clip-id (:id clip)
+                    :audio-id (:audio-id clip)
+                    :at (- from elapsed)
+                    :offset (+ (:offset clip) (* (- from start) (ctau/clip-speed clip)))
+                    :length (- to from)
+                    :speed (ctau/clip-speed clip)
+                    :points (ctau/gain-points clip (- from start) (- to from))}
+             (some? effects) (assoc :effects effects)))
          (sort-by :at)
          (vec))))
 

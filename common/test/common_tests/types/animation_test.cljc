@@ -4917,6 +4917,17 @@
     (t/is (= [[0 0.25] [100 0.5] [500 0.5]] (:points (first (cta/audio-plan tl 100 500))))
           "from within its fade in")))
 
+(t/deftest the-audio-plan-carries-the-effects-of-a-clip
+  (let [echo {:time 300 :feedback 0.4 :mix 0.35}
+        tl   (with-clips (assoc (mk-timeline) :playback :loop)
+               (audio-clip :start 0 :duration 300 :pan 0.5 :echo echo)
+               (audio-clip :start 500 :duration 300))]
+    (t/is (= [{:pan 0.5 :echo echo} nil {:pan 0.5 :echo echo} nil]
+             (mapv :effects (cta/audio-plan tl 0 2000)))
+          "on each cycle; none for a clip without")
+    (t/is (not-any? #(contains? % :effects) (rest (cta/audio-plan tl 0 1000)))
+          "no key for a clip without")))
+
 (t/deftest snap-times-take-the-edges-of-the-clips
   (let [a  (audio-clip :start 200 :duration 300)
         b  (audio-clip :start 600 :duration 100)

@@ -9,10 +9,11 @@
   board plays, each from its `:start` on the timeline for `:duration` ms,
   its file from `:offset` (trimmed at either edge), at a `:speed` (2 plays
   it twice as fast, and higher, as a tape does), on a `:lane` of the
-  dock, with a volume, mute and fades. Times on the timeline (`:start`,
-  `:duration`, the fades) are ms of the timeline; `:offset` and
-  `:source-duration` are ms of the file. A clip points to its file, a
-  file media object, by `:audio-id`.
+  dock, with a volume, mute and fades, and its effects (see
+  `effect-keys`). Times on the timeline (`:start`, `:duration`, the
+  fades) are ms of the timeline; `:offset` and `:source-duration` are ms
+  of the file. A clip points to its file, a file media object, by
+  `:audio-id`.
 
   The operations are pure and read and write only the `:audio-clips`
   and `:duration` of a timeline: what plays when is
@@ -51,6 +52,62 @@
   "The fastest a clip plays its file: four times its speed."
   4)
 
+;; EFFECTS
+;;
+;; What a clip plays goes, after its volume and fades, through its
+;; effects, in this order: the low cut (a high-pass filter, it takes the
+;; bass away below its Hz), the high cut (a low-pass filter, the treble
+;; above its Hz), the compressor (how much it evens the loudness out,
+;; from 0 to 1), the pan (from -1, all left, to 1, all right), and from
+;; there the echo and the reverb, each added to it as loud as its
+;; `:mix`. An effect a clip does not have is off: old clips sound as
+;; they did.
+
+(def effect-keys
+  "The keys of the effects of a clip, in the order the sound goes through
+  them."
+  [:low-cut :high-cut :compressor :pan :echo :reverb])
+
+(def min-low-cut 20)
+(def max-low-cut 2000)
+(def min-high-cut 500)
+(def max-high-cut 20000)
+(def min-echo-time 10)
+(def max-echo-time 2000)
+
+(def max-echo-feedback
+  "How much of each echo comes back at most: below 1, so it dies away."
+  0.9)
+
+(def min-reverb-decay
+  "The shortest reverb, in s: how long it takes to fall by 60 dB."
+  0.1)
+
+(def max-reverb-decay 10)
+
+(def default-effects
+  "What an effect a clip did not have starts at when it is turned on, and
+  what fills the values of an echo or a reverb not given."
+  {:low-cut 120
+   :high-cut 6000
+   :compressor 0.5
+   :echo {:time 300 :feedback 0.4 :mix 0.35}
+   :reverb {:decay 1.5 :mix 0.3}})
+
+(def schema:echo
+  [:map {:title "AudioEcho"}
+   ;; ms between two echoes
+   [:time [::sm/int {:min min-echo-time :max max-echo-time}]]
+   ;; how loud each echo comes back of the one before
+   [:feedback [::sm/number {:min 0 :max max-echo-feedback}]]
+   ;; how loud the first echo is
+   [:mix [::sm/number {:min 0 :max 1}]]])
+
+(def schema:reverb
+  [:map {:title "AudioReverb"}
+   [:decay [::sm/number {:min min-reverb-decay :max max-reverb-decay}]]
+   [:mix [::sm/number {:min 0 :max 1}]]])
+
 (def schema:audio-clip
   [:map {:title "AudioClip"}
    [:id ::sm/uuid]
@@ -68,6 +125,12 @@
    [:muted {:optional true} :boolean]
    [:fade-in {:optional true} [::sm/int {:min 0}]]
    [:fade-out {:optional true} [::sm/int {:min 0}]]
+   [:low-cut {:optional true} [::sm/int {:min min-low-cut :max max-low-cut}]]
+   [:high-cut {:optional true} [::sm/int {:min min-high-cut :max max-high-cut}]]
+   [:compressor {:optional true} [::sm/number {:min 0 :max 1}]]
+   [:pan {:optional true} [::sm/number {:min -1 :max 1}]]
+   [:echo {:optional true} schema:echo]
+   [:reverb {:optional true} schema:reverb]
    [:locked {:optional true} :boolean]])
 
 (def check-audio-clip
@@ -87,21 +150,54 @@
   [clip]
   (or (:speed clip) 1))
 
+(defn- within
+  "`value` within `lo` and `hi`, nil when it is no number."
+  [value lo hi]
+  (when (number? value)
+    (mth/clamp value lo hi)))
+
+(defn- numbers
+  "The entries of `m` whose values are numbers."
+  [m]
+  (into {} (filter (comp number? val)) m))
+
+(defn- make-echo
+  "A valid echo from `echo`, its values not given (or no numbers) from
+  `default-effects`; nil for none."
+  [echo]
+  (when (map? echo)
+    (let [{:keys [time feedback mix]} (merge (:echo default-effects) (numbers echo))]
+      {:time (whole (within time min-echo-time max-echo-time))
+       :feedback (within feedback 0 max-echo-feedback)
+       :mix (within mix 0 1)})))
+
+(defn- make-reverb
+  "A valid reverb from `reverb`, its values not given (or no numbers)
+  from `default-effects`; nil for none."
+  [reverb]
+  (when (map? reverb)
+    (let [{:keys [decay mix]} (merge (:reverb default-effects) (numbers reverb))]
+      {:decay (within decay min-reverb-decay max-reverb-decay)
+       :mix (within mix 0 1)})))
+
 (defn make-audio-clip
   "A valid clip from `params`, without the keys it does not know: a new
   `:id` when it has none, whole ms, the speed within `min-speed` and
   `max-speed` (1 left out), the part it plays within its file and at
   least `min-clip-duration` long, lane 0 when it has none, the volume
-  within 0 and `max-volume` (1, the one of its file, left out) and each
-  fade at most half the clip, so they never overlap."
-  [{:keys [id audio-id name source-duration start offset duration lane volume speed muted fade-in fade-out locked]}]
+  within 0 and `max-volume` (1, the one of its file, left out), each
+  fade at most half the clip, so they never overlap, and its effects
+  within their bounds (whole Hz, a pan of 0 left out)."
+  [{:keys [id audio-id name source-duration start offset duration lane volume speed muted fade-in fade-out locked
+           low-cut high-cut compressor pan echo reverb]}]
   (let [source   (whole (mth/clamp (or source-duration min-clip-duration) min-clip-duration max-audio-duration))
         speed    (if (number? speed) (mth/clamp speed min-speed max-speed) 1)
         offset   (whole (mth/clamp (or offset 0) 0 (max 0 (- source (* min-clip-duration speed)))))
         ;; the longest it plays from there, in ms of the timeline
         room     (mth/floor (/ (- source offset) speed))
         duration (whole (mth/clamp (or duration room) (min min-clip-duration room) room))
-        fade     #(when (and (number? %) (pos? %)) (whole (min % (/ duration 2))))]
+        fade     #(when (and (number? %) (pos? %)) (whole (min % (/ duration 2))))
+        pan      (within pan -1 1)]
     (d/without-nils
      {:id (or id (uuid/next))
       :audio-id audio-id
@@ -116,6 +212,12 @@
       :muted (when (true? muted) true)
       :fade-in (fade fade-in)
       :fade-out (fade fade-out)
+      :low-cut (some-> (within low-cut min-low-cut max-low-cut) whole)
+      :high-cut (some-> (within high-cut min-high-cut max-high-cut) whole)
+      :compressor (within compressor 0 1)
+      :pan (when (and (some? pan) (not (zero? pan))) pan)
+      :echo (make-echo echo)
+      :reverb (make-reverb reverb)
       :locked (when (true? locked) true)})))
 
 (defn clip-end
@@ -271,6 +373,90 @@
   none)."
   [timeline clip-id fade-in fade-out]
   (edit-clip timeline clip-id #(assoc % :fade-in fade-in :fade-out fade-out)))
+
+(defn clip-effects
+  "The effects of `clip` (see `effect-keys`), nil when it has none."
+  [clip]
+  (not-empty (select-keys clip effect-keys)))
+
+(defn has-effects?
+  [clip]
+  (some? (clip-effects clip)))
+
+(defn- merge-effect
+  [old new]
+  (if (and (map? old) (map? new))
+    (merge old new)
+    new))
+
+(defn set-audio-clip-effects
+  "`timeline` with `effects` set on the clip `clip-id` (see
+  `effect-keys`): an effect given nil goes, one not given stays, and the
+  values given of an echo or a reverb change only those of it, so the
+  same change to several clips keeps the rest of each one's."
+  [timeline clip-id effects]
+  (edit-clip timeline clip-id #(merge-with merge-effect % effects)))
+
+(def effect-presets
+  "The effects a preset gives a clip, in the order they are offered: all
+  of its effects, the ones before it gone; `:none` takes them all away."
+  [{:id :none :effects {}}
+   {:id :telephone :effects {:low-cut 300 :high-cut 3400 :compressor 0.4}}
+   {:id :radio :effects {:low-cut 200 :high-cut 5000 :compressor 0.6}}
+   {:id :through-a-wall :effects {:high-cut 600 :reverb {:decay 0.6 :mix 0.2}}}
+   {:id :small-room :effects {:reverb {:decay 0.6 :mix 0.25}}}
+   {:id :hall :effects {:reverb {:decay 2.5 :mix 0.35}}}
+   {:id :echo :effects {:echo {:time 350 :feedback 0.4 :mix 0.35}}}
+   {:id :voice-over :effects {:low-cut 80 :compressor 0.6}}])
+
+(defn get-effect-preset
+  [preset-id]
+  (d/seek #(= preset-id (:id %)) effect-presets))
+
+(defn apply-effect-preset
+  "`timeline` with the clip `clip-id` given the effects of the preset
+  `preset-id` (see `effect-presets`) in place of its own; its volume,
+  speed and fades stay. Nothing for a preset that does not exist."
+  [timeline clip-id preset-id]
+  (if-let [{:keys [effects]} (get-effect-preset preset-id)]
+    (edit-clip timeline clip-id #(merge (apply dissoc % effect-keys) effects))
+    timeline))
+
+(def max-tail-ms
+  "The longest a clip sounds on after it ends, in ms, through its echo."
+  30000)
+
+(def ^:private filter-tail-ms
+  "How long the filters and the compressor ring on after a clip, in ms:
+  well under it."
+  50)
+
+(defn effect-tail-ms
+  "How long `effects` (see `clip-effects`) sound on after the clip ends,
+  in ms: until its echo falls by 60 dB (at most `max-tail-ms`), for its
+  reverb's decay, else the little the filters ring on; 0 for none."
+  [{:keys [echo reverb] :as effects}]
+  (if (empty? effects)
+    0
+    (let [echo-ms   (when-let [{:keys [time feedback]} echo]
+                      ;; each echo `feedback` times as loud as the one before
+                      (* time (if (pos? feedback)
+                                (inc (mth/ceil (/ -3 (mth/log10 feedback))))
+                                1)))
+          reverb-ms (some-> reverb :decay (* 1000))]
+      (whole (min max-tail-ms (max filter-tail-ms (or echo-ms 0) (or reverb-ms 0)))))))
+
+(def normal-peak
+  "The loudest a normalized clip plays its loudest sample: -1 dBFS."
+  0.891)
+
+(defn normalized-volume
+  "The volume at which a clip whose loudest sample is `peak` (0 to 1, of
+  the part of its file it plays) plays it at `normal-peak`, at most
+  `max-volume`; nil for a silent one, whose volume stays."
+  [peak]
+  (when (pos? peak)
+    (min max-volume (/ normal-peak peak))))
 
 (defn rename-audio-file
   "`timeline` with the clips that play the file `audio-id` named `name`,
