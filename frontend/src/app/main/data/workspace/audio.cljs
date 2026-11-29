@@ -677,6 +677,58 @@
   [clip-id fade-in fade-out]
   (edit-clips #(ctau/set-audio-clip-fades % clip-id fade-in fade-out)))
 
+(defn set-clips-effects
+  "Set `effects` on the clips `ids` of the timeline in the dock (see
+  `ctau/set-audio-clip-effects`: nil takes an effect away, the values of
+  an echo or a reverb given change only those of each clip), in one undo
+  step. A locked clip keeps its own."
+  [ids effects]
+  (edit-clips (fn [timeline]
+                (reduce #(ctau/set-audio-clip-effects %1 %2 effects) timeline ids))))
+
+(defn apply-clips-preset
+  "Give the clips `ids` of the timeline in the dock the effects of the
+  preset `preset-id` (see `ctau/effect-presets`) in place of their own,
+  in one undo step. A locked clip keeps its own."
+  [ids preset-id]
+  (edit-clips (fn [timeline]
+                (reduce #(ctau/apply-effect-preset %1 %2 preset-id) timeline ids))))
+
+(defn- clip-peak
+  "A promise of `[clip-id peak]`, the loudest sample of the part of its
+  file `clip` plays, once decoded; of nil when its file does not load."
+  [clip]
+  (-> (audio/load! clip)
+      (p/then (fn [buffer]
+                [(:id clip)
+                 (audio/peak-in buffer (:offset clip) (* (:duration clip) (ctau/clip-speed clip)))]))
+      (p/catch (constantly nil))))
+
+(defn normalize-clips
+  "Set the volume of each of the clips `ids` of the timeline in the dock
+  so the loudest sample of the part of its file it plays sounds at -1
+  dBFS (see `ctau/normalized-volume`), once their files are decoded, in
+  one undo step. Its fades and effects do not count. A locked clip, a
+  silent one and one whose file does not load keep their volume."
+  [ids]
+  (ptk/reify ::normalize-clips
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [timeline (dwa/current-timeline state)
+            clips    (into [] (comp (keep #(ctau/get-audio-clip timeline %)) (remove :locked)) ids)]
+        (if (empty? clips)
+          (rx/empty)
+          (->> (rx/from (p/all (map clip-peak clips)))
+               (rx/map (fn [peaks]
+                         (edit-clips
+                          (fn [timeline]
+                            (reduce (fn [timeline [id peak]]
+                                      (if-let [volume (ctau/normalized-volume peak)]
+                                        (ctau/set-audio-clip-volume timeline id volume)
+                                        timeline))
+                                    timeline
+                                    (remove nil? peaks))))))))))))
+
 (defn toggle-clip-locked
   "Lock the clip `clip-id` or unlock it: the one change a locked clip
   takes."

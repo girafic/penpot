@@ -253,6 +253,16 @@
              (done)))
           (p/catch (fail done))))))
 
+(t/deftest the-peak-of-a-part-of-a-file
+  (let [^js buffer (fake-buffer 2 48000 48000)]
+    (aset (.getChannelData buffer 0) 100 0.5)
+    (aset (.getChannelData buffer 1) 24000 -0.75)
+    (aset (.getChannelData buffer 0) 47999 1)
+    (t/is (= 1 (audio/peak-in buffer 0 1000)) "the whole of it")
+    (t/is (= 0.75 (audio/peak-in buffer 400 200)) "in any channel, a minimum too")
+    (t/is (= 0.5 (audio/peak-in buffer 0 100)) "only the part")
+    (t/is (= 0 (audio/peak-in buffer 600 300)) "a silent part")))
+
 (t/deftest decoding-takes-no-audio-context
   (t/async
     done

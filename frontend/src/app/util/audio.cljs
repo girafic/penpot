@@ -133,6 +133,23 @@
                    0
                    channels)}))
 
+(defn peak-in
+  "The loudest sample of `buffer` (an `AudioBuffer`), 0 to 1, in any of
+  its channels, over the `length-ms` ms of it from `offset-ms` (ms of
+  the file)."
+  [^js buffer offset-ms length-ms]
+  (let [rate (.-sampleRate buffer)
+        from (max 0 (js/Math.floor (* rate (/ offset-ms 1000))))
+        to   (min (.-length buffer) (js/Math.ceil (* rate (/ (+ offset-ms length-ms) 1000))))]
+    (reduce (fn [peak channel]
+              (let [^js data (.getChannelData buffer channel)]
+                (loop [i from peak peak]
+                  (if (< i to)
+                    (recur (inc i) (max peak (js/Math.abs (aget data i))))
+                    peak))))
+            0
+            (range (.-numberOfChannels buffer)))))
+
 (defn waveform
   "The `peaks` of the file `audio-id`, once it is decoded, else nil."
   [audio-id]

@@ -899,6 +899,63 @@
        (fn [state]
          (t/is (= [nil 1000] (stored state)) "one undo"))))))
 
+(t/deftest the-selected-clips-take-effects-and-presets-together
+  (t/async
+    done
+    (let [[[a b c] file] (with-clips {:lane 0 :echo {:time 200}}
+                           {:lane 1 :echo {:time 600}}
+                           {:lane 2 :locked true})
+          effects        #(mapv ctau/clip-effects (ctau/audio-clips (timeline-of % :board-a)))
+          echo           (fn [time mix] {:echo {:time time :feedback 0.4 :mix mix}})]
+      (run-clip-edits
+       done file
+       [(dwaa/set-clips-effects (map :id [a b c]) {:echo {:mix 0.8} :pan -1})
+        (dwaa/apply-clips-preset [(:id b)] :telephone)]
+       (fn [state]
+         (t/is (= [(assoc (echo 200 0.8) :pan -1)
+                   {:low-cut 300 :high-cut 3400 :compressor 0.4}
+                   nil]
+                  (effects state))
+               "each echo keeps its time; the preset in place of the effects; the locked one stays"))
+       (fn [state]
+         (t/is (= [(assoc (echo 200 0.8) :pan -1) (assoc (echo 600 0.8) :pan -1) nil] (effects state))
+               "one undo a step"))))))
+
+(defn- loud-file
+  "A decoded file of 3 s, kept as playback keeps it, whose samples are
+  `inside` from 1 s to 2 s and `outside` elsewhere."
+  [inside outside]
+  (let [audio-id (uuid/next)
+        rate     48000
+        data     (js/Float32Array. (* 3 rate))]
+    (dotimes [i (.-length data)]
+      (aset data i (if (<= rate i (dec (* 2 rate))) inside outside)))
+    (audio/remember! audio-id #js {:duration 3 :length (.-length data) :sampleRate rate :numberOfChannels 1
+                                   :getChannelData (fn [_] data)})
+    audio-id))
+
+(t/deftest normalizing-sets-the-volume-from-the-loudest-sample-played
+  (t/async
+    done
+    (let [played         (loud-file -0.25 0.9)
+          silent         (loud-file 0 0)
+          [[a b c] file] (with-clips {:lane 0 :audio-id played :offset 1000 :duration 1000}
+                           {:lane 1 :audio-id silent :volume 0.5}
+                           {:lane 2 :audio-id played :locked true})
+          store          (store-of file)
+          volumes        #(mapv :volume (ctau/audio-clips (timeline-of % :board-a)))]
+      (ths/run-store
+       store
+       (fn []
+         (audio/forget-all!)
+         (done))
+       [(dwa/set-active-board (cthi/id :board-a))
+        (dwaa/normalize-clips (map :id [a b c]))]
+       (fn [state]
+         (t/is (= [3.564 0.5 nil] (volumes state))
+               "the part it plays peaks at 0.25: 0.891 / 0.25; a silent clip and a locked one stay"))
+       (after commit-of-clips?)))))
+
 (t/deftest a-clip-is-deleted
   (t/async
     done
