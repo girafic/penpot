@@ -128,7 +128,8 @@ Penpot:
 
           Example
           ```
-          const size = penpot.ui.size;console.log(size);
+          const size = penpot.ui.size;
+          console.log(size);
           ```
         * resize: (width: number, height: number) => void
 
@@ -186,7 +187,8 @@ Penpot:
 
         Example
         ```
-        const rootShape = context.root;console.log(rootShape);
+        const rootShape = context.root;
+        console.log(rootShape);
         ```
       currentFile: |-
         ```
@@ -201,7 +203,8 @@ Penpot:
 
         Example
         ```
-        const fileData = context.currentFile;console.log(fileData);
+        const fileData = context.currentFile;
+        console.log(fileData);
         ```
       currentPage: |-
         ```
@@ -212,7 +215,8 @@ Penpot:
 
         Example
         ```
-        const currentPage = context.currentPage;console.log(currentPage);
+        const currentPage = context.currentPage;
+        console.log(currentPage);
         ```
       viewport: |-
         ```
@@ -223,7 +227,8 @@ Penpot:
 
         Example
         ```
-        const viewportSettings = context.viewport;console.log(viewportSettings);
+        const viewportSettings = context.viewport;
+        console.log(viewportSettings);
         ```
       flags: |-
         ```
@@ -240,7 +245,8 @@ Penpot:
 
         Example
         ```
-        const historyContext = context.history;console.log(historyContext);
+        const historyContext = context.history;
+        console.log(historyContext);
         ```
       library: |-
         ```
@@ -251,7 +257,8 @@ Penpot:
 
         Example
         ```
-        const libraryContext = context.library;console.log(libraryContext);
+        const libraryContext = context.library;
+        console.log(libraryContext);
         ```
       fonts: |-
         ```
@@ -262,7 +269,8 @@ Penpot:
 
         Example
         ```
-        const fontsContext = context.fonts;console.log(fontsContext);
+        const fontsContext = context.fonts;
+        console.log(fontsContext);
         ```
       currentUser: |-
         ```
@@ -273,7 +281,8 @@ Penpot:
 
         Example
         ```
-        const currentUser = context.currentUser;console.log(currentUser);
+        const currentUser = context.currentUser;
+        console.log(currentUser);
         ```
       activeUsers: |-
         ```
@@ -284,7 +293,8 @@ Penpot:
 
         Example
         ```
-        const activeUsers = context.activeUsers;console.log(activeUsers);
+        const activeUsers = context.activeUsers;
+        console.log(activeUsers);
         ```
       theme: |-
         ```
@@ -295,7 +305,8 @@ Penpot:
 
         Example
         ```
-        const currentTheme = context.theme;console.log(currentTheme);
+        const currentTheme = context.theme;
+        console.log(currentTheme);
         ```
       localStorage: |-
         ```
@@ -312,7 +323,8 @@ Penpot:
 
         Example
         ```
-        const selectedShapes = context.selection;console.log(selectedShapes);
+        const selectedShapes = context.selection;
+        console.log(selectedShapes);
         ```
     Methods:
       on: |-
@@ -334,7 +346,8 @@ Penpot:
           that will be observed. For example:
 
         ```
-        // Observe the current selected shapepenpot.on('shapechange', (shape) => console.log(shape.name), { shapeId: penpot.selection[0].id });
+        // Observe the current selected shape
+        penpot.on('shapechange', (shape) => console.log(shape.name), { shapeId: penpot.selection[0].id });
         ```
 
         * selectionchange: event emitted when the current selection changes. The callback will receive the list of ids for the new selection
@@ -384,7 +397,8 @@ Penpot:
 
         Example
         ```
-        const listenerId = penpot.on('contentsave', () => console.log("Changed"));penpot.off(listenerId);
+        const listenerId = penpot.on('contentsave', () => console.log("Changed"));
+        penpot.off(listenerId);
         ```
       shapesColors: |-
         ```
@@ -403,7 +417,8 @@ Penpot:
 
         Example
         ```
-        const colors = context.shapesColors(shapes);console.log(colors);
+        const colors = context.shapesColors(shapes);
+        console.log(colors);
         ```
       replaceColor: |-
         ```
@@ -446,7 +461,14 @@ Penpot:
 
         Example
         ```
-        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');console.log(imageData);// to insert the image in a shape we can doconst board = penpot.createBoard();const shape = penpot.createRectangle();board.appendChild(shape);shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        console.log(imageData);
+
+        // to insert the image in a shape we can do
+        const board = penpot.createBoard();
+        const shape = penpot.createRectangle();
+        board.appendChild(shape);
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
         ```
       uploadMediaData: |-
         ```
@@ -475,7 +497,8 @@ Penpot:
 
         Example
         ```
-        const imageData = await context.uploadMediaData('example', imageData, 'image/jpeg');console.log(imageData);
+        const imageData = await context.uploadMediaData('example', imageData, 'image/jpeg');
+        console.log(imageData);
         ```
       group: |-
         ```
@@ -496,7 +519,8 @@ Penpot:
 
         Example
         ```
-        const penpotShapesArray = penpot.selection;penpot.group(penpotShapesArray);
+        const penpotShapesArray = penpot.selection;
+        penpot.group(penpotShapesArray);
         ```
       ungroup: |-
         ```
@@ -518,7 +542,11 @@ Penpot:
 
         Example
         ```
-        const penpotShapesArray = penpot.selection;// We need to make sure that something is selected, and that the selected shape is a groupif (penpotShapesArray.length && penpot.utils.types.isGroup(penpotShapesArray[0])) {  penpot.ungroup(penpotShapesArray[0]);}
+        const penpotShapesArray = penpot.selection;
+        // We need to make sure that something is selected, and that the selected shape is a group
+        if (penpotShapesArray.length && penpot.utils.types.isGroup(penpotShapesArray[0])) {
+          penpot.ungroup(penpotShapesArray[0]);
+        }
         ```
       createRectangle: |-
         ```
@@ -531,7 +559,48 @@ Penpot:
 
         Example
         ```
-        const shape = penpot.createRectangle();// just change the values like thisshape.name = "Example rectangle";// for solid colorshape.fills = [{ fillColor: "#7EFFF5" }];// for linear gradient colorshape.fills = [{ fillColorGradient: {   "type": "linear",   "startX": 0.5,   "startY": 0,   "endX": 0.5,   "endY": 1,   "width": 1,   "stops": [     {       "color": "#003ae9",       "opacity": 1,       "offset": 0     },     {       "color": "#003ae9",       "opacity": 0,       "offset": 1     }   ] }}];// for a image fillconst imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');shape.fills = [{ fillOpacity: 1, fillImage: imageData }];shape.borderRadius = 8;shape.strokes = [ {   strokeColor: "#2e3434",   strokeStyle: "solid",   strokeWidth: 2,   strokeAlignment: "center", },];
+        const shape = penpot.createRectangle();
+        // just change the values like this
+        shape.name = "Example rectangle";
+
+        // for solid color
+        shape.fills = [{ fillColor: "#7EFFF5" }];
+        // for linear gradient color
+        shape.fills = [{
+         fillColorGradient: {
+           "type": "linear",
+           "startX": 0.5,
+           "startY": 0,
+           "endX": 0.5,
+           "endY": 1,
+           "width": 1,
+           "stops": [
+             {
+               "color": "#003ae9",
+               "opacity": 1,
+               "offset": 0
+             },
+             {
+               "color": "#003ae9",
+               "opacity": 0,
+               "offset": 1
+             }
+           ]
+         }
+        }];
+        // for a image fill
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+
+        shape.borderRadius = 8;
+        shape.strokes = [
+         {
+           strokeColor: "#2e3434",
+           strokeStyle: "solid",
+           strokeWidth: 2,
+           strokeAlignment: "center",
+         },
+        ];
         ```
       createBoard: |-
         ```
@@ -546,7 +615,16 @@ Penpot:
 
         Example
         ```
-        const board = penpot.createBoard();// to add grid layoutboard.addGridLayout();// to add flex layoutboard.addFlexLayout();// to create a shape inside the boardconst shape = penpot.createRectangle();board.appendChild(shape);
+        const board = penpot.createBoard();
+
+        // to add grid layout
+        board.addGridLayout();
+        // to add flex layout
+        board.addFlexLayout();
+
+        // to create a shape inside the board
+        const shape = penpot.createRectangle();
+        board.appendChild(shape);
         ```
       createEllipse: |-
         ```
@@ -559,7 +637,47 @@ Penpot:
 
         Example
         ```
-        const shape = penpot.createEllipse();// just change the values like thisshape.name = "Example ellipse";// for solid colorshape.fills = [{ fillColor: "#7EFFF5" }];// for linear gradient colorshape.fills = [{ fillColorGradient: {   "type": "linear",   "startX": 0.5,   "startY": 0,   "endX": 0.5,   "endY": 1,   "width": 1,   "stops": [     {       "color": "#003ae9",       "opacity": 1,       "offset": 0     },     {       "color": "#003ae9",       "opacity": 0,       "offset": 1     }   ] }}];// for an image fillconst imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');shape.fills = [{ fillOpacity: 1, fillImage: imageData }];shape.strokes = [ {   strokeColor: "#2e3434",   strokeStyle: "solid",   strokeWidth: 2,   strokeAlignment: "center", },];
+        const shape = penpot.createEllipse();
+        // just change the values like this
+        shape.name = "Example ellipse";
+
+        // for solid color
+        shape.fills = [{ fillColor: "#7EFFF5" }];
+        // for linear gradient color
+        shape.fills = [{
+         fillColorGradient: {
+           "type": "linear",
+           "startX": 0.5,
+           "startY": 0,
+           "endX": 0.5,
+           "endY": 1,
+           "width": 1,
+           "stops": [
+             {
+               "color": "#003ae9",
+               "opacity": 1,
+               "offset": 0
+             },
+             {
+               "color": "#003ae9",
+               "opacity": 0,
+               "offset": 1
+             }
+           ]
+         }
+        }];
+        // for an image fill
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+
+        shape.strokes = [
+         {
+           strokeColor: "#2e3434",
+           strokeStyle: "solid",
+           strokeWidth: 2,
+           strokeAlignment: "center",
+         },
+        ];
         ```
       createPath: |-
         ```
@@ -572,7 +690,11 @@ Penpot:
 
         Example
         ```
-        const path = penpot.createPath();path.name = "My path";// for solid colorpath.fills = [{ fillColor: "#7EFFF5" }];
+        const path = penpot.createPath();
+        path.name = "My path";
+
+        // for solid color
+        path.fills = [{ fillColor: "#7EFFF5" }];
         ```
       createBoolean: |-
         ```
@@ -661,7 +783,16 @@ Penpot:
 
         Example
         ```
-        const board = penpot.createBoard();let text;text = penpot.createText();// just change the values like thistext.growType = 'auto-height';text.fontFamily = 'Work Sans';text.fontSize = '12';text.fills = [{fillColor: '#9f05ff', fillOpacity: 1}];text.strokes = [{strokeOpacity: 1, strokeStyle: 'solid', strokeWidth: 2, strokeColor: '#deabff', strokeAlignment: 'outer'}];board.appendChild(text);
+        const board = penpot.createBoard();
+        let text;
+        text = penpot.createText();
+        // just change the values like this
+        text.growType = 'auto-height';
+        text.fontFamily = 'Work Sans';
+        text.fontSize = '12';
+        text.fills = [{fillColor: '#9f05ff', fillOpacity: 1}];
+        text.strokes = [{strokeOpacity: 1, strokeStyle: 'solid', strokeWidth: 2, strokeColor: '#deabff', strokeAlignment: 'outer'}];
+        board.appendChild(text);
         ```
       generateMarkup: |-
         ```
@@ -683,7 +814,8 @@ Penpot:
 
         Example
         ```
-        const markup = context.generateMarkup(shapes, { type: 'html' });console.log(markup);
+        const markup = context.generateMarkup(shapes, { type: 'html' });
+        console.log(markup);
         ```
       generateStyle: |-
         ```
@@ -713,7 +845,8 @@ Penpot:
 
         Example
         ```
-        const styles = context.generateStyle(shapes, { type: 'css' });console.log(styles);
+        const styles = context.generateStyle(shapes, { type: 'css' });
+        console.log(styles);
         ```
       generateFontFaces: |-
         ```
@@ -731,7 +864,8 @@ Penpot:
 
         Example
         ```
-        const fontfaces = context.generateFontFaces(penpot.selection);console.log(fontfaces);
+        const fontfaces = context.generateFontFaces(penpot.selection);
+        console.log(fontfaces);
         ```
       openViewer: |-
         ```
@@ -756,7 +890,12 @@ Penpot:
 
         Example
         ```
-        const page = penpot.createPage();page.name = 'New Page';await penpot.openPage(page); // make the new page active firstconst board = penpot.createBoard();board.resize(375, 812);page.root.appendChild(board);
+        const page = penpot.createPage();
+        page.name = 'New Page';
+        await penpot.openPage(page); // make the new page active first
+        const board = penpot.createBoard();
+        board.resize(375, 812);
+        page.root.appendChild(board);
         ```
       openPage: |-
         ```
@@ -939,7 +1078,8 @@ ActiveUser:
 
         Example
         ```
-        const userPosition = activeUser.position;console.log(userPosition);
+        const userPosition = activeUser.position;
+        console.log(userPosition);
         ```
       zoom: |-
         ```
@@ -950,7 +1090,8 @@ ActiveUser:
 
         Example
         ```
-        const userZoom = activeUser.zoom;console.log(userZoom);
+        const userZoom = activeUser.zoom;
+        console.log(userZoom);
         ```
       id: |-
         ```
@@ -961,7 +1102,8 @@ ActiveUser:
 
         Example
         ```
-        const userId = user.id;console.log(userId);
+        const userId = user.id;
+        console.log(userId);
         ```
       name: |-
         ```
@@ -972,7 +1114,8 @@ ActiveUser:
 
         Example
         ```
-        const userName = user.name;console.log(userName);
+        const userName = user.name;
+        console.log(userName);
         ```
       avatarUrl: |-
         ```
@@ -983,7 +1126,8 @@ ActiveUser:
 
         Example
         ```
-        const avatarUrl = user.avatarUrl;console.log(avatarUrl);
+        const avatarUrl = user.avatarUrl;
+        console.log(avatarUrl);
         ```
       color: |-
         ```
@@ -994,7 +1138,8 @@ ActiveUser:
 
         Example
         ```
-        const userColor = user.color;console.log(userColor);
+        const userColor = user.color;
+        console.log(userColor);
         ```
       sessionId: |-
         ```
@@ -1005,7 +1150,8 @@ ActiveUser:
 
         Example
         ```
-        const sessionId = user.sessionId;console.log(sessionId);
+        const sessionId = user.sessionId;
+        console.log(sessionId);
         ```
 Blur:
   overview: |-
@@ -1169,7 +1315,7 @@ Board:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -1339,7 +1485,9 @@ Board:
 
         Example
         ```
-        menu.resize(402, 874);menu.scrollOverflow = "vertical";chips.scrollOverflow = "horizontal";
+        menu.resize(402, 874);
+        menu.scrollOverflow = "vertical";
+        chips.scrollOverflow = "horizontal";
         ```
       showInViewMode: |-
         ```
@@ -1399,7 +1547,11 @@ Board:
 
         Example
         ```
-        const timeline = board.timeline ?? board.addTimeline({ duration: 8000 });timeline.addKeyframe(board, { property: 'cameraZ', time: 0, value: 0, easing: 'ease-in-out' });timeline.addKeyframe(board, { property: 'cameraZ', time: 8000, value: -1000 });timeline.addKeyframe(board, { property: 'cameraPan', time: 4000, value: 0, easing: 'ease-in-out' });timeline.addKeyframe(board, { property: 'cameraPan', time: 8000, value: -55 });
+        const timeline = board.timeline ?? board.addTimeline({ duration: 8000 });
+        timeline.addKeyframe(board, { property: 'cameraZ', time: 0, value: 0, easing: 'ease-in-out' });
+        timeline.addKeyframe(board, { property: 'cameraZ', time: 8000, value: -1000 });
+        timeline.addKeyframe(board, { property: 'cameraPan', time: 4000, value: 0, easing: 'ease-in-out' });
+        timeline.addKeyframe(board, { property: 'cameraPan', time: 8000, value: -55 });
         ```
       cameraY: |-
         ```
@@ -1460,7 +1612,9 @@ Board:
 
         Example
         ```
-        board.light = { angle: 90, height: 30, ambient: 0.2 };board.light = { angle: 315, shadows: true };board.light = null;
+        board.light = { angle: 90, height: 30, ambient: 0.2 };
+        board.light = { angle: 315, shadows: true };
+        board.light = null;
         ```
       depthFade: |-
         ```
@@ -1601,7 +1755,9 @@ Board:
 
         Example
         ```
-        for (const { copy, duration, playback } of board.animatedCopies) {  console.log(copy.name, duration, playback);}
+        for (const { copy, duration, playback } of board.animatedCopies) {
+          console.log(copy.name, duration, playback);
+        }
         ```
       id: |-
         ```
@@ -1727,7 +1883,7 @@ Board:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -2072,7 +2228,16 @@ Board:
 
         Example
         ```
-        const board = penpot.createBoard();const flex = board.addFlexLayout();// You can change the flex properties as follows.flex.dir = "column";flex.wrap = "wrap";flex.alignItems = "center";flex.justifyContent = "center";flex.horizontalSizing = "fill";flex.verticalSizing = "fill";
+        const board = penpot.createBoard();
+        const flex = board.addFlexLayout();
+
+        // You can change the flex properties as follows.
+        flex.dir = "column";
+        flex.wrap = "wrap";
+        flex.alignItems = "center";
+        flex.justifyContent = "center";
+        flex.horizontalSizing = "fill";
+        flex.verticalSizing = "fill";
         ```
       addGridLayout: |-
         ```
@@ -2087,7 +2252,16 @@ Board:
 
         Example
         ```
-        const board = penpot.createBoard();const grid = board.addGridLayout();// You can change the grid properties as follows.grid.alignItems = "center";grid.justifyItems = "start";grid.rowGap = 10;grid.columnGap = 10;grid.verticalPadding = 5;grid.horizontalPadding = 5;
+        const board = penpot.createBoard();
+        const grid = board.addGridLayout();
+
+        // You can change the grid properties as follows.
+        grid.alignItems = "center";
+        grid.justifyItems = "start";
+        grid.rowGap = 10;
+        grid.columnGap = 10;
+        grid.verticalPadding = 5;
+        grid.horizontalPadding = 5;
         ```
       addRulerGuide: |-
         ```
@@ -2168,7 +2342,8 @@ Board:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -2205,7 +2380,8 @@ Board:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -2229,7 +2405,8 @@ Board:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -2275,7 +2452,8 @@ Board:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -2625,6 +2803,11 @@ Board:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -2741,7 +2924,7 @@ VariantContainer:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -2910,7 +3093,9 @@ VariantContainer:
 
         Example
         ```
-        menu.resize(402, 874);menu.scrollOverflow = "vertical";chips.scrollOverflow = "horizontal";
+        menu.resize(402, 874);
+        menu.scrollOverflow = "vertical";
+        chips.scrollOverflow = "horizontal";
         ```
       showInViewMode: |-
         ```
@@ -2970,7 +3155,11 @@ VariantContainer:
 
         Example
         ```
-        const timeline = board.timeline ?? board.addTimeline({ duration: 8000 });timeline.addKeyframe(board, { property: 'cameraZ', time: 0, value: 0, easing: 'ease-in-out' });timeline.addKeyframe(board, { property: 'cameraZ', time: 8000, value: -1000 });timeline.addKeyframe(board, { property: 'cameraPan', time: 4000, value: 0, easing: 'ease-in-out' });timeline.addKeyframe(board, { property: 'cameraPan', time: 8000, value: -55 });
+        const timeline = board.timeline ?? board.addTimeline({ duration: 8000 });
+        timeline.addKeyframe(board, { property: 'cameraZ', time: 0, value: 0, easing: 'ease-in-out' });
+        timeline.addKeyframe(board, { property: 'cameraZ', time: 8000, value: -1000 });
+        timeline.addKeyframe(board, { property: 'cameraPan', time: 4000, value: 0, easing: 'ease-in-out' });
+        timeline.addKeyframe(board, { property: 'cameraPan', time: 8000, value: -55 });
         ```
       cameraY: |-
         ```
@@ -3031,7 +3220,9 @@ VariantContainer:
 
         Example
         ```
-        board.light = { angle: 90, height: 30, ambient: 0.2 };board.light = { angle: 315, shadows: true };board.light = null;
+        board.light = { angle: 90, height: 30, ambient: 0.2 };
+        board.light = { angle: 315, shadows: true };
+        board.light = null;
         ```
       depthFade: |-
         ```
@@ -3170,7 +3361,9 @@ VariantContainer:
 
         Example
         ```
-        for (const { copy, duration, playback } of board.animatedCopies) {  console.log(copy.name, duration, playback);}
+        for (const { copy, duration, playback } of board.animatedCopies) {
+          console.log(copy.name, duration, playback);
+        }
         ```
       variants: |-
         ```
@@ -3302,7 +3495,7 @@ VariantContainer:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -3647,7 +3840,16 @@ VariantContainer:
 
         Example
         ```
-        const board = penpot.createBoard();const flex = board.addFlexLayout();// You can change the flex properties as follows.flex.dir = "column";flex.wrap = "wrap";flex.alignItems = "center";flex.justifyContent = "center";flex.horizontalSizing = "fill";flex.verticalSizing = "fill";
+        const board = penpot.createBoard();
+        const flex = board.addFlexLayout();
+
+        // You can change the flex properties as follows.
+        flex.dir = "column";
+        flex.wrap = "wrap";
+        flex.alignItems = "center";
+        flex.justifyContent = "center";
+        flex.horizontalSizing = "fill";
+        flex.verticalSizing = "fill";
         ```
       addGridLayout: |-
         ```
@@ -3662,7 +3864,16 @@ VariantContainer:
 
         Example
         ```
-        const board = penpot.createBoard();const grid = board.addGridLayout();// You can change the grid properties as follows.grid.alignItems = "center";grid.justifyItems = "start";grid.rowGap = 10;grid.columnGap = 10;grid.verticalPadding = 5;grid.horizontalPadding = 5;
+        const board = penpot.createBoard();
+        const grid = board.addGridLayout();
+
+        // You can change the grid properties as follows.
+        grid.alignItems = "center";
+        grid.justifyItems = "start";
+        grid.rowGap = 10;
+        grid.columnGap = 10;
+        grid.verticalPadding = 5;
+        grid.horizontalPadding = 5;
         ```
       addRulerGuide: |-
         ```
@@ -3743,7 +3954,8 @@ VariantContainer:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -3780,7 +3992,8 @@ VariantContainer:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -3804,7 +4017,8 @@ VariantContainer:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -3850,7 +4064,8 @@ VariantContainer:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -4200,6 +4415,11 @@ VariantContainer:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -4283,7 +4503,7 @@ Boolean:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -4583,7 +4803,7 @@ Boolean:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -4948,7 +5168,8 @@ Boolean:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -4985,7 +5206,8 @@ Boolean:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -5009,7 +5231,8 @@ Boolean:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -5055,7 +5278,8 @@ Boolean:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -5404,6 +5628,11 @@ Boolean:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       clone: |-
@@ -6075,7 +6304,8 @@ Team:
 
         Example
         ```
-        const [team] = await penpotMgmt.listTeams();const projects = await team.listProjects();
+        const [team] = await penpotMgmt.listTeams();
+        const projects = await team.listProjects();
         ```
       listDeletedProjects: |-
         ```
@@ -6229,7 +6459,8 @@ Project:
 
         Example
         ```
-        const file = await project.createFile({ name: 'Login' });await file.open();
+        const file = await project.createFile({ name: 'Login' });
+        await file.open();
         ```
       duplicate: |-
         ```
@@ -6524,7 +6755,8 @@ PenpotMgmt:
 
         Example
         ```
-        const file = await penpotMgmt.getFile(penpotMgmt.workspace.fileId!);file.name = 'Checkout';
+        const file = await penpotMgmt.getFile(penpotMgmt.workspace.fileId!);
+        file.name = 'Checkout';
         ```
       openFile: |-
         ```
@@ -6676,7 +6908,8 @@ Context:
 
         Example
         ```
-        const rootShape = context.root;console.log(rootShape);
+        const rootShape = context.root;
+        console.log(rootShape);
         ```
       currentFile: |-
         ```
@@ -6691,7 +6924,8 @@ Context:
 
         Example
         ```
-        const fileData = context.currentFile;console.log(fileData);
+        const fileData = context.currentFile;
+        console.log(fileData);
         ```
       currentPage: |-
         ```
@@ -6702,7 +6936,8 @@ Context:
 
         Example
         ```
-        const currentPage = context.currentPage;console.log(currentPage);
+        const currentPage = context.currentPage;
+        console.log(currentPage);
         ```
       viewport: |-
         ```
@@ -6713,7 +6948,8 @@ Context:
 
         Example
         ```
-        const viewportSettings = context.viewport;console.log(viewportSettings);
+        const viewportSettings = context.viewport;
+        console.log(viewportSettings);
         ```
       flags: |-
         ```
@@ -6730,7 +6966,8 @@ Context:
 
         Example
         ```
-        const historyContext = context.history;console.log(historyContext);
+        const historyContext = context.history;
+        console.log(historyContext);
         ```
       library: |-
         ```
@@ -6741,7 +6978,8 @@ Context:
 
         Example
         ```
-        const libraryContext = context.library;console.log(libraryContext);
+        const libraryContext = context.library;
+        console.log(libraryContext);
         ```
       fonts: |-
         ```
@@ -6752,7 +6990,8 @@ Context:
 
         Example
         ```
-        const fontsContext = context.fonts;console.log(fontsContext);
+        const fontsContext = context.fonts;
+        console.log(fontsContext);
         ```
       currentUser: |-
         ```
@@ -6763,7 +7002,8 @@ Context:
 
         Example
         ```
-        const currentUser = context.currentUser;console.log(currentUser);
+        const currentUser = context.currentUser;
+        console.log(currentUser);
         ```
       activeUsers: |-
         ```
@@ -6774,7 +7014,8 @@ Context:
 
         Example
         ```
-        const activeUsers = context.activeUsers;console.log(activeUsers);
+        const activeUsers = context.activeUsers;
+        console.log(activeUsers);
         ```
       theme: |-
         ```
@@ -6785,7 +7026,8 @@ Context:
 
         Example
         ```
-        const currentTheme = context.theme;console.log(currentTheme);
+        const currentTheme = context.theme;
+        console.log(currentTheme);
         ```
       localStorage: |-
         ```
@@ -6802,7 +7044,8 @@ Context:
 
         Example
         ```
-        const selectedShapes = context.selection;console.log(selectedShapes);
+        const selectedShapes = context.selection;
+        console.log(selectedShapes);
         ```
     Methods:
       shapesColors: |-
@@ -6822,7 +7065,8 @@ Context:
 
         Example
         ```
-        const colors = context.shapesColors(shapes);console.log(colors);
+        const colors = context.shapesColors(shapes);
+        console.log(colors);
         ```
       replaceColor: |-
         ```
@@ -6865,7 +7109,14 @@ Context:
 
         Example
         ```
-        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');console.log(imageData);// to insert the image in a shape we can doconst board = penpot.createBoard();const shape = penpot.createRectangle();board.appendChild(shape);shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        console.log(imageData);
+
+        // to insert the image in a shape we can do
+        const board = penpot.createBoard();
+        const shape = penpot.createRectangle();
+        board.appendChild(shape);
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
         ```
       uploadMediaData: |-
         ```
@@ -6894,7 +7145,8 @@ Context:
 
         Example
         ```
-        const imageData = await context.uploadMediaData('example', imageData, 'image/jpeg');console.log(imageData);
+        const imageData = await context.uploadMediaData('example', imageData, 'image/jpeg');
+        console.log(imageData);
         ```
       group: |-
         ```
@@ -6915,7 +7167,8 @@ Context:
 
         Example
         ```
-        const penpotShapesArray = penpot.selection;penpot.group(penpotShapesArray);
+        const penpotShapesArray = penpot.selection;
+        penpot.group(penpotShapesArray);
         ```
       ungroup: |-
         ```
@@ -6937,7 +7190,11 @@ Context:
 
         Example
         ```
-        const penpotShapesArray = penpot.selection;// We need to make sure that something is selected, and that the selected shape is a groupif (penpotShapesArray.length && penpot.utils.types.isGroup(penpotShapesArray[0])) {  penpot.ungroup(penpotShapesArray[0]);}
+        const penpotShapesArray = penpot.selection;
+        // We need to make sure that something is selected, and that the selected shape is a group
+        if (penpotShapesArray.length && penpot.utils.types.isGroup(penpotShapesArray[0])) {
+          penpot.ungroup(penpotShapesArray[0]);
+        }
         ```
       createRectangle: |-
         ```
@@ -6950,7 +7207,48 @@ Context:
 
         Example
         ```
-        const shape = penpot.createRectangle();// just change the values like thisshape.name = "Example rectangle";// for solid colorshape.fills = [{ fillColor: "#7EFFF5" }];// for linear gradient colorshape.fills = [{ fillColorGradient: {   "type": "linear",   "startX": 0.5,   "startY": 0,   "endX": 0.5,   "endY": 1,   "width": 1,   "stops": [     {       "color": "#003ae9",       "opacity": 1,       "offset": 0     },     {       "color": "#003ae9",       "opacity": 0,       "offset": 1     }   ] }}];// for a image fillconst imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');shape.fills = [{ fillOpacity: 1, fillImage: imageData }];shape.borderRadius = 8;shape.strokes = [ {   strokeColor: "#2e3434",   strokeStyle: "solid",   strokeWidth: 2,   strokeAlignment: "center", },];
+        const shape = penpot.createRectangle();
+        // just change the values like this
+        shape.name = "Example rectangle";
+
+        // for solid color
+        shape.fills = [{ fillColor: "#7EFFF5" }];
+        // for linear gradient color
+        shape.fills = [{
+         fillColorGradient: {
+           "type": "linear",
+           "startX": 0.5,
+           "startY": 0,
+           "endX": 0.5,
+           "endY": 1,
+           "width": 1,
+           "stops": [
+             {
+               "color": "#003ae9",
+               "opacity": 1,
+               "offset": 0
+             },
+             {
+               "color": "#003ae9",
+               "opacity": 0,
+               "offset": 1
+             }
+           ]
+         }
+        }];
+        // for a image fill
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+
+        shape.borderRadius = 8;
+        shape.strokes = [
+         {
+           strokeColor: "#2e3434",
+           strokeStyle: "solid",
+           strokeWidth: 2,
+           strokeAlignment: "center",
+         },
+        ];
         ```
       createBoard: |-
         ```
@@ -6965,7 +7263,16 @@ Context:
 
         Example
         ```
-        const board = penpot.createBoard();// to add grid layoutboard.addGridLayout();// to add flex layoutboard.addFlexLayout();// to create a shape inside the boardconst shape = penpot.createRectangle();board.appendChild(shape);
+        const board = penpot.createBoard();
+
+        // to add grid layout
+        board.addGridLayout();
+        // to add flex layout
+        board.addFlexLayout();
+
+        // to create a shape inside the board
+        const shape = penpot.createRectangle();
+        board.appendChild(shape);
         ```
       createEllipse: |-
         ```
@@ -6978,7 +7285,47 @@ Context:
 
         Example
         ```
-        const shape = penpot.createEllipse();// just change the values like thisshape.name = "Example ellipse";// for solid colorshape.fills = [{ fillColor: "#7EFFF5" }];// for linear gradient colorshape.fills = [{ fillColorGradient: {   "type": "linear",   "startX": 0.5,   "startY": 0,   "endX": 0.5,   "endY": 1,   "width": 1,   "stops": [     {       "color": "#003ae9",       "opacity": 1,       "offset": 0     },     {       "color": "#003ae9",       "opacity": 0,       "offset": 1     }   ] }}];// for an image fillconst imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');shape.fills = [{ fillOpacity: 1, fillImage: imageData }];shape.strokes = [ {   strokeColor: "#2e3434",   strokeStyle: "solid",   strokeWidth: 2,   strokeAlignment: "center", },];
+        const shape = penpot.createEllipse();
+        // just change the values like this
+        shape.name = "Example ellipse";
+
+        // for solid color
+        shape.fills = [{ fillColor: "#7EFFF5" }];
+        // for linear gradient color
+        shape.fills = [{
+         fillColorGradient: {
+           "type": "linear",
+           "startX": 0.5,
+           "startY": 0,
+           "endX": 0.5,
+           "endY": 1,
+           "width": 1,
+           "stops": [
+             {
+               "color": "#003ae9",
+               "opacity": 1,
+               "offset": 0
+             },
+             {
+               "color": "#003ae9",
+               "opacity": 0,
+               "offset": 1
+             }
+           ]
+         }
+        }];
+        // for an image fill
+        const imageData = await context.uploadMediaUrl('example', 'https://example.com/image.jpg');
+        shape.fills = [{ fillOpacity: 1, fillImage: imageData }];
+
+        shape.strokes = [
+         {
+           strokeColor: "#2e3434",
+           strokeStyle: "solid",
+           strokeWidth: 2,
+           strokeAlignment: "center",
+         },
+        ];
         ```
       createPath: |-
         ```
@@ -6991,7 +7338,11 @@ Context:
 
         Example
         ```
-        const path = penpot.createPath();path.name = "My path";// for solid colorpath.fills = [{ fillColor: "#7EFFF5" }];
+        const path = penpot.createPath();
+        path.name = "My path";
+
+        // for solid color
+        path.fills = [{ fillColor: "#7EFFF5" }];
         ```
       createBoolean: |-
         ```
@@ -7080,7 +7431,16 @@ Context:
 
         Example
         ```
-        const board = penpot.createBoard();let text;text = penpot.createText();// just change the values like thistext.growType = 'auto-height';text.fontFamily = 'Work Sans';text.fontSize = '12';text.fills = [{fillColor: '#9f05ff', fillOpacity: 1}];text.strokes = [{strokeOpacity: 1, strokeStyle: 'solid', strokeWidth: 2, strokeColor: '#deabff', strokeAlignment: 'outer'}];board.appendChild(text);
+        const board = penpot.createBoard();
+        let text;
+        text = penpot.createText();
+        // just change the values like this
+        text.growType = 'auto-height';
+        text.fontFamily = 'Work Sans';
+        text.fontSize = '12';
+        text.fills = [{fillColor: '#9f05ff', fillOpacity: 1}];
+        text.strokes = [{strokeOpacity: 1, strokeStyle: 'solid', strokeWidth: 2, strokeColor: '#deabff', strokeAlignment: 'outer'}];
+        board.appendChild(text);
         ```
       generateMarkup: |-
         ```
@@ -7102,7 +7462,8 @@ Context:
 
         Example
         ```
-        const markup = context.generateMarkup(shapes, { type: 'html' });console.log(markup);
+        const markup = context.generateMarkup(shapes, { type: 'html' });
+        console.log(markup);
         ```
       generateStyle: |-
         ```
@@ -7132,7 +7493,8 @@ Context:
 
         Example
         ```
-        const styles = context.generateStyle(shapes, { type: 'css' });console.log(styles);
+        const styles = context.generateStyle(shapes, { type: 'css' });
+        console.log(styles);
         ```
       generateFontFaces: |-
         ```
@@ -7150,7 +7512,8 @@ Context:
 
         Example
         ```
-        const fontfaces = context.generateFontFaces(penpot.selection);console.log(fontfaces);
+        const fontfaces = context.generateFontFaces(penpot.selection);
+        console.log(fontfaces);
         ```
       addListener: |-
         ```
@@ -7177,7 +7540,9 @@ Context:
 
         Example
         ```
-        const listenerId = context.addListener('selectionchange', (event) => {  console.log(event);});
+        const listenerId = context.addListener('selectionchange', (event) => {
+          console.log(event);
+        });
         ```
       removeListener: |-
         ```
@@ -7219,7 +7584,12 @@ Context:
 
         Example
         ```
-        const page = penpot.createPage();page.name = 'New Page';await penpot.openPage(page); // make the new page active firstconst board = penpot.createBoard();board.resize(375, 812);page.root.appendChild(board);
+        const page = penpot.createPage();
+        page.name = 'New Page';
+        await penpot.openPage(page); // make the new page active first
+        const board = penpot.createBoard();
+        board.resize(375, 812);
+        page.root.appendChild(board);
         ```
       openPage: |-
         ```
@@ -7374,7 +7744,8 @@ ContextGeometryUtils:
 
     Example
     ```
-    const centerPoint = geometryUtils.center(shapes);console.log(centerPoint);
+    const centerPoint = geometryUtils.center(shapes);
+    console.log(centerPoint);
     ```
 
     ```
@@ -7406,7 +7777,8 @@ ContextGeometryUtils:
 
         Example
         ```
-        const centerPoint = geometryUtils.center(shapes);console.log(centerPoint);
+        const centerPoint = geometryUtils.center(shapes);
+        console.log(centerPoint);
         ```
 ContextTypesUtils:
   overview: |-
@@ -7417,7 +7789,8 @@ ContextTypesUtils:
 
     Example
     ```
-    const isBoard = typesUtils.isBoard(shape);console.log(isBoard);
+    const isBoard = typesUtils.isBoard(shape);
+    console.log(isBoard);
     ```
 
     ```
@@ -7646,7 +8019,8 @@ ContextUtils:
 
         Example
         ```
-        const centerPoint = penpot.utils.geometry.center(shapes);console.log(centerPoint);
+        const centerPoint = penpot.utils.geometry.center(shapes);
+        console.log(centerPoint);
         ```
       types: |-
         ```
@@ -7658,7 +8032,8 @@ ContextUtils:
 
         Example
         ```
-        const isBoard = utils.types.isBoard(shape);console.log(isBoard);
+        const isBoard = utils.types.isBoard(shape);
+        console.log(isBoard);
         ```
 Cube:
   overview: |-
@@ -7779,7 +8154,7 @@ Ellipse:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -8051,7 +8426,7 @@ Ellipse:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -8361,7 +8736,8 @@ Ellipse:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -8398,7 +8774,8 @@ Ellipse:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -8422,7 +8799,8 @@ Ellipse:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -8468,7 +8846,8 @@ Ellipse:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -8818,6 +9197,11 @@ Ellipse:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -8868,7 +9252,9 @@ EventsMap:
 
     Example
     ```
-    penpot.on('pagechange', (event) => {  console.log(event);});
+    penpot.on('pagechange', (event) => {
+      console.log(event);
+    });
     ```
 
     ```
@@ -9117,7 +9503,8 @@ File:
 
         Example
         ```
-        const errors = file.validate();if (errors.length) console.error(errors);
+        const errors = file.validate();
+        if (errors.length) console.error(errors);
         ```
       getPluginData: |-
         ```
@@ -9138,7 +9525,8 @@ File:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -9175,7 +9563,8 @@ File:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -9199,7 +9588,8 @@ File:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -9245,7 +9635,8 @@ File:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 FileValidationError:
   overview: |-
@@ -10012,7 +10403,10 @@ FontsContext:
 
         Example
         ```
-        const font = fontsContext.findById('font-id');if (font) {  console.log(font.name);}
+        const font = fontsContext.findById('font-id');
+        if (font) {
+          console.log(font.name);
+        }
         ```
       findByName: |-
         ```
@@ -10033,7 +10427,10 @@ FontsContext:
 
         Example
         ```
-        const font = fontsContext.findByName('font-name');if (font) {  console.log(font.name);}
+        const font = fontsContext.findByName('font-name');
+        if (font) {
+          console.log(font.name);
+        }
         ```
       findAllById: |-
         ```
@@ -10054,7 +10451,8 @@ FontsContext:
 
         Example
         ```
-        const fonts = fontsContext.findAllById('font-id');console.log(fonts);
+        const fonts = fontsContext.findAllById('font-id');
+        console.log(fonts);
         ```
       findAllByName: |-
         ```
@@ -10075,7 +10473,8 @@ FontsContext:
 
         Example
         ```
-        const fonts = fontsContext.findAllByName('font-name');console.log(fonts);
+        const fonts = fontsContext.findAllByName('font-name');
+        console.log(fonts);
         ```
 GridLayout:
   overview: |-
@@ -10342,7 +10741,9 @@ GridLayout:
 
         Example
         ```
-        const board = penpot.createBoard();const grid = board.addGridLayout();grid.addRow("flex", 1);
+        const board = penpot.createBoard();
+        const grid = board.addGridLayout();
+        grid.addRow("flex", 1);
         ```
       addRowAtIndex: |-
         ```
@@ -10389,7 +10790,9 @@ GridLayout:
 
         Example
         ```
-        const board = penpot.createBoard();const grid = board.addGridLayout();grid.addColumn('percent', 50);
+        const board = penpot.createBoard();
+        const grid = board.addGridLayout();
+        grid.addColumn('percent', 50);
         ```
       addColumnAtIndex: |-
         ```
@@ -10575,7 +10978,7 @@ Group:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -10618,8 +11021,7 @@ Group:
         tiltOrigin: { x: number; y: number }
         | null;
         tiltHidden: boolean;
-        fills: Fill[]
-        | "mixed";
+        fills: Fill[] | "mixed";
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -10752,7 +11154,8 @@ Group:
 
         Example
         ```
-        group.makeMask();group.maskMode = 'luma-inverted';
+        group.makeMask();
+        group.maskMode = 'luma-inverted';
         ```
       id: |-
         ```
@@ -10878,7 +11281,7 @@ Group:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -11196,7 +11599,10 @@ Group:
 
           Example
           ```
-          const lines = path.makeOffsetLines({ count: 12 });lines.offsetLines = { spacing: 6, outerColor: '#FFD27A', stripeEvery: 3, stripeDim: 0.2 };lines.offsetLines = { accents: [{ line: 5, color: '#FF7A7A', width: 1.5 }] };lines.offsetLines = null;
+          const lines = path.makeOffsetLines({ count: 12 });
+          lines.offsetLines = { spacing: 6, outerColor: '#FFD27A', stripeEvery: 3, stripeDim: 0.2 };
+          lines.offsetLines = { accents: [{ line: 5, color: '#FF7A7A', width: 1.5 }] };
+          lines.offsetLines = null;
           ```
         * ```
           set offsetLines(value: OffsetLinesSettings | null): void
@@ -11292,7 +11698,8 @@ Group:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -11329,7 +11736,8 @@ Group:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -11353,7 +11761,8 @@ Group:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -11399,7 +11808,8 @@ Group:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -11748,6 +12158,11 @@ Group:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       clone: |-
@@ -12326,7 +12741,7 @@ Image:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -12598,7 +13013,7 @@ Image:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -12908,7 +13323,8 @@ Image:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -12945,7 +13361,8 @@ Image:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -12969,7 +13386,8 @@ Image:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -13015,7 +13433,8 @@ Image:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -13364,6 +13783,11 @@ Image:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       clone: |-
@@ -13793,7 +14217,8 @@ Library:
 
         Example
         ```
-        const newColor = penpot.library.local.createColor();console.log(newColor);
+        const newColor = penpot.library.local.createColor();
+        console.log(newColor);
         ```
       createTypography: |-
         ```
@@ -13833,7 +14258,11 @@ Library:
 
         Example
         ```
-        const style = penpot.library.local.createAnimationStyle([  { type: 'fade', duration: 400 },  { type: 'move', duration: 400, offsetY: 40 },]);style.name = 'Card enter';
+        const style = penpot.library.local.createAnimationStyle([
+          { type: 'fade', duration: 400 },
+          { type: 'move', duration: 400, offsetY: 40 },
+        ]);
+        style.name = 'Card enter';
         ```
       createComponent: |-
         ```
@@ -13875,7 +14304,8 @@ Library:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -13912,7 +14342,8 @@ Library:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -13936,7 +14367,8 @@ Library:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -13982,7 +14414,8 @@ Library:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibraryColor:
   overview: |-
@@ -14119,7 +14552,8 @@ LibraryColor:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -14156,7 +14590,8 @@ LibraryColor:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -14180,7 +14615,8 @@ LibraryColor:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -14226,7 +14662,8 @@ LibraryColor:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibraryAnimationStyle:
   overview: |-
@@ -14340,7 +14777,9 @@ LibraryAnimationStyle:
 
         Example
         ```
-        const use = timeline.applyAnimationStyle(card, style, 0);timeline.addKeyframe(card, { property: 'rotation', time: 200, value: 12 });style.updateFromShape(card);
+        const use = timeline.applyAnimationStyle(card, style, 0);
+        timeline.addKeyframe(card, { property: 'rotation', time: 200, value: 12 });
+        style.updateFromShape(card);
         ```
       remove: |-
         ```
@@ -14380,7 +14819,8 @@ LibraryAnimationStyle:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -14417,7 +14857,8 @@ LibraryAnimationStyle:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -14441,7 +14882,8 @@ LibraryAnimationStyle:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -14487,7 +14929,8 @@ LibraryAnimationStyle:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibraryComponent:
   overview: |-
@@ -14587,7 +15030,8 @@ LibraryComponent:
         restore(): void
         ```
 
-        Restores this component if it has been deleted, including its main instance.
+        Restores this component if it has been deleted, including its main instance,
+        in the current file's library.
         Leaves the current page, selection, zoom, and viewport unchanged.
         Requires `library:write` permission. Does nothing if already restored.
 
@@ -14659,7 +15103,8 @@ LibraryComponent:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -14696,7 +15141,8 @@ LibraryComponent:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -14720,7 +15166,8 @@ LibraryComponent:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -14766,7 +15213,8 @@ LibraryComponent:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibraryVariantComponent:
   overview: |-
@@ -14889,7 +15337,8 @@ LibraryVariantComponent:
         restore(): void
         ```
 
-        Restores this component if it has been deleted, including its main instance.
+        Restores this component if it has been deleted, including its main instance,
+        in the current file's library.
         Leaves the current page, selection, zoom, and viewport unchanged.
         Requires `library:write` permission. Does nothing if already restored.
 
@@ -14986,7 +15435,8 @@ LibraryVariantComponent:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -15023,7 +15473,8 @@ LibraryVariantComponent:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -15047,7 +15498,8 @@ LibraryVariantComponent:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -15093,7 +15545,8 @@ LibraryVariantComponent:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibraryElement:
   overview: |-
@@ -15172,7 +15625,8 @@ LibraryElement:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -15209,7 +15663,8 @@ LibraryElement:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -15233,7 +15688,8 @@ LibraryElement:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -15279,7 +15735,8 @@ LibraryElement:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LibrarySummary:
   overview: |-
@@ -15533,7 +15990,8 @@ LibraryTypography:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -15570,7 +16028,8 @@ LibraryTypography:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -15594,7 +16053,8 @@ LibraryTypography:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -15640,7 +16100,8 @@ LibraryTypography:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 LocalStorage:
   overview: |-
@@ -15892,7 +16353,9 @@ PlayToMarker:
 
     Example
     ```
-    const tl = board.timeline;next.addInteraction('click', { type: 'play-to-marker', step: 'next' });first.addInteraction('click', { type: 'play-to-marker', markerId: tl.markers[0].id });
+    const tl = board.timeline;
+    next.addInteraction('click', { type: 'play-to-marker', step: 'next' });
+    first.addInteraction('click', { type: 'play-to-marker', markerId: tl.markers[0].id });
     ```
 
     ```
@@ -16127,7 +16590,8 @@ Page:
 
         Example
         ```
-        const page = penpot.createPage();page.remove();
+        const page = penpot.createPage();
+        page.remove();
         ```
       getShapeById: |-
         ```
@@ -16333,7 +16797,8 @@ Page:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -16370,7 +16835,8 @@ Page:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -16394,7 +16860,8 @@ Page:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -16440,7 +16907,8 @@ Page:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 Path:
   overview: |-
@@ -16483,7 +16951,7 @@ Path:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -16777,7 +17245,7 @@ Path:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -17110,7 +17578,8 @@ Path:
 
         Example
         ```
-        const lines = path.makeOffsetLines({ count: 24, spacing: 4, outerColor: '#FFFFFF' });timeline.setTrimMode(lines, 'in-turn');
+        const lines = path.makeOffsetLines({ count: 24, spacing: 4, outerColor: '#FFFFFF' });
+        timeline.setTrimMode(lines, 'in-turn');
         ```
       getPluginData: |-
         ```
@@ -17131,7 +17600,8 @@ Path:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -17168,7 +17638,8 @@ Path:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -17192,7 +17663,8 @@ Path:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -17238,7 +17710,8 @@ Path:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -17588,6 +18061,11 @@ Path:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -17822,7 +18300,8 @@ PluginData:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -17859,7 +18338,8 @@ PluginData:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -17883,7 +18363,8 @@ PluginData:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -17929,7 +18410,8 @@ PluginData:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
 PreviousScreen:
   overview: |-
@@ -18033,7 +18515,7 @@ Rectangle:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -18305,7 +18787,7 @@ Rectangle:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -18615,7 +19097,8 @@ Rectangle:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -18652,7 +19135,8 @@ Rectangle:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -18676,7 +19160,8 @@ Rectangle:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -18722,7 +19207,8 @@ Rectangle:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -19072,6 +19558,11 @@ Rectangle:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -19181,7 +19672,12 @@ Timeline:
 
     Example
     ```
-    const board = penpot.selection[0];const [title, button] = board.children;const timeline = board.addTimeline({ duration: 1200 });timeline.addKeyframe(title, { property: 'x', time: 0, value: -200 });timeline.addKeyframe(title, { property: 'x', time: 800, value: 40, easing: 'ease-out' });timeline.addAnimation(button, { type: 'fade', start: 600, duration: 400 });
+    const board = penpot.selection[0];
+    const [title, button] = board.children;
+    const timeline = board.addTimeline({ duration: 1200 });
+    timeline.addKeyframe(title, { property: 'x', time: 0, value: -200 });
+    timeline.addKeyframe(title, { property: 'x', time: 800, value: 40, easing: 'ease-out' });
+    timeline.addAnimation(button, { type: 'fade', start: 600, duration: 400 });
     ```
 
     ```
@@ -19368,7 +19864,9 @@ Timeline:
 
         Example
         ```
-        timeline.addKeyframe(shape, { property: 'opacity', time: 0, value: 0 });timeline.addKeyframe(shape, { property: 'opacity', time: 500, value: 1 });timeline.addKeyframe(shape, { property: 'fillColor', time: 500, value: '#ff6600', index: 0 });
+        timeline.addKeyframe(shape, { property: 'opacity', time: 0, value: 0 });
+        timeline.addKeyframe(shape, { property: 'opacity', time: 500, value: 1 });
+        timeline.addKeyframe(shape, { property: 'fillColor', time: 500, value: '#ff6600', index: 0 });
         ```
       addAnimation: |-
         ```
@@ -19390,7 +19888,9 @@ Timeline:
 
         Example
         ```
-        timeline.addAnimation(shape, { type: 'move', start: 0, duration: 400, offsetY: 40 });timeline.addAnimation(shape, { type: 'fade', direction: 'out', start: 1600, duration: 300 });timeline.addAnimation(text, { type: 'fade', duration: 1200, split: 'word', spread: 0.6 });
+        timeline.addAnimation(shape, { type: 'move', start: 0, duration: 400, offsetY: 40 });
+        timeline.addAnimation(shape, { type: 'fade', direction: 'out', start: 1600, duration: 300 });
+        timeline.addAnimation(text, { type: 'fade', duration: 1200, split: 'word', spread: 0.6 });
         ```
       addAnimationStyle: |-
         ```
@@ -19450,7 +19950,10 @@ Timeline:
 
         Example
         ```
-        const [style] = penpot.library.local.animationStyles;board.children.forEach((card, i) => {  timeline.applyAnimationStyle(card, style, i * 80);});
+        const [style] = penpot.library.local.animationStyles;
+        board.children.forEach((card, i) => {
+          timeline.applyAnimationStyle(card, style, i * 80);
+        });
         ```
       copyAnimation: |-
         ```
@@ -19486,7 +19989,9 @@ Timeline:
 
         Example
         ```
-        const [first, ...rest] = board.children;timeline.addAnimationStyle(first, 'slide-up');timeline.copyAnimation(first, rest, { stagger: 80 });
+        const [first, ...rest] = board.children;
+        timeline.addAnimationStyle(first, 'slide-up');
+        timeline.copyAnimation(first, rest, { stagger: 80 });
         ```
       addMarker: |-
         ```
@@ -19505,7 +20010,8 @@ Timeline:
 
         Example
         ```
-        timeline.addMarker({ time: 0, name: 'intro' });timeline.addMarker({ time: 800, name: 'loop' });
+        timeline.addMarker({ time: 0, name: 'intro' });
+        timeline.addMarker({ time: 800, name: 'loop' });
         ```
       addAudioClip: |-
         ```
@@ -19547,7 +20053,10 @@ Timeline:
 
         Example
         ```
-        const response = await fetch('https://example.com/beat.mp3');const data = new Uint8Array(await response.arrayBuffer());const clip = await timeline.addAudioClip('beat.mp3', data, 'audio/mpeg', { start: 500 });clip.fadeOut = 400;
+        const response = await fetch('https://example.com/beat.mp3');
+        const data = new Uint8Array(await response.arrayBuffer());
+        const clip = await timeline.addAudioClip('beat.mp3', data, 'audio/mpeg', { start: 500 });
+        clip.fadeOut = 400;
         ```
       record: |-
         ```
@@ -19577,7 +20086,10 @@ Timeline:
 
         Example
         ```
-        timeline.record(600, [card], () => {  card.y = card.y - 40;  card.opacity = 1;});
+        timeline.record(600, [card], () => {
+          card.y = card.y - 40;
+          card.opacity = 1;
+        });
         ```
       valueAt: |-
         ```
@@ -19659,7 +20171,9 @@ Timeline:
 
         Example
         ```
-        timeline.setOrigin(door, { x: 0, y: 0.5 });timeline.addKeyframe(door, { property: 'scaleX', time: 0, value: 1 });timeline.addKeyframe(door, { property: 'scaleX', time: 600, value: 0 });
+        timeline.setOrigin(door, { x: 0, y: 0.5 });
+        timeline.addKeyframe(door, { property: 'scaleX', time: 0, value: 1 });
+        timeline.addKeyframe(door, { property: 'scaleX', time: 600, value: 0 });
         ```
       trimModeOf: |-
         ```
@@ -19705,7 +20219,9 @@ Timeline:
 
         Example
         ```
-        timeline.setTrimMode(lines, 'in-turn');timeline.addKeyframe(lines, { property: 'trimEnd', time: 0, value: 0 });timeline.addKeyframe(lines, { property: 'trimEnd', time: 1200, value: 1 });
+        timeline.setTrimMode(lines, 'in-turn');
+        timeline.addKeyframe(lines, { property: 'trimEnd', time: 0, value: 0 });
+        timeline.addKeyframe(lines, { property: 'trimEnd', time: 1200, value: 1 });
         ```
       followOf: |-
         ```
@@ -19756,7 +20272,9 @@ Timeline:
 
         Example
         ```
-        timeline.setFollow(badge, { leader: card, delay: 100 });timeline.setFollow(shadow, { leader: button, rotation: false });timeline.setFollow(label, { leader: popIn, from: 'rest' });
+        timeline.setFollow(badge, { leader: card, delay: 100 });
+        timeline.setFollow(shadow, { leader: button, rotation: false });
+        timeline.setFollow(label, { leader: popIn, from: 'rest' });
         ```
       pathFollowOf: |-
         ```
@@ -19807,7 +20325,9 @@ Timeline:
 
         Example
         ```
-        timeline.setPathFollow(car, { path: road, orient: true });timeline.addKeyframe(car, { time: 0, property: 'pathProgress', value: 0, easing: 'ease-in-out' });timeline.addKeyframe(car, { time: 3000, property: 'pathProgress', value: 1 });
+        timeline.setPathFollow(car, { path: road, orient: true });
+        timeline.addKeyframe(car, { time: 0, property: 'pathProgress', value: 0, easing: 'ease-in-out' });
+        timeline.addKeyframe(car, { time: 3000, property: 'pathProgress', value: 1 });
         ```
       linksOf: |-
         ```
@@ -19859,7 +20379,8 @@ Timeline:
 
         Example
         ```
-        timeline.link(wheel, { property: 'rotation', source: car, sourceProperty: 'x', factor: 3.6 });timeline.link(shadow, { property: 'opacity', source: ball, sourceProperty: 'y', factor: 0.004 });
+        timeline.link(wheel, { property: 'rotation', source: car, sourceProperty: 'x', factor: 3.6 });
+        timeline.link(shadow, { property: 'opacity', source: ball, sourceProperty: 'y', factor: 0.004 });
         ```
       unlink: |-
         ```
@@ -19925,7 +20446,8 @@ Timeline:
 
         Example
         ```
-        timeline.wiggle(dot, { property: 'position', frequency: 6, amplitude: 2 });timeline.wiggle(card, { property: 'rotation', frequency: 8, amplitude: 4, start: 1200, end: 1600, fade: 100 });
+        timeline.wiggle(dot, { property: 'position', frequency: 6, amplitude: 2 });
+        timeline.wiggle(card, { property: 'rotation', frequency: 8, amplitude: 4, start: 1200, end: 1600, fade: 100 });
         ```
       unwiggle: |-
         ```
@@ -19990,7 +20512,8 @@ Timeline:
 
         Example
         ```
-        timeline.setIk(hand, { goal: ball });timeline.setIk(foot, { goal: footprint, bend: 'cw', end: 'keep' });
+        timeline.setIk(hand, { goal: ball });
+        timeline.setIk(foot, { goal: footprint, bend: 'cw', end: 'keep' });
         ```
       toCSS: |-
         ```
@@ -20032,7 +20555,10 @@ Timeline:
 
         Example
         ```
-        const motion = board.timeline.toJSON();for (const layer of motion.layers) {  console.log(layer.name, layer.properties.map((p) => p.property));}
+        const motion = board.timeline.toJSON();
+        for (const layer of motion.layers) {
+          console.log(layer.name, layer.properties.map((p) => p.property));
+        }
         ```
       toReact: |-
         ```
@@ -21184,7 +21710,8 @@ LinkProps:
 
         Example
         ```
-        timeline.link(needle, { property: "rotation", source: slider, sourceProperty: "x",                        input: [0, 200], output: [0, 270], easing: "ease-in-out" });
+        timeline.link(needle, { property: "rotation", source: slider, sourceProperty: "x",
+                                input: [0, 200], output: [0, 270], easing: "ease-in-out" });
         ```
       output: |-
         ```
@@ -21210,7 +21737,9 @@ LinkProps:
 
         Example
         ```
-        timeline.link(needle, { property: 'rotation', source: knob, sourceProperty: 'x',  input: [0, 200], output: [0, 270],  easing: { type: 'spring', stiffness: 600, damping: 15, mass: 1 } });
+        timeline.link(needle, { property: 'rotation', source: knob, sourceProperty: 'x',
+          input: [0, 200], output: [0, 270],
+          easing: { type: 'spring', stiffness: 600, damping: 15, mass: 1 } });
         ```
 Ik:
   overview: |-
@@ -21408,8 +21937,8 @@ TimelineExportSettings:
         includeIds?: boolean;
         includeBoundingBox?: boolean;
         outlineText?: boolean;
-        imageFormat?: "png" | "jpg" | "webp";
-        spriteLayout?: "grid" | "row" | "column";
+        imageFormat?: "png" | "webp" | "jpg";
+        spriteLayout?: "row" | "column" | "grid";
         audioFormat?: "wav" | "m4a";
     }
     ```
@@ -21497,7 +22026,7 @@ TimelineExportSettings:
         are outlines anyway. `false` by default.
       imageFormat: |-
         ```
-        imageFormat?: "png" | "jpg" | "webp"
+        imageFormat?: "png" | "webp" | "jpg"
         ```
 
         The pictures of an image sequence: `png` (with transparency), `jpg`
@@ -21506,7 +22035,7 @@ TimelineExportSettings:
         not). `png` by default.
       spriteLayout: |-
         ```
-        spriteLayout?: "grid" | "row" | "column"
+        spriteLayout?: "row" | "column" | "grid"
         ```
 
         How a sprite sheet lays out the frames, from its top left: a `grid`
@@ -21684,7 +22213,8 @@ AudioClip:
 
         Example
         ```
-        const [clip] = board.timeline.audioClips;clip.name = 'Voice-over';
+        const [clip] = board.timeline.audioClips;
+        clip.name = 'Voice-over';
         ```
       sourceDuration: |-
         ```
@@ -22025,7 +22555,8 @@ Keyframe:
 
         Example
         ```
-        keyframe.value = 'M100,0 L200,100 L100,200 L0,100 Z';keyframe.fixedStart = true;
+        keyframe.value = 'M100,0 L200,100 L100,200 L0,100 Z';
+        keyframe.fixedStart = true;
         ```
       easing: |-
         ```
@@ -22350,7 +22881,12 @@ KeyframesStyleEntry:
 
     Example
     ```
-    const wobble = penpot.library.local.createAnimationStyle([  { type: 'keyframes', property: 'rotation', start: 0, duration: 600, keyframes: [    { time: 0, value: 0, easing: 'ease-in-out' }, { time: 200, value: 8, easing: 'ease-in-out' },    { time: 400, value: -8, easing: 'ease-in-out' }, { time: 600, value: 0 },  ] },]);
+    const wobble = penpot.library.local.createAnimationStyle([
+      { type: 'keyframes', property: 'rotation', start: 0, duration: 600, keyframes: [
+        { time: 0, value: 0, easing: 'ease-in-out' }, { time: 200, value: 8, easing: 'ease-in-out' },
+        { time: 400, value: -8, easing: 'ease-in-out' }, { time: 600, value: 0 },
+      ] },
+    ]);
     ```
 
     ```
@@ -22711,7 +23247,7 @@ ShapeBase:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -22754,8 +23290,7 @@ ShapeBase:
         tiltOrigin: { x: number; y: number }
         | null;
         tiltHidden: boolean;
-        fills: Fill[]
-        | "mixed";
+        fills: Fill[] | "mixed";
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -22978,7 +23513,7 @@ ShapeBase:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -23294,7 +23829,8 @@ ShapeBase:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -23331,7 +23867,8 @@ ShapeBase:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -23355,7 +23892,8 @@ ShapeBase:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -23401,7 +23939,8 @@ ShapeBase:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -23751,6 +24290,11 @@ ShapeBase:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -24041,7 +24585,7 @@ SvgRaw:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -24084,8 +24628,7 @@ SvgRaw:
         tiltOrigin: { x: number; y: number }
         | null;
         tiltHidden: boolean;
-        fills: Fill[]
-        | "mixed";
+        fills: Fill[] | "mixed";
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -24302,7 +24845,7 @@ SvgRaw:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -24624,7 +25167,8 @@ SvgRaw:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -24661,7 +25205,8 @@ SvgRaw:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -24685,7 +25230,8 @@ SvgRaw:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -24731,7 +25277,8 @@ SvgRaw:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -25081,6 +25628,11 @@ SvgRaw:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -25155,7 +25707,7 @@ Text:
         constraintsVertical: "center" | "top" | "bottom" | "scale" | "topbottom";
         fixedWhenScrolling: boolean;
         stickyWhenScrolling: boolean;
-        stickyEdge: "top" | "bottom" | "left" | "right" | null;
+        stickyEdge: "left" | "right" | "top" | "bottom" | null;
         stickyOffset: number;
         borderRadius: number;
         borderRadiusTopLeft: number;
@@ -25198,8 +25750,7 @@ Text:
         tiltOrigin: { x: number; y: number }
         | null;
         tiltHidden: boolean;
-        fills: Fill[]
-        | "mixed";
+        fills: Fill[] | "mixed";
         strokes: Stroke[];
         layoutChild?: LayoutChildProperties;
         layoutCell?: LayoutCellProperties;
@@ -25434,7 +25985,7 @@ Text:
         ```
       stickyEdge: |-
         ```
-        stickyEdge: "top" | "bottom" | "left" | "right" | null
+        stickyEdge: "left" | "right" | "top" | "bottom" | null
         ```
 
         The edge of what scrolls a sticky shape (see `stickyWhenScrolling`) it
@@ -25858,7 +26409,8 @@ Text:
 
         Example
         ```
-        const data = shape.getPluginData('exampleKey');console.log(data);
+        const data = shape.getPluginData('exampleKey');
+        console.log(data);
         ```
       setPluginData: |-
         ```
@@ -25895,7 +26447,8 @@ Text:
 
         Example
         ```
-        const keys = shape.getPluginDataKeys();console.log(keys);
+        const keys = shape.getPluginDataKeys();
+        console.log(keys);
         ```
       getSharedPluginData: |-
         ```
@@ -25919,7 +26472,8 @@ Text:
 
         Example
         ```
-        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');console.log(sharedData);
+        const sharedData = shape.getSharedPluginData('exampleNamespace', 'exampleKey');
+        console.log(sharedData);
         ```
       setSharedPluginData: |-
         ```
@@ -25965,7 +26519,8 @@ Text:
 
         Example
         ```
-        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');console.log(sharedKeys);
+        const sharedKeys = shape.getSharedPluginDataKeys('exampleNamespace');
+        console.log(sharedKeys);
         ```
       setParentIndex: |-
         ```
@@ -26315,6 +26870,11 @@ Text:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties (`strokeWidthTop`,
+          `strokeWidthRight`, `strokeWidthBottom`, `strokeWidthLeft`) are only valid on
+          boards and rectangles. Applying one to any other shape raises a validation
+          error. The uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       clone: |-
         ```
@@ -26377,7 +26937,8 @@ Text:
 
         Example
         ```
-        const textRange = textShape.getRange(0, 10);console.log(textRange.characters);
+        const textRange = textShape.getRange(0, 10);
+        console.log(textRange.characters);
         ```
       applyTypography: |-
         ```
@@ -26815,6 +27376,10 @@ TokenBase:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -26955,6 +27520,10 @@ TokenBorderRadius:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -27219,6 +27788,10 @@ TokenShadow:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -27360,6 +27933,10 @@ TokenColor:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -27500,6 +28077,10 @@ TokenDimension:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -27645,6 +28226,10 @@ TokenFontFamilies:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -27785,6 +28370,10 @@ TokenFontSizes:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -27928,6 +28517,10 @@ TokenFontWeights:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -28068,6 +28661,10 @@ TokenLetterSpacing:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -28215,6 +28812,10 @@ TokenDuration:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -28361,6 +28962,10 @@ TokenCubicBezier:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -28546,6 +29151,10 @@ TokenSpring:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -28686,6 +29295,10 @@ TokenNumber:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -28829,6 +29442,10 @@ TokenOpacity:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -28971,6 +29588,10 @@ TokenRotation:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -29111,6 +29732,10 @@ TokenSizing:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -29253,6 +29878,10 @@ TokenSpacing:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -29393,6 +30022,10 @@ TokenBorderWidth:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -29536,6 +30169,10 @@ TokenTextCase:
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
 
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
+
         Returns void
       applyToSelected: |-
         ```
@@ -29677,6 +30314,10 @@ TokenTextDecoration:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -29953,6 +30594,10 @@ TokenTypography:
           several tokens with the same name in different sets, the actual token applied
           and the value set to the attributes will depend on which sets are active
           (and will change if different sets or themes are activated later).
+
+          NOTE that the per-side stroke width properties are only valid on boards and
+          rectangles; applying one to any other shape raises a validation error. The
+          uniform `strokeWidth` property is accepted on every shape.
 
         Returns void
       applyToSelected: |-
@@ -30383,7 +31028,8 @@ User:
 
         Example
         ```
-        const userId = user.id;console.log(userId);
+        const userId = user.id;
+        console.log(userId);
         ```
       name: |-
         ```
@@ -30394,7 +31040,8 @@ User:
 
         Example
         ```
-        const userName = user.name;console.log(userName);
+        const userName = user.name;
+        console.log(userName);
         ```
       avatarUrl: |-
         ```
@@ -30405,7 +31052,8 @@ User:
 
         Example
         ```
-        const avatarUrl = user.avatarUrl;console.log(avatarUrl);
+        const avatarUrl = user.avatarUrl;
+        console.log(avatarUrl);
         ```
       color: |-
         ```
@@ -30416,7 +31064,8 @@ User:
 
         Example
         ```
-        const userColor = user.color;console.log(userColor);
+        const userColor = user.color;
+        console.log(userColor);
         ```
       sessionId: |-
         ```
@@ -30427,7 +31076,8 @@ User:
 
         Example
         ```
-        const sessionId = user.sessionId;console.log(sessionId);
+        const sessionId = user.sessionId;
+        console.log(sessionId);
         ```
 Variants:
   overview: |-
@@ -30673,7 +31323,8 @@ Bounds:
 
     Example
     ```
-    const bounds = { x: 50, y: 50, width: 200, height: 100 };console.log(bounds);
+    const bounds = { x: 50, y: 50, width: 200, height: 100 };
+    console.log(bounds);
     ```
 
     ```
@@ -31580,7 +32231,9 @@ PresetStyleEntry:
 
       Example
       ```
-      style.entries = [  { type: 'fade', start: 0, duration: 150, appliedTokens: { duration: 'motion.fast', easing: 'ease.out' } },];
+      style.entries = [
+        { type: 'fade', start: 0, duration: 150, appliedTokens: { duration: 'motion.fast', easing: 'ease.out' } },
+      ];
       ```
 
     Referenced by: AnimationStyleEntry
@@ -31608,7 +32261,10 @@ Shape:
 
     Example
     ```
-    let shape: Shape;if (penpot.utils.types.isRectangle(shape)) {  console.log(shape.type);}
+    let shape: Shape;
+    if (penpot.utils.types.isRectangle(shape)) {
+      console.log(shape.type);
+    }
     ```
 
     Referenced by: AnimatedCopy, AppliedAnimationStyle, Board, Boolean, Context, ContextGeometryUtils, ContextTypesUtils, Ellipse, EventsMap, FlexLayout, Follow, FollowProps, GridLayout, Group, Ik, IkProps, Image, Interaction, Keyframe, Library, LibraryAnimationStyle, LibraryComponent, LibraryTypography, LibraryVariantComponent, Link, LinkProps, OpenOverlay, OverlayAction, Page, Path, PathFollow, PathFollowProps, Penpot, PresetAnimation, Rectangle, ShapeBase, SvgRaw, Text, Timeline, ToggleOverlay, TokenBase, TokenBorderRadius, TokenBorderWidth, TokenColor, TokenCubicBezier, TokenDimension, TokenDuration, TokenFontFamilies, TokenFontSizes, TokenFontWeights, TokenLetterSpacing, TokenNumber, TokenOpacity, TokenRotation, TokenShadow, TokenSizing, TokenSpacing, TokenSpring, TokenTextCase, TokenTextDecoration, TokenTypography, VariantContainer, Viewport
