@@ -10,6 +10,7 @@
   plan (see `app.common.types.animation/audio-plan`), which the video
   exports carry."
   (:require
+   [app.common.data :as d]
    [app.common.logging :as log]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
@@ -277,11 +278,186 @@
                                         @stage)))))
        loading))))
 
+;; EFFECTS
+;;
+;; The effects of a clip (see `ctau/effect-keys`) are a chain of nodes
+;; of its own in each mix and each voice of live playback: all its parts
+;; go into it, on every cycle of a loop, so its echo and its reverb ring
+;; on past the end of a part, and its compressor evens out the clip as a
+;; whole, not each part of it.
+
+(defn compressor-settings
+  "The compressor of a clip that evens its loudness out by `amount`, 0 to
+  1: from no change at 0 (a ratio of 1) to a ratio of 12 above -36 dB at
+  1, with a make-up gain that brings back half of what it takes off a
+  sound at 0 dB. Threshold and knee in dB, attack and release in s."
+  [amount]
+  (let [threshold (- -6 (* 30 amount))
+        ratio     (+ 1 (* 11 amount))
+        makeup-db (* 0.5 (- threshold) (- 1 (/ 1 ratio)))]
+    {:threshold threshold
+     :ratio ratio
+     :knee 6
+     :attack 0.005
+     :release 0.2
+     :makeup (mth/pow 10 (/ makeup-db 20))}))
+
+(def ^:private max-impulses
+  "How many reverb impulses are kept (see `reverb-impulse`): one of 10 s
+  in stereo at 48 kHz takes about 3.8 MB."
+  4)
+
+(defonce ^:private impulses
+  ;; `[[decay rate] AudioBuffer] ...`, the one made last first
+  (atom []))
+
+(defn- noise
+  "A function of the next sample of white noise, in [-1, 1), from `seed`:
+  a xorshift, the same each time for the same seed."
+  [seed]
+  (let [state (volatile! (bit-or seed 0))]
+    (fn []
+      (let [s (bit-xor @state (bit-shift-left @state 13))
+            s (bit-xor s (unsigned-bit-shift-right s 17))
+            s (bit-xor s (bit-shift-left s 5))]
+        (vreset! state s)
+        (/ s 2147483648)))))
+
+(def ^:private minus-60-db
+  "The natural log of 1/1000, how far a reverb falls in its decay."
+  (js/Math.log 0.001))
+
+(defn reverb-impulse
+  "The impulse response of a reverb of `decay` s at the rate of `ctx`: in
+  each channel its own white noise falling to -60 dB over the decay, the
+  same each time (a convolver scales it to the loudness of the sound).
+  Kept by decay and rate, the last `max-impulses` made."
+  [^js ctx decay]
+  (let [rate (.-sampleRate ctx)
+        key  [decay rate]]
+    (or (some (fn [[k buffer]] (when (= key k) buffer)) @impulses)
+        (let [frames     (max 1 (js/Math.round (* rate decay)))
+              ^js buffer (.createBuffer ctx 2 frames rate)
+              fall       (/ minus-60-db frames)]
+          (dotimes [channel 2]
+            (let [^js data (.getChannelData buffer channel)
+                  next     (noise (+ 0x9e3779b9 channel))]
+              (dotimes [i frames]
+                (aset data i (* (next) (js/Math.exp (* fall i)))))))
+          (swap! impulses #(into [[key buffer]] (take (dec max-impulses)) %))
+          buffer))))
+
+(defonce ^:private warned-no-pan
+  (volatile! false))
+
+(defn- biquad
+  [^js ctx type hz]
+  (let [^js node (.createBiquadFilter ctx)]
+    (set! (.-type node) type)
+    (set! (.. node -frequency -value) hz)
+    ;; no peak at the cut
+    (set! (.. node -Q -value) js/Math.SQRT1_2)
+    node))
+
+(defn- compressor-nodes
+  "`[compressor makeup]` of `amount` (see `compressor-settings`)."
+  [^js ctx amount]
+  (let [{:keys [threshold ratio knee attack release makeup]} (compressor-settings amount)
+        ^js node (.createDynamicsCompressor ctx)
+        ^js gain (.createGain ctx)]
+    (set! (.. node -threshold -value) threshold)
+    (set! (.. node -ratio -value) ratio)
+    (set! (.. node -knee -value) knee)
+    (set! (.. node -attack -value) attack)
+    (set! (.. node -release -value) release)
+    (set! (.. gain -gain -value) makeup)
+    [node gain]))
+
+(defn- panner
+  "A stereo panner at `pan` (-1 to 1), nil where the browser has none
+  (the clip then plays in the middle)."
+  [^js ctx pan]
+  (if (fn? (.-createStereoPanner ctx))
+    (let [^js node (.createStereoPanner ctx)]
+      (set! (.. node -pan -value) pan)
+      node)
+    (do (when-not @warned-no-pan
+          (vreset! warned-no-pan true)
+          (log/warn :hint "no stereo panner in this browser: clips play in the middle"))
+        nil)))
+
+(defn make-effect-chain
+  "The chain of nodes in `ctx` the parts of a clip with `effects` (see
+  `ctau/clip-effects`) go through into `out`: the low cut, the high cut,
+  the compressor and its make-up gain, and the pan, one after the other,
+  and from there the echo (a delay that feeds itself back) and the
+  reverb, each added as loud as its `:mix`. `{:input :nodes :tail-ms}`:
+  the node the parts connect to, the nodes by name (`:low-cut`,
+  `:high-cut`, `:compressor`, `:makeup`, `:pan`, `:echo-delay`,
+  `:echo-feedback`, `:echo-mix`, `:reverb`, `:reverb-mix`, those it has)
+  and how long it sounds on after the clip (see `ctau/effect-tail-ms`)."
+  [^js ctx {:keys [low-cut high-cut compressor pan echo reverb] :as effects} ^js out]
+  (let [^js input         (.createGain ctx)
+        [squeeze makeup] (when (some? compressor) (compressor-nodes ctx compressor))
+        named            (d/without-nils
+                          (cond-> {:input input}
+                            (some? low-cut)    (assoc :low-cut (biquad ctx "highpass" low-cut))
+                            (some? high-cut)   (assoc :high-cut (biquad ctx "lowpass" high-cut))
+                            (some? compressor) (assoc :compressor squeeze :makeup makeup)
+                            (some? pan)        (assoc :pan (panner ctx pan))))
+        line             (into [] (keep named) [:input :low-cut :high-cut :compressor :makeup :pan])
+        ^js dry          (peek line)
+        named            (cond-> named
+                           (some? echo)
+                           (assoc :echo-delay (.createDelay ctx (/ ctau/max-echo-time 1000))
+                                  :echo-feedback (.createGain ctx)
+                                  :echo-mix (.createGain ctx))
+
+                           (some? reverb)
+                           (assoc :reverb (.createConvolver ctx)
+                                  :reverb-mix (.createGain ctx)))]
+    (doseq [[^js from to] (partition 2 1 line)]
+      (.connect from to))
+    (.connect dry out)
+    (when (some? echo)
+      (let [{:keys [time feedback mix]} echo
+            ^js delay (:echo-delay named)
+            ^js back  (:echo-feedback named)
+            ^js wet   (:echo-mix named)]
+        (set! (.. delay -delayTime -value) (/ time 1000))
+        (set! (.. back -gain -value) feedback)
+        (set! (.. wet -gain -value) mix)
+        (.connect dry delay)
+        (.connect delay back)
+        (.connect back delay)
+        (.connect delay wet)
+        (.connect wet out)))
+    (when (some? reverb)
+      (let [{:keys [decay mix]} reverb
+            ^js conv (:reverb named)
+            ^js wet  (:reverb-mix named)]
+        (set! (.-buffer conv) (reverb-impulse ctx decay))
+        (set! (.. wet -gain -value) mix)
+        (.connect dry conv)
+        (.connect conv wet)
+        (.connect wet out)))
+    {:input input
+     :nodes (dissoc named :input)
+     :tail-ms (ctau/effect-tail-ms effects)}))
+
+(defn disconnect-chain
+  "Take the nodes of `chain` (see `make-effect-chain`) out of their
+  context: what is still ringing in it stops."
+  [{:keys [^js input nodes]}]
+  (.disconnect input)
+  (doseq [^js node (vals nodes)]
+    (.disconnect node)))
+
 (defn- schedule-part!
   "Plays `buffer` in the offline context `ctx` as `part` of a plan says
-  (see `mix!`): from `:offset` ms of it, at its `:speed` (so its
-  `:length` ms take `:length` times `:speed` ms of the file)."
-  [^js ctx ^js buffer {:keys [at offset length speed points]}]
+  (see `mix!`), into `out`: from `:offset` ms of it, at its `:speed` (so
+  its `:length` ms take `:length` times `:speed` ms of the file)."
+  [^js ctx ^js buffer {:keys [at offset length speed points]} ^js out]
   (let [^js source (.createBufferSource ctx)
         ^js gain   (.createGain ctx)
         ^js param  (.-gain gain)
@@ -295,7 +471,7 @@
         (.setValueAtTime param value (time ms))
         (.linearRampToValueAtTime param value (time ms))))
     (.connect source gain)
-    (.connect gain (.-destination ctx))
+    (.connect gain out)
     ;; the offset and the length of `start` are in seconds of the file
     (.start source (time 0) (/ offset 1000) (* speed (/ length 1000)))))
 
@@ -304,8 +480,10 @@
   `AudioBuffer` of `length` ms in stereo at `sample-rate`: each part the
   decoded file `load` gives for it (a promise of an `AudioBuffer`), from
   `:offset` ms into the file for `:length` ms, `:at` ms into the mix,
-  through its gain `:points`. A part whose file does not load is left
-  out."
+  through its gain `:points` and the chain of the `:effects` of its clip
+  (one for all the parts of a clip, see `make-effect-chain`), whose echo
+  and reverb ring on to the end of the mix. A part whose file does not
+  load is left out."
   [plan length {:keys [load offline-context]}]
   (if-let [ctor (or offline-context (offline-context-class))]
     (let [frames  (max 1 (js/Math.round (* length (/ sample-rate 1000))))
@@ -320,9 +498,19 @@
                        plan)]
       (p/then (p/all loads)
               (fn [buffers]
-                (doseq [[part buffer] (map vector plan buffers)
-                        :when (some? buffer)]
-                  (schedule-part! ctx buffer part))
+                (let [chains (volatile! {})
+                      ;; where a part goes: the chain of its clip, made
+                      ;; with the first part of it, else the speakers
+                      out    (fn [{:keys [clip-id effects]}]
+                               (if (nil? effects)
+                                 (.-destination ctx)
+                                 (:input (or (get @chains clip-id)
+                                             (get (vswap! chains assoc clip-id
+                                                          (make-effect-chain ctx effects (.-destination ctx)))
+                                                  clip-id)))))]
+                  (doseq [[part buffer] (map vector plan buffers)
+                          :when (some? buffer)]
+                    (schedule-part! ctx buffer part (out part))))
                 (.startRendering ctx))))
     (no-web-audio)))
 

@@ -112,6 +112,151 @@
              (done)))
           (p/catch (fail done))))))
 
+;; EFFECTS
+
+(defn- fake-buffer
+  [channels frames rate]
+  (let [data (mapv (fn [_] (js/Float32Array. frames)) (range channels))]
+    #js {:numberOfChannels channels :length frames :sampleRate rate
+         :getChannelData (fn [i] (nth data i))}))
+
+(defn- fx-context
+  "A fake offline context at `rate` whose nodes are named by their kind
+  and a count, and write down in `wires` each connection, as `[from
+  to]` names (`\"out\"` the speakers), and each disconnection, as `[:off
+  name]`; their params keep the value set."
+  [wires rate]
+  (let [counter (atom 0)
+        param (fn [] #js {:value 0
+                          :setValueAtTime (fn [_ _] nil)
+                          :linearRampToValueAtTime (fn [_ _] nil)})
+        node  (fn [kind & params]
+                (let [n   (str kind "-" (swap! counter inc))
+                      obj #js {:name n}]
+                  (doseq [[k v] (partition 2 params)]
+                    (unchecked-set obj k v))
+                  (set! (.-connect obj) (fn [^js to] (swap! wires conj [n (.-name to)])))
+                  (set! (.-disconnect obj) (fn [] (swap! wires conj [:off n])))
+                  obj))]
+    (fn [_channels _frames _rate]
+      #js {:sampleRate rate
+           :destination #js {:name "out"}
+           :createBufferSource (fn [] (node "source" "playbackRate" (param) "start" (fn [& _] nil)))
+           :createGain (fn [] (node "gain" "gain" (param)))
+           :createBiquadFilter (fn [] (node "filter" "frequency" (param) "Q" (param)))
+           :createDynamicsCompressor (fn [] (node "compressor" "threshold" (param) "ratio" (param)
+                                                  "knee" (param) "attack" (param) "release" (param)))
+           :createStereoPanner (fn [] (node "panner" "pan" (param)))
+           :createDelay (fn [max] (node "delay" "delayTime" (param) "max" max))
+           :createConvolver (fn [] (node "convolver"))
+           :createBuffer fake-buffer
+           :startRendering (fn [] (js/Promise.resolve #js {}))})))
+
+(def ^:private all-effects
+  {:low-cut 120 :high-cut 6000 :compressor 0.5 :pan -0.5
+   :echo {:time 300 :feedback 0.4 :mix 0.35}
+   :reverb {:decay 0.5 :mix 0.3}})
+
+(t/deftest a-chain-runs-through-the-effects-in-order
+  (let [wires (atom [])
+        ^js ctx ((fx-context wires 48000) 2 1 48000)
+        {:keys [^js input nodes tail-ms]} (audio/make-effect-chain ctx all-effects (.-destination ctx))
+        n     #(.-name ^js (get nodes %))]
+    (t/is (= #{[(.-name input) (n :low-cut)]
+               [(n :low-cut) (n :high-cut)]
+               [(n :high-cut) (n :compressor)]
+               [(n :compressor) (n :makeup)]
+               [(n :makeup) (n :pan)]
+               [(n :pan) "out"]
+               [(n :pan) (n :echo-delay)]
+               [(n :echo-delay) (n :echo-feedback)]
+               [(n :echo-feedback) (n :echo-delay)]
+               [(n :echo-delay) (n :echo-mix)]
+               [(n :echo-mix) "out"]
+               [(n :pan) (n :reverb)]
+               [(n :reverb) (n :reverb-mix)]
+               [(n :reverb-mix) "out"]}
+             (set @wires)))
+    (t/is (= ["highpass" 120 "lowpass" 6000]
+             [(.-type (:low-cut nodes)) (.. (:low-cut nodes) -frequency -value)
+              (.-type (:high-cut nodes)) (.. (:high-cut nodes) -frequency -value)]))
+    (t/is (= -0.5 (.. (:pan nodes) -pan -value)))
+    (t/is (= [0.3 0.4 0.35] [(.. (:echo-delay nodes) -delayTime -value)
+                             (.. (:echo-feedback nodes) -gain -value)
+                             (.. (:echo-mix nodes) -gain -value)]))
+    (t/is (= 2 (.. (:echo-delay nodes) -max)) "room for the longest echo")
+    (t/is (= [2 24000] [(.. (:reverb nodes) -buffer -numberOfChannels) (.. (:reverb nodes) -buffer -length)])
+          "a stereo impulse as long as the decay")
+    (t/is (= 0.3 (.. (:reverb-mix nodes) -gain -value)))
+    (t/is (= (ctau/effect-tail-ms all-effects) tail-ms))
+    (t/testing "a chain of a single effect"
+      (reset! wires [])
+      (let [{:keys [^js input nodes]} (audio/make-effect-chain ctx {:pan 1} (.-destination ctx))]
+        (t/is (= [:pan] (keys nodes)))
+        (t/is (= [[(.-name input) (.-name (:pan nodes))] [(.-name (:pan nodes)) "out"]] @wires))))
+    (t/testing "disconnected, nothing of it sounds on"
+      (reset! wires [])
+      (let [chain (audio/make-effect-chain ctx {:pan 1 :reverb {:decay 0.5 :mix 0.3}} (.-destination ctx))]
+        (reset! wires [])
+        (audio/disconnect-chain chain)
+        (t/is (= 4 (count (filter #(= :off (first %)) @wires))) "its input, pan, reverb and its mix")))))
+
+(t/deftest the-compressor-evens-out-by-its-amount
+  (t/is (= {:threshold -6 :ratio 1 :knee 6 :attack 0.005 :release 0.2 :makeup 1}
+           (audio/compressor-settings 0))
+        "no change at 0")
+  (let [{:keys [threshold ratio makeup]} (audio/compressor-settings 1)]
+    (t/is (= [-36 12] [threshold ratio]))
+    (t/is (< 6.6 makeup 6.7) "half of the 33 dB it takes off a sound at 0 dB back"))
+  (let [{:keys [threshold ratio]} (audio/compressor-settings 0.5)]
+    (t/is (= [-21 6.5] [threshold ratio]))))
+
+(defn- rms
+  [^js data from to]
+  (js/Math.sqrt (/ (loop [i from sum 0] (if (< i to) (recur (inc i) (+ sum (* (aget data i) (aget data i)))) sum))
+                   (- to from))))
+
+(t/deftest a-reverb-impulse-falls-60-db-over-its-decay
+  (let [^js ctx      ((fx-context (atom []) 8000) 2 1 8000)
+        ^js impulse  (audio/reverb-impulse ctx 1)
+        ^js left     (.getChannelData impulse 0)
+        ^js right    (.getChannelData impulse 1)
+        frames       (.-length impulse)
+        window       (/ frames 20)
+        fall         (/ (rms left (- frames window) frames) (rms left 0 window))]
+    (t/is (= [2 8000 8000] [(.-numberOfChannels impulse) frames (.-sampleRate impulse)]))
+    (t/is (< 0.0005 fall 0.003) (str "about -60 dB from its first to its last twentieth: " fall))
+    (t/is (not= (aget left 10) (aget right 10)) "each channel its own noise")
+    (t/is (identical? impulse (audio/reverb-impulse ctx 1)) "the same one for the same decay and rate")
+    (let [^js other (audio/reverb-impulse ((fx-context (atom []) 8001) 2 1 8001) 1)]
+      (t/is (not (identical? impulse other)) "another one at another rate")
+      (t/is (= [(aget left 0) (aget right 0)]
+               [(aget (.getChannelData other 0) 0) (aget (.getChannelData other 1) 0)])
+            "from the same noise each time it is made"))))
+
+(t/deftest the-parts-of-a-clip-share-its-chain-in-the-mix
+  (t/async
+    done
+    (let [wires (atom [])
+          plan  [{:clip-id :a :at 0 :offset 0 :length 100 :points [[0 1.0] [100 1.0]] :effects {:reverb {:decay 0.5 :mix 0.3}}}
+                 {:clip-id :b :at 50 :offset 0 :length 100 :points [[0 1.0] [100 1.0]]}
+                 {:clip-id :a :at 1000 :offset 0 :length 100 :points [[0 1.0] [100 1.0]] :effects {:reverb {:decay 0.5 :mix 0.3}}}]]
+      (-> (audio/mix! plan 2000 {:load #(p/resolved #js {:name (name (:clip-id %))})
+                                 :offline-context (fx-context wires 48000)})
+          (p/then
+           (fn [_]
+             (let [sources (into #{} (comp (map first) (filter #(re-find #"^source" (str %)))) @wires)
+                   ;; the gain each source plays into, and where that goes
+                   gains   (into {} (keep (fn [[from to]] (when (contains? sources from) [to from]))) @wires)
+                   outs    (keep (fn [[from to]] (when (contains? gains from) to)) @wires)]
+               (t/is (= 3 (count outs)))
+               (t/is (= 1 (count (filter #(re-find #"^convolver" (str (first %))) @wires)))
+                     "one reverb for the clip")
+               (t/is (= 1 (count (filter #{"out"} outs))) "the part without effects to the speakers")
+               (t/is (= 1 (count (set (remove #{"out"} outs)))) "both parts of the clip into one chain"))
+             (done)))
+          (p/catch (fail done))))))
+
 (t/deftest decoding-takes-no-audio-context
   (t/async
     done
