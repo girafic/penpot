@@ -717,13 +717,62 @@
 
 (defn- sound-key
   "What of `timeline` the scheduled sound depends on: a change of it
-  schedules it again."
+  schedules it again. The effects of its clips are not in it: a change
+  of them changes their chains (see `follow!`)."
   [timeline]
   (let [clips (:audio-clips timeline)]
-    [clips
+    [(d/update-vals clips #(apply dissoc % ctau/effect-keys))
      (:duration timeline)
      (cta/playback-mode timeline)
      (into #{} (comp (map :audio-id) (filter #(contains? @buffers %))) (vals clips))]))
+
+(defn- effects-by-clip
+  "The effects of the clips of `timeline` that have some, by clip id."
+  [timeline]
+  (into {}
+        (keep (fn [[id clip]]
+                (when-let [effects (ctau/clip-effects clip)]
+                  [id effects])))
+        (:audio-clips timeline)))
+
+(defn- chain-shape
+  "What the chain of `effects` is made of (see `make-effect-chain`): the
+  effects it has and the decay of its reverb, whose impulse it holds.
+  Their other values change in place (see `tune-chain`)."
+  [effects]
+  (when (some? effects)
+    [(set (keys effects)) (get-in effects [:reverb :decay])]))
+
+(def ^:private glide-s
+  "How fast, in s (the time constant), an effect glides to a new value
+  while it plays: soon enough to follow a slider, without a click."
+  0.02)
+
+(defn- tune-chain
+  "Glide the nodes of `chain` to the values of `effects`, effects of the
+  same shape it was made of (see `chain-shape`)."
+  [^js ctx {:keys [nodes]} {:keys [low-cut high-cut compressor pan echo reverb]}]
+  (let [now   (.-currentTime ctx)
+        glide (fn [^js param value]
+                (.setTargetAtTime param value now glide-s))]
+    (when (some? low-cut)
+      (glide (.-frequency ^js (:low-cut nodes)) low-cut))
+    (when (some? high-cut)
+      (glide (.-frequency ^js (:high-cut nodes)) high-cut))
+    (when (some? compressor)
+      (let [{:keys [threshold ratio]} (compressor-settings compressor)
+            ^js node (:compressor nodes)]
+        (glide (.-threshold node) threshold)
+        (glide (.-ratio node) ratio)))
+    ;; a browser without a panner has none to tune
+    (when-let [^js node (when (some? pan) (:pan nodes))]
+      (glide (.-pan node) pan))
+    (when (some? echo)
+      (glide (.-delayTime ^js (:echo-delay nodes)) (/ (:time echo) 1000))
+      (glide (.-gain ^js (:echo-feedback nodes)) (:feedback echo))
+      (glide (.-gain ^js (:echo-mix nodes)) (:mix echo)))
+    (when (some? reverb)
+      (glide (.-gain ^js (:reverb-mix nodes)) (:mix reverb)))))
 
 (defn- points-from
   "The gain `points` of a part (`[[ms gain] ...]`, see `cta/audio-plan`)
@@ -745,9 +794,9 @@
   goes into the chain of its clip among `chains` (clip id -> chain, see
   `make-effect-chain`), made with its first part and kept `:until` the
   last one has ended and rung out (s of the context). `{:sources
-  :chains}`: the `[source gain end]` of each part, its end in seconds of
-  the context (a part that fails is left out), and `chains` with those
-  of these parts."
+  :chains}`: the `[source gain end clip-id]` of each part, its end in
+  seconds of the context (a part that fails is left out), and `chains`
+  with those of these parts."
   [^js ctx timeline origin elapsed from to chains]
   (let [current (.-currentTime ctx)
         clips   (:audio-clips timeline)
@@ -786,7 +835,7 @@
                                 (.connect gain (out part (+ start length)))
                                 ;; from where the part is heard now, in seconds of the file
                                 (.start source (+ start late) (+ (/ offset 1000) (* late speed)) (* (- length late) speed))
-                                [source gain (+ start length)])
+                                [source gain (+ start length) clip-id])
                               (catch :default cause
                                 (log/warn :hint "audio clip not played" :clip-id clip-id :cause cause)
                                 nil)))))))
@@ -804,6 +853,7 @@
     (swap! playing assoc voice
            {:sources sources
             :chains chains
+            :effects (effects-by-clip timeline)
             :origin now
             :elapsed elapsed
             :until until
@@ -825,16 +875,49 @@
                         (not (some-> (get @failures audio-id) :at (> since))))]
        (p/catch (load! clip opts) (constantly nil))))))
 
+(defn- follow-effects
+  "Bring the chains of `voice` to the effects of the clips of `timeline`,
+  `expected` ms after the start of its playback: a clip whose effects
+  only change their values glides its chain to them (see `tune-chain`),
+  so a slider can be turned while it plays; one whose chain takes other
+  nodes (an effect on or off, another decay of its reverb) plays again
+  from there through a new one, the other clips as they were."
+  [^js ctx voice timeline expected]
+  (let [{:keys [effects chains sources origin elapsed until]} (get @playing voice)
+        now-effects (effects-by-clip timeline)]
+    (when (not= effects now-effects)
+      (let [ids   (into (set (keys effects)) (keys now-effects))
+            again (into #{} (filter #(not= (chain-shape (get effects %)) (chain-shape (get now-effects %)))) ids)]
+        (doseq [id    ids
+                :let  [chain (get chains id)]
+                :when (and (some? chain)
+                           (not (contains? again id))
+                           (not= (get effects id) (get now-effects id)))]
+          (tune-chain ctx chain (get now-effects id)))
+        (if (empty? again)
+          (swap! playing assoc-in [voice :effects] now-effects)
+          (let [[gone kept] ((juxt filter remove) #(contains? again (nth % 3)) sources)]
+            (run! stop! gone)
+            (run! disconnect-chain (keep #(get chains %) again))
+            (let [only (update timeline :audio-clips select-keys again)
+                  {more :sources chains :chains}
+                  (schedule! ctx only origin elapsed expected until (apply dissoc chains again))]
+              (swap! playing update voice assoc
+                     :sources (into (vec kept) more)
+                     :chains chains
+                     :effects now-effects))))))))
+
 (defn follow!
   "Keep the sound of `timeline` with its picture, which shows `time` going
   in `direction` (1, or -1 on the way back of ping-pong), playing or not
   (`playing?`): call it at each frame shown and at each move of the
   playhead. Sound starts again where the picture is when it is off it by
   more than `tolerance`, when the direction changes, or when the clips
-  or the files loaded of them change; steady playback, loops and the
-  turns of ping-pong included, only schedule more of it (see
-  `lookahead`). Silent without a running context (see `unlock!`). Each
-  `voice` follows its own timeline; without one, the main voice."
+  (but their effects, see `follow-effects`) or the files loaded of them
+  change; steady playback, loops and the turns of ping-pong included,
+  only schedule more of it (see `lookahead`). Silent without a running
+  context (see `unlock!`). Each `voice` follows its own timeline;
+  without one, the main voice."
   ([timeline time direction playing?]
    (follow! ::main timeline time direction playing?))
   ([voice timeline time direction playing?]
@@ -854,18 +937,21 @@
                (> (mth/abs (- shown time)) tolerance))
            (start! ctx voice timeline time direction now)
 
-           (< (- until expected) lookahead)
-           (let [current      (.-currentTime ctx)
-                 {:keys [sources chains]} (get @playing voice)
-                 [done going] ((juxt filter remove) #(< (nth % 2) current) sources)
-                 {more :sources chains :chains} (schedule! ctx timeline origin elapsed until (+ until window) chains)
-                 ;; the chains rung out with no part to come, once the
-                 ;; next parts are in theirs
-                 [rung kept]  ((juxt filter remove) #(< (:until (val %)) current) chains)]
-             ;; the parts heard to their end are let go
-             (run! release! done)
-             (run! (comp disconnect-chain val) rung)
-             (swap! playing update voice assoc
-                    :sources (into (vec going) more)
-                    :chains (into {} kept)
-                    :until (+ until window)))))))))
+           :else
+           (do
+             (follow-effects ctx voice timeline expected)
+             (when (< (- until expected) lookahead)
+               (let [current      (.-currentTime ctx)
+                     {:keys [sources chains]} (get @playing voice)
+                     [done going] ((juxt filter remove) #(< (nth % 2) current) sources)
+                     {more :sources chains :chains} (schedule! ctx timeline origin elapsed until (+ until window) chains)
+                     ;; the chains rung out with no part to come, once the
+                     ;; next parts are in theirs
+                     [rung kept]  ((juxt filter remove) #(< (:until (val %)) current) chains)]
+                 ;; the parts heard to their end are let go
+                 (run! release! done)
+                 (run! (comp disconnect-chain val) rung)
+                 (swap! playing update voice assoc
+                        :sources (into (vec going) more)
+                        :chains (into {} kept)
+                        :until (+ until window)))))))))))

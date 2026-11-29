@@ -358,7 +358,8 @@
   (swap! log conj [:make kind])
   (let [node #js {:connect (fn [_]) :disconnect (fn [] (swap! log conj [:off kind]))}]
     (doseq [param params]
-      (unchecked-set node param #js {:value 0}))
+      (unchecked-set node param #js {:value 0
+                                     :setTargetAtTime (fn [value _ _] (swap! log conj [:glide kind param value]))}))
     node))
 
 (defn- live-context
@@ -388,7 +389,8 @@
                                   (when (neg? time)
                                     (throw (js/RangeError. "The time must be non-negative")))
                                   (swap! log conj [kind value time])))]
-                     #js {:gain #js {:setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)}
+                     #js {:gain #js {:setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)
+                                     :setTargetAtTime (fn [value _ _] (swap! log conj [:glide "gain" "gain" value]))}
                           :connect (fn [_])
                           :disconnect (fn [])}))
                  :sampleRate 48000
@@ -555,6 +557,77 @@
     (t/is (= 1 (off log "delay")) "let go once the echo has died away")
     (audio/stop-all!)
     (t/is (= 1 (off log "delay")) "and not again")
+    (audio/use-context! nil)))
+
+(defn- glides [log] (filterv #(= :glide (first %)) @log))
+
+(t/deftest an-effect-turned-while-it-plays-glides-in-place
+  (let [clock (atom 10.0)
+        log   (atom [])
+        beat  (decoded "beat" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback :loop})
+                  (with-clip beat :duration 500 :pan 0.5 :echo {:time 300 :feedback 0.4 :mix 0.35}))
+        id    (-> tl :audio-clips keys first)
+        play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (play tl 10.0 0)
+    (reset! log [])
+    (let [tuned (ctau/set-audio-clip-effects tl id {:pan -0.5 :echo {:mix 0.6 :time 500}})]
+      (play tuned 10.1 100)
+      (t/is (= [[] [] []] [(starts log) (stops log) (filterv #(= :make (first %)) @log)])
+            "nothing starts again, no chain is made")
+      (t/is (= #{[:glide "panner" "pan" -0.5] [:glide "delay" "delayTime" 0.5]
+                 [:glide "gain" "gain" 0.6] [:glide "gain" "gain" 0.4]}
+               (set (glides log))))
+      (reset! log [])
+      (play tuned 10.2 200)
+      (t/is (empty? (glides log)) "once"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest an-effect-turned-on-plays-its-clip-again-through-a-new-chain
+  (let [clock (atom 10.0)
+        log   (atom [])
+        a     (decoded "a" 4000)
+        b     (decoded "b" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                  (with-clip a :duration 2000 :pan 0.5)
+                  (with-clip b :duration 2000))
+        id    (some (fn [[id clip]] (when (= a (:audio-id clip)) id)) (:audio-clips tl))
+        play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (play tl 10.0 0)
+    (reset! log [])
+    (let [echoed (ctau/set-audio-clip-effects tl id {:echo {:mix 0.5}})]
+      (play echoed 10.5 500)
+      (t/is (= [[:stop "a"]] (stops log)) "only the clip whose chain changes")
+      (t/is (= [[:start "a" 10.5 0.5 1.5]] (starts log)) "from where it is")
+      (t/is (= [1 1 1] [(off log "panner") (made log "panner") (made log "delay")]) "through a new chain")
+      (reset! log [])
+      (let [plain (ctau/set-audio-clip-effects echoed id {:pan nil :echo nil})]
+        (play plain 10.6 600)
+        (t/is (= [[[:stop "a"]] [[:start "a" 10.6 0.6 1.4]]] [(stops log) (starts log)]))
+        (t/is (= [1 1 0] [(off log "panner") (off log "delay") (made log "panner")])
+              "without effects, straight to the speakers again")))
+    (t/testing "another reverb decay is another chain"
+      (let [tl  (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                    (with-clip a :duration 2000 :reverb {:decay 1 :mix 0.3}))
+            id  (-> tl :audio-clips keys first)]
+        (audio/stop-all!)
+        (play tl 11.0 0)
+        (reset! log [])
+        (play (ctau/set-audio-clip-effects tl id {:reverb {:mix 0.5}}) 11.1 100)
+        (t/is (= [0 [[:glide "gain" "gain" 0.5]]] [(count (starts log)) (glides log)]) "its mix glides")
+        (reset! log [])
+        (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.2 200)
+        (t/is (= [1 1 1] [(count (starts log)) (off log "convolver") (made log "convolver")]))))
+    (t/testing "other edits of a clip start the sound again"
+      (audio/stop-all!)
+      (play tl 12.0 0)
+      (reset! log [])
+      (play (ctau/set-audio-clip-volume tl id 0.5) 12.1 100)
+      (t/is (= 2 (count (stops log))) "both clips"))
+    (audio/stop-all!)
     (audio/use-context! nil)))
 
 (t/deftest each-voice-has-its-own-chains
