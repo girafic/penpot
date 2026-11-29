@@ -165,8 +165,7 @@
     (t/is (= #{[(.-name input) (n :low-cut)]
                [(n :low-cut) (n :high-cut)]
                [(n :high-cut) (n :compressor)]
-               [(n :compressor) (n :makeup)]
-               [(n :makeup) (n :pan)]
+               [(n :compressor) (n :pan)]
                [(n :pan) "out"]
                [(n :pan) (n :echo-delay)]
                [(n :echo-delay) (n :echo-feedback)]
@@ -202,14 +201,11 @@
         (t/is (= 4 (count (filter #(= :off (first %)) @wires))) "its input, pan, reverb and its mix")))))
 
 (t/deftest the-compressor-evens-out-by-its-amount
-  (t/is (= {:threshold -6 :ratio 1 :knee 6 :attack 0.005 :release 0.2 :makeup 1}
+  (t/is (= {:threshold -6 :ratio 1 :knee 6 :attack 0.005 :release 0.2}
            (audio/compressor-settings 0))
         "no change at 0")
-  (let [{:keys [threshold ratio makeup]} (audio/compressor-settings 1)]
-    (t/is (= [-36 12] [threshold ratio]))
-    (t/is (< 6.6 makeup 6.7) "half of the 33 dB it takes off a sound at 0 dB back"))
-  (let [{:keys [threshold ratio]} (audio/compressor-settings 0.5)]
-    (t/is (= [-21 6.5] [threshold ratio]))))
+  (t/is (= [-36 12] ((juxt :threshold :ratio) (audio/compressor-settings 1))))
+  (t/is (= [-21 6.5] ((juxt :threshold :ratio) (audio/compressor-settings 0.5)))))
 
 (defn- rms
   [^js data from to]

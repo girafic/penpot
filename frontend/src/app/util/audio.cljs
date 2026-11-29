@@ -289,18 +289,15 @@
 (defn compressor-settings
   "The compressor of a clip that evens its loudness out by `amount`, 0 to
   1: from no change at 0 (a ratio of 1) to a ratio of 12 above -36 dB at
-  1, with a make-up gain that brings back half of what it takes off a
-  sound at 0 dB. Threshold and knee in dB, attack and release in s."
+  1. Threshold and knee in dB, attack and release in s. The compressor of
+  Web Audio brings the sound back up itself (its make-up gain, from what
+  it takes off a full-scale sound), so nothing else does."
   [amount]
-  (let [threshold (- -6 (* 30 amount))
-        ratio     (+ 1 (* 11 amount))
-        makeup-db (* 0.5 (- threshold) (- 1 (/ 1 ratio)))]
-    {:threshold threshold
-     :ratio ratio
-     :knee 6
-     :attack 0.005
-     :release 0.2
-     :makeup (mth/pow 10 (/ makeup-db 20))}))
+  {:threshold (- -6 (* 30 amount))
+   :ratio (+ 1 (* 11 amount))
+   :knee 6
+   :attack 0.005
+   :release 0.2})
 
 (def ^:private max-impulses
   "How many reverb impulses are kept (see `reverb-impulse`): one of 10 s
@@ -359,19 +356,17 @@
     (set! (.. node -Q -value) js/Math.SQRT1_2)
     node))
 
-(defn- compressor-nodes
-  "`[compressor makeup]` of `amount` (see `compressor-settings`)."
+(defn- compressor-node
+  "A compressor of `amount` (see `compressor-settings`)."
   [^js ctx amount]
-  (let [{:keys [threshold ratio knee attack release makeup]} (compressor-settings amount)
-        ^js node (.createDynamicsCompressor ctx)
-        ^js gain (.createGain ctx)]
+  (let [{:keys [threshold ratio knee attack release]} (compressor-settings amount)
+        ^js node (.createDynamicsCompressor ctx)]
     (set! (.. node -threshold -value) threshold)
     (set! (.. node -ratio -value) ratio)
     (set! (.. node -knee -value) knee)
     (set! (.. node -attack -value) attack)
     (set! (.. node -release -value) release)
-    (set! (.. gain -gain -value) makeup)
-    [node gain]))
+    node))
 
 (defn- panner
   "A stereo panner at `pan` (-1 to 1), nil where the browser has none
@@ -389,23 +384,22 @@
 (defn make-effect-chain
   "The chain of nodes in `ctx` the parts of a clip with `effects` (see
   `ctau/clip-effects`) go through into `out`: the low cut, the high cut,
-  the compressor and its make-up gain, and the pan, one after the other,
+  the compressor and the pan, one after the other,
   and from there the echo (a delay that feeds itself back) and the
   reverb, each added as loud as its `:mix`. `{:input :nodes :tail-ms}`:
   the node the parts connect to, the nodes by name (`:low-cut`,
-  `:high-cut`, `:compressor`, `:makeup`, `:pan`, `:echo-delay`,
+  `:high-cut`, `:compressor`, `:pan`, `:echo-delay`,
   `:echo-feedback`, `:echo-mix`, `:reverb`, `:reverb-mix`, those it has)
   and how long it sounds on after the clip (see `ctau/effect-tail-ms`)."
   [^js ctx {:keys [low-cut high-cut compressor pan echo reverb] :as effects} ^js out]
   (let [^js input         (.createGain ctx)
-        [squeeze makeup] (when (some? compressor) (compressor-nodes ctx compressor))
         named            (d/without-nils
                           (cond-> {:input input}
                             (some? low-cut)    (assoc :low-cut (biquad ctx "highpass" low-cut))
                             (some? high-cut)   (assoc :high-cut (biquad ctx "lowpass" high-cut))
-                            (some? compressor) (assoc :compressor squeeze :makeup makeup)
+                            (some? compressor) (assoc :compressor (compressor-node ctx compressor))
                             (some? pan)        (assoc :pan (panner ctx pan))))
-        line             (into [] (keep named) [:input :low-cut :high-cut :compressor :makeup :pan])
+        line             (into [] (keep named) [:input :low-cut :high-cut :compressor :pan])
         ^js dry          (peek line)
         named            (cond-> named
                            (some? echo)
