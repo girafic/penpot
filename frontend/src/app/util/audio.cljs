@@ -528,10 +528,11 @@
   (atom nil))
 
 (defonce ^:private playing
-  ;; what each voice plays: voice -> `{:sources :origin :elapsed :until
-  ;; :key}`, the parts of the clips heard from the audible time `:origin`
-  ;; (ms) on, when playback was `:elapsed` ms from its start, scheduled
-  ;; until `:until` ms of it
+  ;; what each voice plays: voice -> `{:sources :chains :origin :elapsed
+  ;; :until :key}`, the parts of the clips heard from the audible time
+  ;; `:origin` (ms) on, when playback was `:elapsed` ms from its start,
+  ;; scheduled until `:until` ms of it, and the effect chains of their
+  ;; clips by clip id (see `schedule!`)
   (atom {}))
 
 (def ^:private tolerance
@@ -671,13 +672,17 @@
 
 (defn- stop-voice!
   [voice]
-  (run! stop! (:sources (get @playing voice)))
+  (let [{:keys [sources chains]} (get @playing voice)]
+    (run! stop! sources)
+    (run! disconnect-chain (vals chains)))
   (swap! playing dissoc voice))
 
 (defn stop-all!
-  "Stop all the sound of live playback, of every voice."
+  "Stop all the sound of live playback, of every voice, and what rings on
+  of their effects."
   []
   (run! stop! (mapcat :sources (vals @playing)))
+  (run! disconnect-chain (mapcat (comp vals :chains) (vals @playing)))
   (reset! playing {}))
 
 (defn- playing-ids
@@ -742,40 +747,57 @@
   start of its playback, which is heard `elapsed` ms from its start at
   the audible time `origin` (ms): what can still be heard of each, on
   the time of the context, never before it (the audible time is behind
-  it, before 0 as the context starts). The `[source gain end]` of each,
-  its end in seconds of the context; a part that fails is left out."
-  [^js ctx timeline origin elapsed from to]
+  it, before 0 as the context starts). A part of a clip with effects
+  goes into the chain of its clip among `chains` (clip id -> chain, see
+  `make-effect-chain`), made with its first part and kept `:until` the
+  last one has ended and rung out (s of the context). `{:sources
+  :chains}`: the `[source gain end]` of each part, its end in seconds of
+  the context (a part that fails is left out), and `chains` with those
+  of these parts."
+  [^js ctx timeline origin elapsed from to chains]
   (let [current (.-currentTime ctx)
-        clips   (:audio-clips timeline)]
-    (into []
-          (keep (fn [{:keys [clip-id at offset length speed points]}]
-                  (when-let [^js buffer (get @buffers (:audio-id (get clips clip-id)))]
-                    (let [start  (/ (+ origin (- (+ from at) elapsed)) 1000)
-                          late   (max 0 (- current start))
-                          length (/ length 1000)
-                          speed  (or speed 1)]
-                      (when (< late length)
-                        (try
-                          (let [^js source (.createBufferSource ctx)
-                                ^js gain   (.createGain ctx)
-                                ^js param  (.-gain gain)]
-                            (set! (.-buffer source) buffer)
-                            (set! (.. source -playbackRate -value) speed)
-                            ;; the gain from where the part is heard now
-                            (doseq [[i [ms value]] (map-indexed vector (points-from points (* late 1000)))]
-                              (let [at (max current (+ start (/ ms 1000)))]
-                                (if (zero? i)
-                                  (.setValueAtTime param value at)
-                                  (.linearRampToValueAtTime param value at))))
-                            (.connect source gain)
-                            (.connect gain (.-destination ctx))
-                            ;; from where the part is heard now, in seconds of the file
-                            (.start source (+ start late) (+ (/ offset 1000) (* late speed)) (* (- length late) speed))
-                            [source gain (+ start length)])
-                          (catch :default cause
-                            (log/warn :hint "audio clip not played" :clip-id clip-id :cause cause)
-                            nil)))))))
-          (cta/audio-plan timeline from (- to from)))))
+        clips   (:audio-clips timeline)
+        chains  (volatile! chains)
+        ;; where a part that ends at `end` (s) goes
+        out     (fn [{:keys [clip-id effects]} end]
+                  (if (nil? effects)
+                    (.-destination ctx)
+                    (let [chain (or (get @chains clip-id)
+                                    (make-effect-chain ctx effects (.-destination ctx)))
+                          until (+ end (/ (:tail-ms chain) 1000))]
+                      (vswap! chains assoc clip-id (update chain :until #(max (or % 0) until)))
+                      (:input chain))))
+        sources
+        (into []
+              (keep (fn [{:keys [clip-id at offset length speed points] :as part}]
+                      (when-let [^js buffer (get @buffers (:audio-id (get clips clip-id)))]
+                        (let [start  (/ (+ origin (- (+ from at) elapsed)) 1000)
+                              late   (max 0 (- current start))
+                              length (/ length 1000)
+                              speed  (or speed 1)]
+                          (when (< late length)
+                            (try
+                              (let [^js source (.createBufferSource ctx)
+                                    ^js gain   (.createGain ctx)
+                                    ^js param  (.-gain gain)]
+                                (set! (.-buffer source) buffer)
+                                (set! (.. source -playbackRate -value) speed)
+                                ;; the gain from where the part is heard now
+                                (doseq [[i [ms value]] (map-indexed vector (points-from points (* late 1000)))]
+                                  (let [at (max current (+ start (/ ms 1000)))]
+                                    (if (zero? i)
+                                      (.setValueAtTime param value at)
+                                      (.linearRampToValueAtTime param value at))))
+                                (.connect source gain)
+                                (.connect gain (out part (+ start length)))
+                                ;; from where the part is heard now, in seconds of the file
+                                (.start source (+ start late) (+ (/ offset 1000) (* late speed)) (* (- length late) speed))
+                                [source gain (+ start length)])
+                              (catch :default cause
+                                (log/warn :hint "audio clip not played" :clip-id clip-id :cause cause)
+                                nil)))))))
+              (cta/audio-plan timeline from (- to from)))]
+    {:sources sources :chains @chains}))
 
 (defn- start!
   "Play with `voice` the sound of `timeline` from the audible time `now`,
@@ -783,9 +805,11 @@
   [^js ctx voice timeline time direction now]
   (stop-voice! voice)
   (let [elapsed (elapsed-at timeline time direction)
-        until   (+ elapsed window)]
+        until   (+ elapsed window)
+        {:keys [sources chains]} (schedule! ctx timeline now elapsed elapsed until {})]
     (swap! playing assoc voice
-           {:sources (schedule! ctx timeline now elapsed elapsed until)
+           {:sources sources
+            :chains chains
             :origin now
             :elapsed elapsed
             :until until
@@ -838,9 +862,16 @@
 
            (< (- until expected) lookahead)
            (let [current      (.-currentTime ctx)
-                 [done going] ((juxt filter remove) #(< (nth % 2) current) (:sources (get @playing voice)))]
+                 {:keys [sources chains]} (get @playing voice)
+                 [done going] ((juxt filter remove) #(< (nth % 2) current) sources)
+                 {more :sources chains :chains} (schedule! ctx timeline origin elapsed until (+ until window) chains)
+                 ;; the chains rung out with no part to come, once the
+                 ;; next parts are in theirs
+                 [rung kept]  ((juxt filter remove) #(< (:until (val %)) current) chains)]
              ;; the parts heard to their end are let go
              (run! release! done)
+             (run! (comp disconnect-chain val) rung)
              (swap! playing update voice assoc
-                    :sources (into (vec going) (schedule! ctx timeline origin elapsed until (+ until window)))
+                    :sources (into (vec going) more)
+                    :chains (into {} kept)
                     :until (+ until window)))))))))

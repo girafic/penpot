@@ -355,10 +355,21 @@
 
 ;; LIVE PLAYBACK
 
+(defn- effect-node
+  "A node of an effect of `kind` with the AudioParams `params`: made and
+  disconnected, it says so in `log` (`[:make kind]`, `[:off kind]`)."
+  [log kind & params]
+  (swap! log conj [:make kind])
+  (let [node #js {:connect (fn [_]) :disconnect (fn [] (swap! log conj [:off kind]))}]
+    (doseq [param params]
+      (unchecked-set node param #js {:value 0}))
+    node))
+
 (defn- live-context
   "A fake running `AudioContext` whose current time (s) is `clock`, an
   atom: the sources started and stopped in it go to `log`, and the gains
-  set (`:set`, `:ramp`), which take no time before 0 (as browsers)."
+  set (`:set`, `:ramp`), which take no time before 0 (as browsers), and
+  the nodes of effects made and disconnected (see `effect-node`)."
   [clock log & {:keys [output-latency] :or {output-latency 0}}]
   (let [ctx #js {:state "running"
                  :outputLatency output-latency
@@ -383,7 +394,14 @@
                                   (swap! log conj [kind value time])))]
                      #js {:gain #js {:setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)}
                           :connect (fn [_])
-                          :disconnect (fn [])}))}]
+                          :disconnect (fn [])}))
+                 :sampleRate 48000
+                 :createBuffer fake-buffer
+                 :createBiquadFilter (fn [] (effect-node log "filter" "frequency" "Q"))
+                 :createDynamicsCompressor (fn [] (effect-node log "compressor" "threshold" "ratio" "knee" "attack" "release"))
+                 :createStereoPanner (fn [] (effect-node log "panner" "pan"))
+                 :createDelay (fn [_] (effect-node log "delay" "delayTime"))
+                 :createConvolver (fn [] (effect-node log "convolver"))}]
     (js/Object.defineProperty ctx "currentTime" #js {:get (fn [] @clock)})
     ctx))
 
@@ -496,6 +514,66 @@
     (t/is (= [[:stop "beat"]] (stops log)) "one voice stops, the other plays")
     (audio/stop-all!)
     (t/is (= [[:stop "beat"] [:stop "song"]] (stops log)) "all of them")
+    (audio/use-context! nil)))
+
+(defn- made [log kind] (count (filter #(= [:make kind] %) @log)))
+(defn- off [log kind] (count (filter #(= [:off kind] %) @log)))
+
+(t/deftest a-clip-keeps-one-chain-of-effects-while-it-plays
+  (let [clock (atom 10.0)
+        log   (atom [])
+        beat  (decoded "beat" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback :loop})
+                  (with-clip beat :duration 500 :pan 0.5))
+        play  (fn [s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (play 10.0 0)
+    (t/is (= [4 1] [(count (starts log)) (made log "panner")]) "four loops ahead through one chain")
+    (play 12.6 600)
+    (t/is (= [8 1 0] [(count (starts log)) (made log "panner") (off log "panner")])
+          "the next loops go into the same chain")
+    (audio/follow! tl 600 1 false)
+    (t/is (= 1 (off log "panner")) "a stop takes it out")
+    (t/testing "an edit of the clips makes it again"
+      (reset! log [])
+      (play 13.0 0)
+      (audio/follow! (with-clip tl beat :start 300) 0 1 true)
+      (t/is (= [2 1] [(made log "panner") (off log "panner")])))
+    (audio/stop-all!)
+    (t/is (= 2 (off log "panner")) "all of them")
+    (audio/use-context! nil)))
+
+(t/deftest a-chain-goes-once-its-clip-has-rung-out
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                  (with-clip song :duration 500 :echo {:time 300 :feedback 0 :mix 0.5}))
+        play  (fn [s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (play 10.0 0)
+    (t/is (= 1 (made log "delay")))
+    (play 10.6 600)
+    (t/is (= 0 (off log "delay")) "it rings on after its clip")
+    (play 12.6 2600)
+    (t/is (= 1 (off log "delay")) "let go once the echo has died away")
+    (audio/stop-all!)
+    (t/is (= 1 (off log "delay")) "and not again")
+    (audio/use-context! nil)))
+
+(t/deftest each-voice-has-its-own-chains
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        board (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song :pan -1)
+        copy  (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song :pan -1)]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! board 0 1 true)
+    (audio/follow! :copy copy 0 1 true)
+    (t/is (= 2 (made log "panner")))
+    (audio/follow! :copy copy 0 1 false)
+    (t/is (= 1 (off log "panner")) "one voice stops, the other one plays on")
+    (audio/stop-all!)
     (audio/use-context! nil)))
 
 (t/deftest the-way-back-of-ping-pong-is-heard-as-silence
