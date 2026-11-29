@@ -6348,6 +6348,86 @@ export interface AudioClip {
   fadeOut: number;
 
   /**
+   * Where it sounds, from -1 (all left) to 1 (all right); 0, the middle,
+   * by default. Its sound goes through its effects in this order: the low
+   * cut, the high cut, the compressor and the pan, then the echo and the
+   * reverb are added. They sound the same while the timeline plays and in
+   * the exports with sound.
+   *
+   * @example
+   * ```js
+   * const [clip] = board.timeline.audioClips;
+   * clip.pan = -0.5;
+   * ```
+   */
+  pan: number;
+
+  /**
+   * The low cut: below this frequency, in Hz (20 to 2000), the bass goes.
+   * Null, the default, for none.
+   *
+   * @example
+   * ```js
+   * clip.lowCut = 300;
+   * clip.highCut = 3400;
+   * ```
+   */
+  lowCut: number | null;
+
+  /**
+   * The high cut: above this frequency, in Hz (500 to 20000), the treble
+   * goes. Null, the default, for none.
+   */
+  highCut: number | null;
+
+  /**
+   * How much a compressor evens out its loudness, from 0 (no change) to 1:
+   * the loud parts softer, the whole brought back up. Null, the default,
+   * for none.
+   */
+  compressor: number | null;
+
+  /**
+   * Its echo, or null (the default) for none. Setting one takes the place
+   * of the echo it had; values not given start from time 300, feedback
+   * 0.4 and mix 0.35, as turning it on in the design tab does.
+   *
+   * @example
+   * ```js
+   * clip.echo = { time: 350, feedback: 0.4, mix: 0.3 };
+   * clip.echo = { ...clip.echo, mix: 0.5 };
+   * clip.echo = null;
+   * ```
+   */
+  echo: AudioEcho | null;
+
+  /**
+   * Its reverb, or null (the default) for none. Setting one takes the
+   * place of the reverb it had; values not given start from decay 1.5 and
+   * mix 0.3.
+   *
+   * @example
+   * ```js
+   * clip.reverb = { decay: 2.5, mix: 0.35 };
+   * ```
+   */
+  reverb: AudioReverb | null;
+
+  /**
+   * Sets its volume so the loudest sample of the part of its file it plays
+   * sounds at -1 dB (at most 4, see `volume`), as Normalize in the design
+   * tab does; its fades and effects do not count. The file is loaded
+   * first. A silent clip keeps its volume. Rejects for a locked clip.
+   * @return A promise of its volume afterwards.
+   *
+   * @example
+   * ```js
+   * const volume = await clip.normalize();
+   * ```
+   */
+  normalize(): Promise<number>;
+
+  /**
    * Whether it takes no changes, but its unlocking.
    */
   locked: boolean;
@@ -6365,6 +6445,43 @@ export interface AudioClip {
    * Removes the clip.
    */
   remove(): void;
+}
+
+/**
+ * The echo of an audio clip, see `AudioClip.echo`.
+ */
+export interface AudioEcho {
+  /**
+   * The time between two echoes, in milliseconds (10 to 2000).
+   */
+  time: number;
+
+  /**
+   * How loud each echo comes back of the one before, 0 to 0.9: 0 for a
+   * single echo.
+   */
+  feedback: number;
+
+  /**
+   * How loud the first echo is, 0 to 1.
+   */
+  mix: number;
+}
+
+/**
+ * The reverb of an audio clip, see `AudioClip.reverb`.
+ */
+export interface AudioReverb {
+  /**
+   * How long it takes to fall by 60 dB, in seconds (0.1 to 10): the size
+   * of the room.
+   */
+  decay: number;
+
+  /**
+   * How loud it is, 0 to 1.
+   */
+  mix: number;
 }
 
 /**

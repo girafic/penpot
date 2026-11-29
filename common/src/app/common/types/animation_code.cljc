@@ -373,7 +373,10 @@
            "presets" (json-presets source))))
 
 (defn- json-clip
-  [{:keys [name start duration offset speed volume fade-in fade-out muted]}]
+  "An audio clip, its effects (see `ctau/effect-keys`) with it: a pan of 0
+  and null for an effect it does not have."
+  [{:keys [name start duration offset speed volume fade-in fade-out muted
+           low-cut high-cut compressor pan echo reverb]}]
   (d/ordered-map "name" (or name "")
                  "start" (json-number start)
                  "duration" (json-number duration)
@@ -382,7 +385,18 @@
                  "volume" (json-number (or volume 1))
                  "fadeIn" (json-number (or fade-in 0))
                  "fadeOut" (json-number (or fade-out 0))
-                 "muted" (true? muted)))
+                 "muted" (true? muted)
+                 "pan" (json-number (or pan 0))
+                 "lowCut" (some-> low-cut json-number)
+                 "highCut" (some-> high-cut json-number)
+                 "compressor" (some-> compressor json-number)
+                 "echo" (when-let [{:keys [time feedback mix]} echo]
+                          (d/ordered-map "time" (json-number time)
+                                         "feedback" (json-number feedback)
+                                         "mix" (json-number mix)))
+                 "reverb" (when-let [{:keys [decay mix]} reverb]
+                            (d/ordered-map "decay" (json-number decay)
+                                           "mix" (json-number mix)))))
 
 (defn motion-json
   "The animation of the board of `code` (see `cltl/code-timelines`) as
@@ -395,7 +409,7 @@
   with the tokens that set them), a layer of a component copy with the
   clock of its main, a text the design plays by units with the kind (and
   the keyframes of each unit, when the code plays them), and the audio
-  clips of the board. Version 1 only ever gains keys."
+  clips of the board with their effects. Version 1 only ever gains keys."
   [{:keys [board-id timeline] :as code} objects & {:keys [ids]}]
   (let [board (get objects board-id)]
     (d/ordered-map

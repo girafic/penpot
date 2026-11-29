@@ -1417,6 +1417,91 @@
             (t/is (thrown? js/Error (set! (.-start clip) 100))))
           (t/is (= [[0 500]] (spans))))))))
 
+(t/deftest a-clip-takes-effects
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [[file clip-id]      (audio-file-of)
+            [store ^js context] (setup file true)
+            ^js timeline        (.-timeline (shape-of file :board-a))
+            effects             #(ctau/clip-effects (get-in (stored-timelines store context)
+                                                            [(cthi/id :board-a) :audio-clips clip-id]))
+            ^js clip            (first (.-audioClips timeline))
+            plain               #(js->clj % :keywordize-keys true)]
+
+        (t/testing "none at first"
+          (t/is (= [0 nil nil nil nil nil]
+                   [(.-pan clip) (.-lowCut clip) (.-highCut clip) (.-compressor clip) (.-echo clip) (.-reverb clip)])))
+
+        (t/testing "they are set and read"
+          (set! (.-pan clip) -0.5)
+          (set! (.-lowCut clip) 300)
+          (set! (.-highCut clip) 3400)
+          (set! (.-compressor clip) 0.4)
+          (set! (.-echo clip) #js {:time 350 :mix 0.5})
+          (set! (.-reverb clip) #js {:decay 2.5 :mix 0.35})
+          (t/is (= {:pan -0.5 :low-cut 300 :high-cut 3400 :compressor 0.4
+                    :echo {:time 350 :feedback 0.4 :mix 0.5} :reverb {:decay 2.5 :mix 0.35}}
+                   (effects))
+                "the values of an echo not given from the defaults")
+          (t/is (= [-0.5 300 {:time 350 :feedback 0.4 :mix 0.5} {:decay 2.5 :mix 0.35}]
+                   [(.-pan clip) (.-lowCut clip) (plain (.-echo clip)) (plain (.-reverb clip))])))
+
+        (t/testing "an echo set takes the place of the one before"
+          (set! (.-echo clip) #js {:mix 0.2})
+          (t/is (= {:time 300 :feedback 0.4 :mix 0.2} (:echo (effects)))))
+
+        (t/testing "null takes an effect away, a pan of 0 too"
+          (set! (.-lowCut clip) nil)
+          (set! (.-echo clip) nil)
+          (set! (.-pan clip) 0)
+          (t/is (= #{:high-cut :compressor :reverb} (set (keys (effects))))))
+
+        (t/testing "what is not valid is refused"
+          (t/is (thrown? js/Error (set! (.-pan clip) 2)))
+          (t/is (thrown? js/Error (set! (.-lowCut clip) 5)))
+          (t/is (thrown? js/Error (set! (.-highCut clip) "bright")))
+          (t/is (thrown? js/Error (set! (.-compressor clip) 1.5)))
+          (t/is (thrown? js/Error (set! (.-echo clip) #js {:feedback 1})) "it would never die away")
+          (t/is (thrown? js/Error (set! (.-echo clip) 300)))
+          (t/is (thrown? js/Error (set! (.-reverb clip) #js {:decay 20})))
+          (t/is (= #{:high-cut :compressor :reverb} (set (keys (effects))))))
+
+        (t/testing "a locked clip takes none"
+          (set! (.-locked clip) true)
+          (t/is (thrown? js/Error (set! (.-pan clip) 1)))
+          (t/is (thrown? js/Error (set! (.-reverb clip) nil)))
+          (set! (.-locked clip) false))))))
+
+(t/deftest a-plugin-normalizes-a-clip
+  (t/async
+    done
+    (let [[file clip-id]      (audio-file-of)
+          [store ^js context] (setup file true)
+          ^js timeline        (motion/timeline-proxy plugin-id (:id file) (cthf/current-page-id file)
+                                                     (cthi/id :board-a))
+          stored              #(get-in (stored-timelines store context) [(cthi/id :board-a) :audio-clips clip-id])
+          ^js clip            (first (.-audioClips timeline))
+          ;; 4 s of a file: 0.25 at most in the 2 s the clip plays from 1 s, louder elsewhere
+          data                (js/Float32Array. (* 4 48000))]
+      (dotimes [i (.-length data)]
+        (aset data i (if (<= 48000 i (dec (* 3 48000))) 0.25 0.9)))
+      (audio/remember! (:audio-id (stored)) #js {:duration 4 :length (.-length data) :sampleRate 48000
+                                                 :numberOfChannels 1 :getChannelData (fn [_] data)})
+      (thw/setup-wasm-mocks!)
+      (-> (.normalize clip)
+          (.then (fn [volume]
+                   (t/is (= 3.564 volume (:volume (stored))) "the part it plays peaks at 0.25: 0.891 / 0.25")))
+          (.then (fn []
+                   (set! (.-locked clip) true)
+                   (.normalize clip)))
+          (.then (fn [_] (t/is false "a locked clip is refused"))
+                 (fn [cause] (t/is (some? cause) "a locked clip is refused")))
+          (.catch (fn [cause] (t/is (nil? cause) (str cause))))
+          (.finally (fn []
+                      (audio/forget-all!)
+                      (thw/teardown-wasm-mocks!)
+                      (done)))))))
+
 (t/deftest a-clip-plays-faster-or-slower
   (thw/with-wasm-mocks*
     (fn []

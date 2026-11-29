@@ -22186,6 +22186,13 @@ AudioClip:
         muted: boolean;
         fadeIn: number;
         fadeOut: number;
+        pan: number;
+        lowCut: number | null;
+        highCut: number | null;
+        compressor: number | null;
+        echo: AudioEcho | null;
+        reverb: AudioReverb | null;
+        normalize(): Promise<number>;
         locked: boolean;
         split(time: number): AudioClip | null;
         remove(): void;
@@ -22286,6 +22293,78 @@ AudioClip:
         ```
 
         How long it fades out to silence at its end, at most half of it.
+      pan: |-
+        ```
+        pan: number
+        ```
+
+        Where it sounds, from -1 (all left) to 1 (all right); 0, the middle,
+        by default. Its sound goes through its effects in this order: the low
+        cut, the high cut, the compressor and the pan, then the echo and the
+        reverb are added. They sound the same while the timeline plays and in
+        the exports with sound.
+
+        Example
+        ```
+        const [clip] = board.timeline.audioClips;
+        clip.pan = -0.5;
+        ```
+      lowCut: |-
+        ```
+        lowCut: number | null
+        ```
+
+        The low cut: below this frequency, in Hz (20 to 2000), the bass goes.
+        Null, the default, for none.
+
+        Example
+        ```
+        clip.lowCut = 300;
+        clip.highCut = 3400;
+        ```
+      highCut: |-
+        ```
+        highCut: number | null
+        ```
+
+        The high cut: above this frequency, in Hz (500 to 20000), the treble
+        goes. Null, the default, for none.
+      compressor: |-
+        ```
+        compressor: number | null
+        ```
+
+        How much a compressor evens out its loudness, from 0 (no change) to 1:
+        the loud parts softer, the whole brought back up. Null, the default,
+        for none.
+      echo: |-
+        ```
+        echo: AudioEcho | null
+        ```
+
+        Its echo, or null (the default) for none. Setting one takes the place
+        of the echo it had; values not given start from time 300, feedback
+        0.4 and mix 0.35, as turning it on in the design tab does.
+
+        Example
+        ```
+        clip.echo = { time: 350, feedback: 0.4, mix: 0.3 };
+        clip.echo = { ...clip.echo, mix: 0.5 };
+        clip.echo = null;
+        ```
+      reverb: |-
+        ```
+        reverb: AudioReverb | null
+        ```
+
+        Its reverb, or null (the default) for none. Setting one takes the
+        place of the reverb it had; values not given start from decay 1.5 and
+        mix 0.3.
+
+        Example
+        ```
+        clip.reverb = { decay: 2.5, mix: 0.35 };
+        ```
       locked: |-
         ```
         locked: boolean
@@ -22293,6 +22372,24 @@ AudioClip:
 
         Whether it takes no changes, but its unlocking.
     Methods:
+      normalize: |-
+        ```
+        normalize(): Promise<number>
+        ```
+
+        Sets its volume so the loudest sample of the part of its file it plays
+        sounds at -1 dB (at most 4, see `volume`), as Normalize in the design
+        tab does; its fades and effects do not count. The file is loaded
+        first. A silent clip keeps its volume. Rejects for a locked clip.
+
+        Returns Promise<number>
+
+        A promise of its volume afterwards.
+
+        Example
+        ```
+        const volume = await clip.normalize();
+        ```
       split: |-
         ```
         split(time: number): AudioClip | null
@@ -22318,6 +22415,73 @@ AudioClip:
         Removes the clip.
 
         Returns void
+AudioEcho:
+  overview: |-
+    Interface AudioEcho
+    ===================
+
+    The echo of an audio clip, see `AudioClip.echo`.
+
+    ```
+    interface AudioEcho {
+        time: number;
+        feedback: number;
+        mix: number;
+    }
+    ```
+
+    Referenced by: AudioClip
+  members:
+    Properties:
+      time: |-
+        ```
+        time: number
+        ```
+
+        The time between two echoes, in milliseconds (10 to 2000).
+      feedback: |-
+        ```
+        feedback: number
+        ```
+
+        How loud each echo comes back of the one before, 0 to 0.9: 0 for a
+        single echo.
+      mix: |-
+        ```
+        mix: number
+        ```
+
+        How loud the first echo is, 0 to 1.
+AudioReverb:
+  overview: |-
+    Interface AudioReverb
+    =====================
+
+    The reverb of an audio clip, see `AudioClip.reverb`.
+
+    ```
+    interface AudioReverb {
+        decay: number;
+        mix: number;
+    }
+    ```
+
+    Referenced by: AudioClip
+  members:
+    Properties:
+      decay: |-
+        ```
+        decay: number
+        ```
+
+        How long it takes to fall by 60 dB, in seconds (0.1 to 10): the size
+        of the room.
+      mix: |-
+        ```
+        mix: number
+        ```
+
+        How loud it is, 0 to 1.
 AudioClipProps:
   overview: |-
     Interface AudioClipProps

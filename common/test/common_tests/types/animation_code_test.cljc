@@ -422,12 +422,28 @@
                                            {:id (uuid/next) :time 0 :name "intro"}])
                           (ctau/add-audio-clip {:id (uuid/next) :audio-id (uuid/next) :name "beat.mp3"
                                                 :source-duration 4000 :start 100 :duration 1000
-                                                :fade-out 200})))
+                                                :fade-out 200})
+                          (ctau/add-audio-clip {:id (uuid/next) :audio-id (uuid/next) :name "voice.mp3"
+                                                :source-duration 4000 :start 0 :duration 500
+                                                :pan -0.5 :low-cut 300 :high-cut 3400 :compressor 0.4
+                                                :echo {:time 350 :feedback 0.4 :mix 0.35}
+                                                :reverb {:decay 2.5 :mix 0.35}})))
         doc (ctac/motion-json code objects)]
     (t/is (= [{"name" "intro" "time" 0} {"name" "out" "time" 800}] (get doc "markers")))
     (t/is (= [{"name" "beat.mp3" "start" 100 "duration" 1000 "offset" 0 "speed" 1
-               "volume" 1 "fadeIn" 0 "fadeOut" 200 "muted" false}]
-             (get doc "audio")))))
+               "volume" 1 "fadeIn" 0 "fadeOut" 200 "muted" false
+               "pan" 0 "lowCut" nil "highCut" nil "compressor" nil "echo" nil "reverb" nil}
+              {"name" "voice.mp3" "start" 0 "duration" 500 "offset" 0 "speed" 1
+               "volume" 1 "fadeIn" 0 "fadeOut" 0 "muted" false
+               "pan" -0.5 "lowCut" 300 "highCut" 3400 "compressor" 0.4
+               "echo" {"time" 350 "feedback" 0.4 "mix" 0.35}
+               "reverb" {"decay" 2.5 "mix" 0.35}}]
+             (get doc "audio"))
+          "with their effects, null for those they do not have")
+    (t/is (= ["name" "start" "duration" "offset" "speed" "volume" "fadeIn" "fadeOut" "muted"
+              "pan" "lowCut" "highCut" "compressor" "echo" "reverb"]
+             (keys (first (get doc "audio"))))
+          "in a fixed order, the keys of before first")))
 
 (t/deftest json-numbers-are-equal-on-both-runtimes
   (let [[objects code] (board-scene #(cta/add-keyframe % (thi/id :a) {:time 0 :property :x :value 20.123456}))

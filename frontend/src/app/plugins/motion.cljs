@@ -684,6 +684,38 @@
 (defn audio-clip-proxy? [p]
   (obj/type-of? p "AudioClipProxy"))
 
+(def ^:private echo-values
+  "The values of an echo a plugin sets: `[prop key min max what]`."
+  [["time" :time ctau/min-echo-time ctau/max-echo-time
+    (dm/str "The time of an echo should be a number of milliseconds from "
+            ctau/min-echo-time " to " ctau/max-echo-time)]
+   ["feedback" :feedback 0 ctau/max-echo-feedback
+    (dm/str "The feedback of an echo should be a number from 0 to " ctau/max-echo-feedback)]
+   ["mix" :mix 0 1 "The mix of an echo should be a number from 0 to 1"]])
+
+(def ^:private reverb-values
+  "The values of a reverb a plugin sets: `[prop key min max what]`."
+  [["decay" :decay ctau/min-reverb-decay ctau/max-reverb-decay
+    (dm/str "The decay of a reverb should be a number of seconds from "
+            ctau/min-reverb-decay " to " ctau/max-reverb-decay)]
+   ["mix" :mix 0 1 "The mix of a reverb should be a number from 0 to 1"]])
+
+(defn- parse-effect
+  "The values the object `value` sets of an echo or a reverb (`values`,
+  see `echo-values`), those not given left out, or a string saying what
+  is wrong with them."
+  [value values]
+  (if (not= "object" (goog/typeOf value))
+    "It should be an object, or null for none"
+    (reduce (fn [effect [prop key lo hi what]]
+              (let [v (obj/get value prop)]
+                (cond
+                  (nil? v) effect
+                  (and (sm/valid-safe-number? v) (<= lo v hi)) (assoc effect key v)
+                  :else (reduced what))))
+            {}
+            values)))
+
 (defn- valid-lane?
   [value]
   (and (sm/valid-safe-int? value) (>= value 0)))
@@ -815,6 +847,87 @@
                     (fn [timeline]
                       (let [fade-in (:fade-in (ctau/get-audio-clip timeline id))]
                         (ctau/set-audio-clip-fades timeline id fade-in (mth/round value)))))))}
+
+      ;; EFFECTS (see `ctau/effect-keys`): an effect set to null goes
+
+      :pan
+      {:get #(or (:pan (locate)) 0)
+       :set
+       (fn [value]
+         (if (not (and (sm/valid-safe-number? value) (<= -1 value 1)))
+           (u/not-valid plugin-id :pan value)
+           (update! :pan #(ctau/set-audio-clip-effects % id {:pan value}))))}
+
+      :lowCut
+      {:get #(:low-cut (locate))
+       :set
+       (fn [value]
+         (if (not (or (nil? value)
+                      (and (sm/valid-safe-number? value) (<= ctau/min-low-cut value ctau/max-low-cut))))
+           (u/not-valid plugin-id :lowCut value)
+           (update! :lowCut #(ctau/set-audio-clip-effects % id {:low-cut value}))))}
+
+      :highCut
+      {:get #(:high-cut (locate))
+       :set
+       (fn [value]
+         (if (not (or (nil? value)
+                      (and (sm/valid-safe-number? value) (<= ctau/min-high-cut value ctau/max-high-cut))))
+           (u/not-valid plugin-id :highCut value)
+           (update! :highCut #(ctau/set-audio-clip-effects % id {:high-cut value}))))}
+
+      :compressor
+      {:get #(:compressor (locate))
+       :set
+       (fn [value]
+         (if (not (or (nil? value) (and (sm/valid-safe-number? value) (<= 0 value 1))))
+           (u/not-valid plugin-id :compressor value)
+           (update! :compressor #(ctau/set-audio-clip-effects % id {:compressor value}))))}
+
+      ;; an echo or a reverb set takes the place of the clip's own: the
+      ;; values not given start where turning it on in the design tab does
+      :echo
+      {:get #(some-> (:echo (locate)) clj->js)
+       :set
+       (fn [value]
+         (let [echo (when (some? value) (parse-effect value echo-values))]
+           (if (string? echo)
+             (u/not-valid plugin-id :echo echo)
+             (update! :echo #(-> (ctau/set-audio-clip-effects % id {:echo nil})
+                                 (ctau/set-audio-clip-effects id {:echo echo}))))))}
+
+      :reverb
+      {:get #(some-> (:reverb (locate)) clj->js)
+       :set
+       (fn [value]
+         (let [reverb (when (some? value) (parse-effect value reverb-values))]
+           (if (string? reverb)
+             (u/not-valid plugin-id :reverb reverb)
+             (update! :reverb #(-> (ctau/set-audio-clip-effects % id {:reverb nil})
+                                   (ctau/set-audio-clip-effects id {:reverb reverb}))))))}
+
+      ;; As Normalize in the design tab: a promise of the volume it sets.
+      :normalize
+      (fn []
+        (js/Promise.
+         (fn [resolve reject]
+           (let [clip (locate)]
+             (cond
+               (nil? clip)
+               (u/reject-not-valid reject :normalize "The clip is gone")
+
+               (:locked clip)
+               (u/reject-not-valid reject :normalize "The clip is locked")
+
+               :else
+               (-> (audio/load! clip)
+                   (p/then (fn [buffer]
+                             (let [peak   (audio/peak-in buffer (:offset clip) (* (:duration clip) (ctau/clip-speed clip)))
+                                   volume (ctau/normalized-volume peak)]
+                               (when (some? volume)
+                                 (update! :normalize #(ctau/set-audio-clip-volume % id volume)))
+                               (resolve (or (:volume (locate)) 1)))))
+                   (p/catch reject)))))))
 
       :locked
       {:get #(true? (:locked (locate)))
