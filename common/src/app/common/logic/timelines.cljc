@@ -1458,9 +1458,11 @@
   (or (seq (:keyframes track)) (seq (:animations track)) (seq (:wiggles track))))
 
 (defn- wiggle-of-rows?
-  "Whether `wiggle` shakes one of the rows `row?` (a fn of a property and
-  an index) keeps: its own property or one of its slots (see
-  `cta/wiggle-slots`), unindexed. The position shakes x and y."
+  "Whether a copy keeps `wiggle`: it shakes one of the rows `row?` (a fn
+  of a property and an index) keeps, unindexed (see `cta/wiggle-slots`:
+  the position shakes x and y), or `row?` keeps its own property (a copy
+  asked for `:position` takes the wiggle of the position), which is no
+  row of the dock."
   [row? {:keys [property]}]
   (boolean (some #(row? % nil) (cons property (cta/wiggle-slots property)))))
 

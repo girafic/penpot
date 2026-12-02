@@ -7564,11 +7564,37 @@
                (cta/set-wiggle wheel {:property :rotation :frequency 2 :amplitude 10}))]
     (t/is (= #{:x :y :scale-x :scale-y :rotation} (cta/wiggled-slots (cta/get-track tl wheel)))
           "the position shakes x and y, the scale both scales")
-    (t/is (= #{} (cta/wiggled-slots nil)) "no track: none")
-    (t/is (cta/wiggle-shakes? {:property :position} :x))
-    (t/is (cta/wiggle-shakes? {:property :rotation} :rotation))
-    (t/is (not (cta/wiggle-shakes? {:property :position} :position)) "the pair is no row")
-    (t/is (not (cta/wiggle-shakes? {:property :x} :y)))))
+    (t/is (= #{} (cta/wiggled-slots nil)) "no track: none")))
+
+(t/deftest a-new-wiggle-takes-the-place-of-those-that-shake-its-rows
+  (let [{:keys [wheel timeline]} (car-and-wheel)
+        with  (fn [tl & wiggles]
+                (reduce #(cta/set-wiggle %1 wheel %2) tl wiggles))
+        props #(mapv (juxt :property :seed) (cta/wiggles-of % wheel))
+        x     {:property :x :frequency 2 :amplitude 10 :seed 1}
+        pos   {:property :position :frequency 2 :amplitude 10 :seed 2}
+        rot   {:property :rotation :frequency 2 :amplitude 10 :seed 3}]
+    (t/is (= [[:position 2] [:rotation 3]] (props (with timeline x rot pos)))
+          "the position in the place of x: x shakes once")
+    (t/is (= [[:x 1] [:rotation 3]] (props (with timeline pos rot x)))
+          "x in the place of the position: y shakes no more")
+    (t/is (= [[:rotation 3] [:position 2]] (props (with timeline rot pos)))
+          "nothing in its way: last")
+    (t/testing "a wiggle changed in place keeps its place and seed"
+      (let [tl (with timeline x rot)]
+        (t/is (= [[:x 1] [:rotation 3]] (props (cta/set-wiggle tl wheel (assoc x :amplitude 20)))))
+        (t/is (= [[:y 1] [:rotation 3]] (props (cta/set-wiggle tl wheel (assoc x :property :y) :replaced :x))))))
+    (t/testing "an old pair heals on the next edit"
+      (let [pair (assoc-in timeline [:tracks wheel] {:shape-id wheel :keyframes [] :wiggles [x pos]})]
+        (t/is (= [[:x 1]] (props (cta/set-wiggle pair wheel (assoc x :amplitude 5)))))))))
+
+(t/deftest a-pasted-wiggle-takes-the-place-of-those-that-shake-its-rows
+  (let [{:keys [wheel timeline]} (car-and-wheel)
+        target (cta/set-wiggle timeline wheel {:property :x :frequency 2 :amplitude 10 :seed 1})
+        track  {:wiggles [{:property :position :frequency 3 :amplitude 5 :seed 2}]}
+        props  #(mapv :property (cta/wiggles-of (:timeline %) wheel))]
+    (t/is (= [:position] (props (cta/paste-track target wheel track :replace))))
+    (t/is (= [:position] (props (cta/paste-track target wheel track :merge))) "a merge too")))
 
 (t/deftest a-new-wiggle-shakes-a-free-property
   (let [{:keys [wheel timeline]} (car-and-wheel)

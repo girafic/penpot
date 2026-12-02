@@ -334,8 +334,10 @@
           (.wiggle timeline dot #js {:property "y" :frequency 0.01 :amplitude 0})
           (t/is (= [[30 100000] [0.01 0]]
                    (mapv (juxt :frequency :amplitude) (rest (wiggles dot))))))
-        (.unwiggle timeline dot "x")
-        (.unwiggle timeline dot "y")
+        (t/testing "a wiggle takes the place of those that shake its rows"
+          (.wiggle timeline dot #js {:property "position" :frequency 2 :amplitude 3})
+          (t/is (= ["rotation" "position"] (mapv :property (wiggles dot))) "x and y shake once"))
+        (.unwiggle timeline dot "position")
         (.unwiggle timeline dot "rotation")
         (t/is (= [] (wiggles dot)))))))
 

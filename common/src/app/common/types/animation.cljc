@@ -1548,12 +1548,6 @@
     :scale    [:scale-x :scale-y]
     [property]))
 
-(defn wiggle-shakes?
-  "Whether `wiggle` shakes the (unindexed) row of `property` (see
-  `wiggle-slots`): the position shakes x and y."
-  [wiggle property]
-  (boolean (some #{property} (wiggle-slots (:property wiggle)))))
-
 (defn wiggled-slots
   "The (unindexed) rows the wiggles of `track` shake (see
   `wiggle-slots`), as a set of properties."
@@ -1624,22 +1618,29 @@
 (defn set-wiggle
   "`timeline` with `property` of `shape-id` shaking as `wiggle` says (see
   `schema:wiggle`), in place of the wiggle it had, or of the one of
-  `replaced` (another property it shakes now instead): stored as
+  `replaced` (another property it shakes now instead), and of every
+  other wiggle that shakes one of its rows (see `wiggle-slots`: the
+  position shakes x and y), so that no row shakes twice: in the place of
+  the first of them, else last. A wiggle set or pasted wins over those
+  it meets; an old pair heals on the next edit of one of them. Stored as
   `stored-wiggle` gives it, with a new seed without one."
   [timeline shape-id {:keys [property] :as wiggle} & {:keys [replaced]}]
   (let [stored  (stored-wiggle (cond-> wiggle
                                  (nil? (:seed wiggle)) (assoc :seed (random-seed))))
+        rows    (set (wiggle-slots property))
+        own?    #(= (or replaced property) (:property %))
+        clash?  #(boolean (some rows (wiggle-slots (:property %))))
         wiggles (dm/get-in timeline [:tracks shape-id :wiggles] [])
-        at      (d/index-of-pred wiggles #(= (or replaced property) (:property %)))
-        wiggles (cond-> wiggles
-                  ;; one of the property it shakes now
-                  (some? replaced)
-                  (->> (map-indexed vector)
-                       (remove (fn [[i w]] (and (not= i at) (= property (:property w)))))
-                       (mapv second)))
-        at      (d/index-of-pred wiggles #(= (or replaced property) (:property %)))]
+        at      (or (d/index-of-pred wiggles own?) (d/index-of-pred wiggles clash?))
+        wiggles (into []
+                      (keep-indexed (fn [i w]
+                                      (cond
+                                        (= i at)                   stored
+                                        (or (own? w) (clash? w))   nil
+                                        :else                      w)))
+                      wiggles)]
     (-> (ensure-track timeline shape-id)
-        (assoc-in [:tracks shape-id :wiggles] (if (some? at) (assoc wiggles at stored) (conj wiggles stored))))))
+        (assoc-in [:tracks shape-id :wiggles] (if (some? at) wiggles (conj wiggles stored))))))
 
 (defn remove-wiggle
   "`timeline` without the wiggle of `property` of `shape-id` (see
@@ -5214,7 +5215,7 @@
   keyframes of and, when it has presets or style uses, the unlocked
   presets and uses of `shape-id`; `:merge` removes nothing. Either way a
   keyframe takes the place of the one of its row at the same time, a
-  wiggle the one of its property, and a
+  wiggle those that shake one of its rows (see `set-wiggle`), and a
   preset the one of the same type and direction starting at the same
   time (a use, the one of the same style; see `merge-animation`), so
   pasting twice at the same time leaves no doubles. Locked rows and
@@ -5259,7 +5260,7 @@
             (and (nil? (dm/get-in $ [:tracks shape-id :outline-box])) (some? (:outline-box track)))
             (assoc-in [:tracks shape-id :outline-box] (:outline-box track)))
           (reduce #(merge-animation %1 shape-id %2) $ (:animations track))
-          ;; its wiggles, each in place of the one of its property
+          ;; its wiggles, each in place of those that shake one of its rows
           (reduce #(set-wiggle %1 shape-id %2) $ (:wiggles track))
           (reduce #(d/update-in-when %1 [:tracks shape-id] update-slot-flag :loops conj %2)
                   $

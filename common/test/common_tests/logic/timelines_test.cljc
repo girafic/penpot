@@ -959,6 +959,18 @@
             track (track-in (paste file clip [:rect-a] {:mode :replace}) :board-a :rect-a)]
         (t/is (= [:fade] (mapv :type (:animations track))))))))
 
+(t/deftest a-pasted-row-shakes-each-row-once
+  ;; the X row copied in the dock carries the wiggle of the position; the
+  ;; target shaking x takes it in place of its own
+  (let [file  (with-timeline (paste-file) :board-a
+                #(-> %
+                     (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10 :seed 7})
+                     (cta/set-wiggle (thi/id :rect-a) {:property :x :frequency 2 :amplitude 10 :seed 1})))
+        clip  (clip-of file [:rect] :properties [[:x nil]])
+        track (fn [mode] (track-in (paste file clip [:rect-a] {:mode mode}) :board-a :rect-a))]
+    (t/is (= [[:position 7]] (mapv (juxt :property :seed) (:wiggles (track :replace)))))
+    (t/is (= [[:position 7]] (mapv (juxt :property :seed) (:wiggles (track :merge)))) "a merge too")))
+
 (t/deftest paste-keeps-what-is-locked
   (let [file  (with-timeline (paste-file) :board-a
                 #(let [id (thi/id :rect-a)
