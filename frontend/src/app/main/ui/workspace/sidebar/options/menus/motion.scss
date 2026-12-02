@@ -41,6 +41,12 @@
     background-color: var(--color-accent-primary);
   }
 
+  // animated, with no keyframe at the playhead: a dot in the hollow
+  &.animated .diamond {
+    border-color: var(--color-accent-primary);
+    background: radial-gradient(circle, var(--color-accent-primary) 0 1.5px, transparent 2px);
+  }
+
   // Locked in the timeline.
   &:disabled {
     cursor: default;

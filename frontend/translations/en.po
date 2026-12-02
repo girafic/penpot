@@ -7161,6 +7161,9 @@ msgstr "Export animation as Lottie (JSON)"
 msgid "workspace.animation.add-keyframe"
 msgstr "Add keyframe"
 
+msgid "workspace.animation.animated"
+msgstr "Animated, no keyframe at the playhead"
+
 msgid "workspace.animation.select-shape"
 msgstr "Select a shape to add a keyframe"
 
