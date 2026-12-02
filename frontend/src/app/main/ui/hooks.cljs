@@ -364,10 +364,14 @@
 
 ;; FIXME: replace with rumext
 (defn use-update-ref
+  "A ref that holds `value` as it is after each render, a fn too: the
+  effect returns nothing, so React never takes a stored fn for its
+  cleanup."
   [value]
   (let [ref (mf/use-ref value)]
     (mf/with-effect [value]
-      (mf/set-ref-val! ref value))
+      (mf/set-ref-val! ref value)
+      nil)
     ref))
 
 ;; FIXME: replace with rumext

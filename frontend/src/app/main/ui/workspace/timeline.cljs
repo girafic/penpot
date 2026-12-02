@@ -358,8 +358,7 @@
       (when (contains? selected-anims {:shape-id shape-id :animation-id animation-id})
         (let [changing (into #{}
                              (filter (fn [{:keys [shape-id animation-id]}]
-                                       (let [animation (cta/get-animation timeline shape-id animation-id)]
-                                         (and (some? animation) (not (:locked animation))))))
+                                       (cta/removable-animation? timeline shape-id animation-id)))
                              selected-anims)]
           (when (> (count changing) 1)
             {:animations changing})))
@@ -3475,8 +3474,7 @@
                                                (dwa/shift-selected-keyframes (nudge-step event unit fps (selection-start timeline selection))))))))))
 
         ;; for the one window listener of the keys (see below), as it is
-        ;; now (not `h/use-update-ref`: its effect would return the fn,
-        ;; which React then runs as its cleanup)
+        ;; now
         on-key-down-ref (mf/use-ref nil)
         _               (mf/set-ref-val! on-key-down-ref on-key-down)
         menu-open-ref   (mf/use-ref false)

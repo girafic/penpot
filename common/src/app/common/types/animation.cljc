@@ -2398,13 +2398,19 @@
            (-> (subvec left 0 at) (conj item) (into (subvec left at))))
          animations)))))
 
-(defn remove-animation
-  "Remove an animation, unless it is locked. If it leaves the track empty,
-  drop the track too."
+(defn removable-animation?
+  "Whether the animation `animation-id` of `shape-id` is there to remove:
+  it exists and is not locked (see `remove-animation`)."
   [timeline shape-id animation-id]
-  (let [track     (get-track timeline shape-id)
-        animation (get-animation timeline shape-id animation-id)]
-    (if (or (nil? animation) (:locked animation))
+  (let [animation (get-animation timeline shape-id animation-id)]
+    (and (some? animation) (not (:locked animation)))))
+
+(defn remove-animation
+  "Remove an animation, unless it is locked (see `removable-animation?`).
+  If it leaves the track empty, drop the track too."
+  [timeline shape-id animation-id]
+  (let [track (get-track timeline shape-id)]
+    (if-not (removable-animation? timeline shape-id animation-id)
       timeline
       (let [animations (filterv #(not= (:id %) animation-id) (:animations track))]
         (store-track timeline shape-id

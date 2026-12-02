@@ -4008,7 +4008,11 @@
 
     (t/testing "its animation"
       (t/is (= tl (cta/update-animation tl sid aid #(assoc % :start 0))))
-      (t/is (= tl (cta/remove-animation tl sid aid))))
+      (t/is (= tl (cta/remove-animation tl sid aid)))
+      (t/is (not (cta/removable-animation? tl sid aid)) "what the menus count by")
+      (t/is (not (cta/removable-animation? tl sid (uuid/next))) "nor one that is not there")
+      (t/is (cta/removable-animation? (cta/toggle-animation-flag tl sid aid :locked) sid aid)
+            "unlocked, it goes"))
 
     (t/testing "moving the layer leaves them in place"
       (let [tl2 (cta/retime-keyframes tl [sid] [0 800] [100 900])]
