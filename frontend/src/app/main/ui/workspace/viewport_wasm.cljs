@@ -108,14 +108,14 @@
   moves (`transform`) with Alt held (`alt?`), as it shows them at rest
   while Alt is held: to the shape under the pointer, or to its board.
   Not while a page shows its first frames (`page-transition?`), nor
-  over the canvas in its small window over the maximized timeline
-  (`in-window?`)."
-  [transform alt? selected-shapes page-transition? in-window?]
+  while the canvas shows the animation alone (`animation-alone?`: in its
+  small window over the maximized timeline, or playing in motion mode)."
+  [transform alt? selected-shapes page-transition? animation-alone?]
   (boolean (and (= transform :move)
                 alt?
                 (seq selected-shapes)
                 (not page-transition?)
-                (not in-window?))))
+                (not animation-alone?))))
 
 (defn- outline-wasm-source-ids
   "Superset of shape ids that `shape-outlines` may look up (all outline usages here)."
@@ -415,17 +415,18 @@
                                      (contains? layout :display-comments))
         show-cursor-tooltip?     tooltip
         show-draw-area?          drawing-obj
-        show-gradient-handlers?  (and (= (count selected) 1) (not in-window?))
+        ;; In motion mode playback shows the animation alone, until it
+        ;; stops (see `utils/playing-preview?`), as the canvas in its small
+        ;; window over the maximized timeline does: no edit overlays
+        motion-playing?          (utils/playing-preview? layout animation)
+        animation-alone?         (or in-window? motion-playing?)
+
+        show-gradient-handlers?  (and (= (count selected) 1) (not animation-alone?))
         show-grids?              (and (contains? layout :display-guides) (not page-transition?))
 
-        ;; In motion mode playback shows the animation alone, until it
-        ;; stops (see `utils/playing-preview?`)
-        motion-playing?          (utils/playing-preview? layout animation)
-
-        show-frame-outline?      (and (= transform :move) (not panning) (not page-transition?) (not in-window?))
+        show-frame-outline?      (and (= transform :move) (not panning) (not page-transition?) (not animation-alone?))
         show-outlines?           (and (nil? transform)
-                                      (not in-window?)
-                                      (not motion-playing?)
+                                      (not animation-alone?)
                                       (not panning)
                                       (not edition)
                                       (not drawing-obj)
@@ -445,8 +446,14 @@
         show-grid-editor?        (and editing-shape (ctl/grid-layout? editing-shape) (not page-transition?))
         show-presence?           (and page-id (not page-transition?))
         show-prototypes?         (and (= options-mode :prototype) (not page-transition?))
-        show-selection-handlers? (and (seq selected) (not show-text-editor?) (not page-transition?) (not in-window?)
-                                      (not motion-playing?))
+        ;; a path being edited keeps its nodes while playing
+        show-selection-handlers? (utils/selection-handlers-shown?
+                                  {:selected? (boolean (seq selected))
+                                   :text-editor? (boolean show-text-editor?)
+                                   :page-transition? page-transition?
+                                   :in-window? in-window?
+                                   :playing? motion-playing?
+                                   :path-editing? path-editing?})
         show-snap-distance?      (and (contains? layout :dynamic-alignment)
                                       (= transform :move)
                                       (seq selected)
@@ -461,7 +468,7 @@
                                       (not path-editing?)
                                       (or show-distances? mode-inspect? read-only?)
                                       (not page-transition?)
-                                      (not in-window?))
+                                      (not animation-alone?))
         show-artboard-names?     (and (contains? layout :display-artboard-names) (not page-transition?))
         hide-ui?                 (contains? layout :hide-ui)
 
@@ -491,7 +498,7 @@
         first-shape (first selected-shapes)
 
         show-add-variant?        (and single-select?
-                                      (not in-window?)
+                                      (not animation-alone?)
                                       (or (ctk/is-variant-container? first-shape)
                                           (ctk/is-variant? first-shape)))
 
@@ -505,7 +512,7 @@
 
         show-padding?
         (and (nil? transform)
-             (not in-window?)
+             (not animation-alone?)
              single-select?
              (= (:type first-shape) :frame)
              (= (:layout first-shape) :flex)
@@ -513,7 +520,7 @@
 
         show-margin?
         (and (nil? transform)
-             (not in-window?)
+             (not animation-alone?)
              single-select?
              (= (:layout selected-frame) :flex)
              (zero? (:rotation first-shape)))
@@ -920,8 +927,7 @@
                   (not read-only?)
                   (not mode-inspect?)
                   (not page-transition?)
-                  (not in-window?)
-                  (not motion-playing?))
+                  (not animation-alone?))
          [:> msr/selection-size-badge*
           {:shapes badge-shapes
            :zoom zoom
@@ -935,7 +941,7 @@
            :hover-shape @measure-hover
            :zoom zoom}])
 
-       (when (move-distances? transform @alt? selected-shapes page-transition? in-window?)
+       (when (move-distances? transform @alt? selected-shapes page-transition? animation-alone?)
          [:> msr/measurement*
           {:bounds vbox
            :selected-shapes selected-shapes
@@ -1117,10 +1123,11 @@
                   :disabled (or drawing-tool @space?)}])))
 
           ;; In motion mode, the way the selected layer moves, which
-          ;; follows a drag of it
+          ;; follows a drag of it; not while it plays
           (when (and (contains? layout :animation-timeline)
                      (= 1 (count selected))
-                     (not text-editing?))
+                     (not text-editing?)
+                     (not motion-playing?))
             [:> motion-path* {:shape-id (first selected)
                               :zoom zoom
                               :editing? (some? transform)}])

@@ -151,12 +151,27 @@
 
 (defn playing-preview?
   "Whether the viewport shows the animation alone, as a preview, with no
-  selection, handles, size, outlines, gizmo or motion path over it: while
-  the timeline plays (`:playing?` of the animation state `animation`)
-  in motion mode (`layout`)."
+  selection, handles, size, outlines, gizmo, motion path or other edit
+  overlays over it (a path being edited keeps its nodes, see
+  `selection-handlers-shown?`): while the timeline plays (`:playing?` of
+  the animation state `animation`) in motion mode (`layout`)."
   [layout animation]
   (and (contains? layout :animation-timeline)
        (true? (:playing? animation))))
+
+(defn selection-handlers-shown?
+  "Whether the viewport shows the handlers of the selection (the group of
+  the handlers, the path editor, the motion path, the gizmo and the
+  interactions): something selected, no text editor, no page in
+  transition, not the canvas in its small window over the maximized
+  timeline; while the animation plays alone (see `playing-preview?`),
+  only for a path being edited, whose nodes stay."
+  [{:keys [selected? text-editor? page-transition? in-window? playing? path-editing?]}]
+  (boolean (and selected?
+                (not text-editor?)
+                (not page-transition?)
+                (not in-window?)
+                (or (not playing?) path-editing?))))
 
 (defn outline-ids
   "The shapes of `ids`, those the outlines of the WASM viewport draw, and

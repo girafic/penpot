@@ -74,3 +74,14 @@
     (t/is (not (vpu/playing-preview? motion {})))
     (t/is (not (vpu/playing-preview? #{} {:playing? true}))
           "a board played from its title out of motion mode keeps them")))
+
+(t/deftest the-handlers-hide-while-playing-but-a-path-edit
+  (let [shown? #(vpu/selection-handlers-shown? (merge {:selected? true} %))]
+    (t/is (shown? {}) "a selection at rest")
+    (t/is (not (shown? {:selected? false})) "nothing selected")
+    (t/is (not (shown? {:playing? true})) "playing: the animation alone")
+    (t/is (shown? {:playing? true :path-editing? true}) "but a path being edited keeps its nodes")
+    (t/is (shown? {:path-editing? true}) "and at rest")
+    (t/is (not (shown? {:text-editor? true})) "a text being edited")
+    (t/is (not (shown? {:in-window? true :path-editing? true})) "the canvas in its small window")
+    (t/is (not (shown? {:page-transition? true})))))
