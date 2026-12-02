@@ -231,7 +231,22 @@
   @extend %input-element;
   @include deprecated.body-small-typography;
 
+  // the X or Y before the value only as wide as it is
+  --numeric-input-text-icon-min-size: min-content;
+
   min-inline-size: 0;
+
+  // the number field of the design system fills the box, its unit after it
+  > div {
+    flex: 1;
+    min-inline-size: 0;
+    block-size: 100%;
+
+    > :first-child {
+      block-size: 100%;
+      background: transparent;
+    }
+  }
 }
 
 .origin-unit {
@@ -264,6 +279,12 @@
   &.disabled {
     @extend %disabled-input;
   }
+}
+
+// The scale: ↔ and ↕ before the value only as wide as they are, like the
+// icons of the position.
+.scale-field {
+  --numeric-input-text-icon-min-size: min-content;
 }
 
 // The diamond is the trailing part of the field, one control with the input.

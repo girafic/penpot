@@ -35,6 +35,7 @@
    [app.main.ui.context :as ctx]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.controls.checkbox :refer [checkbox*]]
+   [app.main.ui.ds.controls.numeric-input :refer [numeric-input*]]
    [app.main.ui.ds.foundations.assets.icon :refer [icon*] :as i]
    [app.main.ui.icons :as deprecated-icon]
    [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-menu* audio-effects-menu*]]
@@ -358,25 +359,19 @@
        [:div {:class (stl/css :origin-pcts)}
         [:div {:class (stl/css :origin-pct)
                :title (tr "workspace.animation.origin-x")}
-         [:span {:class (stl/css :icon-text)} "X"]
-         [:> deprecated-input/numeric-input*
-          {:no-validate true
-           :min 0
-           :max 100
-           :on-change on-x
-           :class (stl/css :numeric-input)
-           :value (* 100.0 (:x origin))}]
+         [:> numeric-input* {:text-icon "X"
+                             :min 0
+                             :max 100
+                             :on-change on-x
+                             :value (* 100.0 (:x origin))}]
          [:span {:class (stl/css :origin-unit)} "%"]]
         [:div {:class (stl/css :origin-pct)
                :title (tr "workspace.animation.origin-y")}
-         [:span {:class (stl/css :icon-text)} "Y"]
-         [:> deprecated-input/numeric-input*
-          {:no-validate true
-           :min 0
-           :max 100
-           :on-change on-y
-           :class (stl/css :numeric-input)
-           :value (* 100.0 (:y origin))}]
+         [:> numeric-input* {:text-icon "Y"
+                             :min 0
+                             :max 100
+                             :on-change on-y
+                             :value (* 100.0 (:y origin))}]
          [:span {:class (stl/css :origin-unit)} "%"]]]]]]))
 
 (mf/defc scale-fields*
@@ -403,26 +398,24 @@
                                                (dwa/display->value property display))))))]
     [:div {:class (stl/css :position)}
      [:div {:class (stl/css-case :x-position true
+                                 :scale-field true
                                  :with-keyframe true
                                  :disabled (nil? kf-x))
             :title (tr "workspace.animation.scale")}
-      [:span {:class (stl/css :icon-text)} "↔"]
-      [:> deprecated-input/numeric-input* {:no-validate true
-                                           :is-disabled (nil? kf-x)
-                                           :on-change #(on-scale :scale-x kf-x %)
-                                           :class (stl/css :numeric-input)
-                                           :value (dwa/value->display :scale-x sx)}]
+      [:> numeric-input* {:text-icon "↔"
+                          :disabled (nil? kf-x)
+                          :on-change #(on-scale :scale-x kf-x %)
+                          :value (dwa/value->display :scale-x sx)}]
       [:> keyframe-diamond* {:properties [:scale-x]}]]
      [:div {:class (stl/css-case :y-position true
+                                 :scale-field true
                                  :with-keyframe true
                                  :disabled (nil? kf-y))
             :title (tr "workspace.animation.scale")}
-      [:span {:class (stl/css :icon-text)} "↕"]
-      [:> deprecated-input/numeric-input* {:no-validate true
-                                           :is-disabled (nil? kf-y)
-                                           :on-change #(on-scale :scale-y kf-y %)
-                                           :class (stl/css :numeric-input)
-                                           :value (dwa/value->display :scale-y sy)}]
+      [:> numeric-input* {:text-icon "↕"
+                          :disabled (nil? kf-y)
+                          :on-change #(on-scale :scale-y kf-y %)
+                          :value (dwa/value->display :scale-y sy)}]
       [:> keyframe-diamond* {:properties [:scale-y]}]]]))
 
 (mf/defc measures-section*

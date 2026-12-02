@@ -258,17 +258,14 @@ $header-height: $ruler-height + $row-height;
   align-items: center;
   gap: deprecated.$s-4;
 
-  // Undo the global input margin, which pushes it off the toolbar centre.
-  input {
-    width: 72px;
-    height: 28px;
-    margin: 0;
-    padding: 0 deprecated.$s-8;
-    font-size: inherit;
-    border: 1px solid var(--panel-border-color);
-    border-radius: deprecated.$br-8;
-    background-color: var(--color-background-tertiary);
-    color: var(--color-foreground-primary);
+  // the number field of the design system, as tall as the toolbar
+  > div {
+    flex: none;
+    inline-size: 72px;
+
+    > :first-child {
+      --input-height: 28px;
+    }
   }
 }
 
@@ -377,8 +374,8 @@ $header-height: $ruler-height + $row-height;
     color: var(--color-foreground-secondary);
   }
 
-  input {
-    width: 52px;
+  > div {
+    inline-size: 52px;
   }
 }
 
@@ -847,6 +844,7 @@ $header-height: $ruler-height + $row-height;
   .property-name,
   .row-controls,
   .row-value,
+  .row-number,
   .row-color {
     opacity: 0.5;
   }
@@ -1038,6 +1036,33 @@ $header-height: $ruler-height + $row-height;
   justify-content: flex-end;
   white-space: nowrap;
   color: var(--color-foreground-secondary);
+}
+
+// The value of a property at the playhead: the number field of the design
+// system, as small as a row and without a box until it is pointed at.
+.row-number {
+  flex: none;
+  inline-size: 52px;
+
+  > div > :first-child {
+    --input-height: 20px;
+
+    padding: 0 deprecated.$s-4;
+    border: 1px solid transparent;
+    border-radius: deprecated.$br-4;
+    background: none;
+    outline: none;
+
+    &:hover:not(:has(input:disabled)),
+    &:focus-within {
+      border-color: var(--panel-border-color);
+    }
+  }
+
+  input {
+    font-size: inherit;
+    text-align: end;
+  }
 }
 
 .row-value {

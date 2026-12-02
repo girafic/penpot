@@ -49,11 +49,16 @@
   inline-size: px2rem(20);
 }
 
-.input {
+// the number field of the design system fills the box between its word
+// and its unit, right after the word, which keeps the room between them
+.field > div {
+  flex: 1;
   min-inline-size: 0;
-}
+  block-size: 100%;
 
-// right after its word, which keeps the room between them
-.field .input {
-  padding-inline-start: 0;
+  > :first-child {
+    block-size: 100%;
+    padding-inline-start: 0;
+    background: transparent;
+  }
 }

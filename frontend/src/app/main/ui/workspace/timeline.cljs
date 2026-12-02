@@ -44,8 +44,8 @@
    [app.main.ui.components.color-input :refer [color-input*]]
    [app.main.ui.components.context-menu-a11y :refer [context-menu*]]
    [app.main.ui.components.editable-label :refer [editable-label*]]
-   [app.main.ui.components.numeric-input :as deprecated-input]
    [app.main.ui.context :as ctx]
+   [app.main.ui.ds.controls.numeric-input :refer [numeric-input*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.main.ui.ds.utilities.swatch :refer [swatch*]]
    [app.main.ui.hooks.resize :as r]
@@ -813,12 +813,13 @@
                          :disabled disabled?
                          :on-change on-color}]]
 
+      ;; the number field of the design system, which shows that a drag
+      ;; changes it
       :else
-      [:> deprecated-input/numeric-input* {:class (stl/css :row-value)
-                                           :value (some-> value (- offset) (->> (dwa/value->display property)))
-                                           :is-disabled disabled?
-                                           :title hint
-                                           :on-change on-number}])))
+      [:div {:class (stl/css :row-number) :title hint}
+       [:> numeric-input* {:value (some-> value (- offset) (->> (dwa/value->display property)))
+                           :disabled disabled?
+                           :on-change on-number}]])))
 
 (mf/defc row-toggles*
   "Show / hide and lock / unlock buttons of a row, like the ones of the
@@ -1650,41 +1651,41 @@
               :on-change on-volume}]
      [:div {:class (stl/css :duration-field :fade-field)
             :title (tr "workspace.animation.clip-volume")}
-      [:> deprecated-input/numeric-input* {:min 0
-                                           :max (* 100 ctau/max-volume)
-                                           :step 5
-                                           :value volume
-                                           :is-disabled locked?
-                                           :on-change on-volume-value}]
+      [:> numeric-input* {:min 0
+                          :max (* 100 ctau/max-volume)
+                          :step 5
+                          :value volume
+                          :disabled locked?
+                          :on-change on-volume-value}]
       [:span {:class (stl/css :field-unit)} "%"]]
      [:div {:class (stl/css :duration-field :fade-field)
             :title (tr "workspace.animation.clip-speed")}
       [:label (tr "workspace.animation.clip-speed-short")]
-      [:> deprecated-input/numeric-input* {:min (* 100 ctau/min-speed)
-                                           :max (* 100 ctau/max-speed)
-                                           :step 5
-                                           :value speed
-                                           :is-disabled locked?
-                                           :on-change on-speed}]
+      [:> numeric-input* {:min (* 100 ctau/min-speed)
+                          :max (* 100 ctau/max-speed)
+                          :step 5
+                          :value speed
+                          :disabled locked?
+                          :on-change on-speed}]
       [:span {:class (stl/css :field-unit)} "%"]]
      [:div {:class (stl/css :duration-field :fade-field)
             :title (tr "workspace.animation.clip-fade-in")}
       [:label (tr "workspace.animation.clip-fade-in-short")]
-      [:> deprecated-input/numeric-input* {:key (dm/str "in-" (name unit))
-                                           :min 0
-                                           :step step
-                                           :value (dwa/time->field fade-in unit fps)
-                                           :is-disabled locked?
-                                           :on-change on-fade-in}]]
+      [:> numeric-input* {:key (dm/str "in-" (name unit))
+                          :min 0
+                          :step step
+                          :value (dwa/time->field fade-in unit fps)
+                          :disabled locked?
+                          :on-change on-fade-in}]]
      [:div {:class (stl/css :duration-field :fade-field)
             :title (tr "workspace.animation.clip-fade-out")}
       [:label (tr "workspace.animation.clip-fade-out-short")]
-      [:> deprecated-input/numeric-input* {:key (dm/str "out-" (name unit))
-                                           :min 0
-                                           :step step
-                                           :value (dwa/time->field fade-out unit fps)
-                                           :is-disabled locked?
-                                           :on-change on-fade-out}]]
+      [:> numeric-input* {:key (dm/str "out-" (name unit))
+                          :min 0
+                          :step step
+                          :value (dwa/time->field fade-out unit fps)
+                          :disabled locked?
+                          :on-change on-fade-out}]]
      [:button {:type "button"
                :class (stl/css :ctrl-btn)
                :title (dm/str (tr "workspace.animation.clip-split") " (" (ds/meta "b") ")")
@@ -1814,23 +1815,23 @@
       [:label (tr "workspace.animation.duration")]
       (case unit
         :s
-        [:> deprecated-input/numeric-input* {:key "s"
-                                             :min 0.001
-                                             :step 0.1
-                                             :value (/ duration 1000)
-                                             :on-change on-duration-change}]
+        [:> numeric-input* {:key "s"
+                            :min 0.001
+                            :step 0.1
+                            :value (/ duration 1000)
+                            :on-change on-duration-change}]
         :frames
-        [:> deprecated-input/numeric-input* {:key "frames"
-                                             :min 1
-                                             :step 1
-                                             :value (dwa/time->frames duration fps)
-                                             :on-change on-duration-change}]
-        [:> deprecated-input/numeric-input* {:key "ms"
-                                             :min 1
-                                             :step 1
-                                             :is-integer true
-                                             :value duration
-                                             :on-change on-duration-change}])
+        [:> numeric-input* {:key "frames"
+                            :min 1
+                            :step 1
+                            :value (dwa/time->frames duration fps)
+                            :on-change on-duration-change}]
+        ;; whole milliseconds: `dwa/set-duration` keeps them
+        [:> numeric-input* {:key "ms"
+                            :min 1
+                            :step 1
+                            :value duration
+                            :on-change on-duration-change}])
       [:button {:type "button"
                 :class (stl/css :unit-btn)
                 :title (case unit
