@@ -1028,6 +1028,40 @@
           (.copyAnimation timeline (shape :source) #js [(shape :b)])
           (t/is (= [[0 150] [1000 250]] (x :b))))))))
 
+(defn- wiggle-copy-file
+  "`copy-file` with the source shaking its position and its rotation as
+  well, and :c only shaking its opacity."
+  []
+  (let [file (copy-file)
+        page (cthf/current-page file)
+        tl   (-> (get-in page [:timelines (cthi/id :board-a)])
+                 (cta/set-wiggle (cthi/id :source) {:property :position :frequency 2 :amplitude 10 :seed 7})
+                 (cta/set-wiggle (cthi/id :source) {:property :rotation :frequency 2 :amplitude 10 :seed 8})
+                 (cta/set-wiggle (cthi/id :c) {:property :opacity :frequency 2 :amplitude 0.2 :seed 9}))]
+    (cthf/apply-changes file (-> (pcb/empty-changes nil)
+                                 (pcb/with-page page)
+                                 (pcb/set-timeline (cthi/id :board-a) tl)))))
+
+(t/deftest copy-animation-takes-the-wiggles
+  (thw/with-wasm-mocks*
+    (fn []
+      (let [file                (wiggle-copy-file)
+            [store ^js context] (setup file true)
+            shape               (partial shape-of file)
+            ^js timeline        (.-timeline (shape :board-a))
+            wiggles             #(mapv (juxt :property :seed)
+                                       (get-in (stored-timelines store context)
+                                               [(cthi/id %1) :tracks (cthi/id %2) :wiggles]))]
+        (t/testing "the whole layer: all of its wiggles, shaking the same way"
+          (.copyAnimation timeline (shape :source) #js [(shape :b)])
+          (t/is (= [[:position 7] [:rotation 8]] (wiggles :board-a :b))))
+        (t/testing "some properties: the wiggles of those rows alone"
+          (.copyAnimation timeline (shape :source) #js [(shape :d)] #js {:properties #js ["x"]})
+          (t/is (= [[:position 7]] (wiggles :board-b :d)) "the position shakes x"))
+        (t/testing "a layer with only a wiggle copies"
+          (t/is (some? (.copyAnimation timeline (shape :c) #js [(shape :b)])))
+          (t/is (= [[:position 7] [:rotation 8] [:opacity 9]] (wiggles :board-a :b))))))))
+
 (t/deftest copy-animation-refuses-what-is-not-valid
   (thw/with-wasm-mocks*
     (fn []

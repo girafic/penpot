@@ -4725,6 +4725,10 @@ export interface Timeline {
    * turns and resizes from where it rests, by as much as `shape` does, in
    * the timeline of the board it is in (a board without one gets one). What
    * plays is copied: hidden keyframe rows and preset animations are not.
+   * Wiggles go along, each target shaking the same way, in place of a
+   * wiggle of the same property it has; with `properties`, only the wiggles
+   * of those rows (the wiggle of the position shakes x and y). A layer
+   * whose only animation is a wiggle copies too.
    * Keyframes of a fill, stroke, shadow, blur or corner radius a target does
    * not have are left out. So are targets outside any board, and `shape`
    * itself. One undo step undoes it all.
@@ -6020,7 +6024,9 @@ export interface IkProps {
  */
 export interface CopyAnimationOptions {
   /**
-   * Copy only the keyframes of these properties. All of them by default.
+   * Copy only the keyframes of these properties, and the wiggles that shake
+   * them (the wiggle of the position shakes `x` and `y`). All of them by
+   * default.
    */
   properties?: AnimatableProperty[];
 
