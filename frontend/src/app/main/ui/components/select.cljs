@@ -224,6 +224,7 @@
              :on-key-up handle-key-up
              :tab-index (if searchable? "-1" "0")
              :role "combobox"
+             :aria-expanded (true? is-open?)
              :class (dm/str (stl/css-case :custom-select true
                                           :searchable-select searchable?
                                           :disabled disabled

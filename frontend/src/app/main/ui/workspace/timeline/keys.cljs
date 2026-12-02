@@ -52,18 +52,24 @@
 
 (def ^:private own-keys
   "What keeps its keys from the dock: menus (the dock's own context menu
-  too), lists, selects, dialogs, and what says so with `data-own-keys`
-  (the easing popover of the dock)."
+  too), lists, open selects, dialogs, and what says so with
+  `data-own-keys` (the easing popover of the dock). A closed select that
+  kept the focus keeps none: the pointer decides."
   (str "[role=menu],[role=menuitem],[role=listbox],[role=option],"
-       "[role=combobox],[role=dialog],[data-own-keys]"))
+       "[role=combobox][aria-expanded=true],[role=dialog],[data-own-keys]"))
+
+(defn- target-within?
+  "Whether the target of `event` is within what `selector` matches."
+  [^js event selector]
+  (let [^js target (dom/get-target event)]
+    (boolean (and (some? target)
+                  (fn? (.-closest target))
+                  (.closest target selector)))))
 
 (defn own-keys-target?
   "Whether the target of `event` keeps its keys (see `own-keys`)."
   [^js event]
-  (let [^js target (dom/get-target event)]
-    (boolean (and (some? target)
-                  (fn? (.-closest target))
-                  (.closest target own-keys)))))
+  (target-within? event own-keys))
 
 (defn window-key?
   "Whether the window listener of the timeline dock takes the key
@@ -84,12 +90,18 @@
   and the workspace would delete the layers selected on the canvas
   under a menu of the timeline."
   [^js event {:keys [menu-open?]}]
-  (let [^js target (dom/get-target event)]
-    (boolean (and menu-open?
-                  (or (kbd/delete? event) (kbd/backspace? event))
-                  (some? target)
-                  (fn? (.-closest target))
-                  (.closest target "[role=menu]")))))
+  (boolean (and menu-open?
+                (or (kbd/delete? event) (kbd/backspace? event))
+                (target-within? event "[role=menu]"))))
+
+(defn window-key-route
+  "What the window listener of the dock does with the key `event` (see
+  `swallow-key?` and `window-key?` for `opts`): `:swallow` it, give it
+  to the dock (`:dock`), or nil, leave it."
+  [^js event opts]
+  (cond
+    (swallow-key? event opts) :swallow
+    (window-key? event opts)  :dock))
 
 (defn paste-to-dock?
   "Whether a paste `event` goes to the timeline dock (see `window-key?`):

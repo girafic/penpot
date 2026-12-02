@@ -339,7 +339,9 @@
             plain    (el "div" {})
             option   (el "div" {:role "option"})
             _listbox (el "div" {:role "listbox"} option)
-            combo    (el "button" {:role "combobox"})
+            combo    (el "button" {:role "combobox" :aria-expanded "true"})
+            closed   (el "button" {:role "combobox" :aria-expanded "false"})
+            bare     (el "div" {:role "combobox"})
             item     (el "li" {:role "menuitem"})
             _menu    (el "ul" {:role "menu"} item)
             in-modal (el "button" {})
@@ -357,12 +359,19 @@
           (t/is (key? "Home" plain away))
           (t/is (key? "End" plain away)))
         (t/testing "what keeps its keys"
-          (t/is (not (key? "Home" combo away)) "a select")
+          (t/is (not (key? "Home" combo away)) "an open select")
+          (t/is (not (key? "Delete" combo over)))
           (t/is (not (key? "End" option over)) "its list")
           (t/is (not (key? "ArrowDown" item over)) "a context menu, the dock's own too")
           (t/is (not (key? "Delete" item over)))
           (t/is (not (key? "Home" in-modal away)) "a dialog")
           (t/is (not (key? "ArrowUp" in-ease over)) "the easing popover"))
+        (t/testing "a closed select that kept the focus keeps none: the pointer decides"
+          (t/is (key? "Delete" closed over))
+          (t/is (key? "ArrowRight" closed over))
+          (t/is (key? "Home" closed away))
+          (t/is (not (key? "ArrowRight" closed away)) "away from the dock, its arrows")
+          (t/is (key? "Delete" bare over) "one that never says it is open"))
         (t/testing "a modal open, or the focus in the dock (its own handler has them)"
           (t/is (not (key? "Home" plain (assoc away :modal? true))))
           (t/is (not (key? "ArrowRight" plain (assoc over :modal? true))))
@@ -375,12 +384,20 @@
           (t/is (not (tlk/swallow-key? (key-event "ArrowDown" :target item) {:menu-open? true})) "it moves in the menu")
           (t/is (not (tlk/swallow-key? (key-event "Delete" :target item) {:menu-open? false})) "another menu")
           (t/is (not (tlk/swallow-key? (key-event "Delete" :target plain) {:menu-open? true})) "not in it"))
+        (t/testing "the route of the window listener: swallowed, the dock's, or left"
+          (let [route #(tlk/window-key-route (key-event %1 :target %2) %3)]
+            (t/is (= :swallow (route "Delete" item {:menu-open? true :over? true})) "before the dock")
+            (t/is (nil? (route "ArrowDown" item {:menu-open? true :over? true})) "the menu moves")
+            (t/is (= :dock (route "ArrowRight" plain over)))
+            (t/is (= :dock (route "Delete" closed over)))
+            (t/is (nil? (route "ArrowRight" plain away)))))
         (t/testing "a paste: over the dock or the focus in it"
           (t/is (tlk/paste-to-dock? #js {:target plain} over))
           (t/is (tlk/paste-to-dock? #js {:target plain} {:focus-in-dock? true}))
           (t/is (not (tlk/paste-to-dock? #js {:target plain} away)))
           (t/is (not (tlk/paste-to-dock? #js {:target plain} (assoc over :modal? true))))
-          (t/is (not (tlk/paste-to-dock? #js {:target in-modal} over)) "into a dialog"))))))
+          (t/is (not (tlk/paste-to-dock? #js {:target in-modal} over)) "into a dialog")
+          (t/is (tlk/paste-to-dock? #js {:target closed} over) "a closed select keeps no paste"))))))
 
 (t/deftest leaving-the-dock-lets-go-of-its-focus-but-in-a-text-field
   (thd/with-dom

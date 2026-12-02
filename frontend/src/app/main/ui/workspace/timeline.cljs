@@ -401,6 +401,12 @@
   [node]
   (boolean (dom/child? (dom/get-active) node)))
 
+(defn- modal-open?
+  "Whether a modal is open over the workspace of `state`, which keeps
+  every key from the dock."
+  [state]
+  (some? (::modal/modal state)))
+
 (defn dock-key-action
   "What a key `event` does in the focused dock (but in a text field, which
   keeps its keys), by what is selected there: `:add-marker` (M),
@@ -3648,7 +3654,7 @@
             (fn [^js event]
               (when (and (tlk/paste-to-dock? event {:focus-in-dock? (focus-in? (mf/ref-val dock-ref))
                                                     :over? (mf/ref-val pointer-over-ref)
-                                                    :modal? (some? (::modal/modal @st/state))})
+                                                    :modal? (modal-open? @st/state)})
                          (not (tlk/editing-text? event)))
                 (when-let [clip (some-> (.getBrowserEvent event)
                                         (.-clipboardData)
@@ -3721,25 +3727,39 @@
     ;; is. Capture runs before the workspace shortcuts, which then hear
     ;; nothing of the keys the dock takes (see `dock-key-action`). With
     ;; the focus in the dock its own handler has them; menus, selects,
-    ;; dialogs and the easing popover keep theirs (see `tlk/window-key?`),
-    ;; but Delete in the dock's own menu deletes nothing (see
-    ;; `tlk/swallow-key?`). One listener while a timeline shows, reading
-    ;; the handler of the dock as it is now.
+    ;; open selects, dialogs and the easing popover keep theirs (see
+    ;; `tlk/window-key-route`), but Delete in the dock's own menu deletes
+    ;; nothing. One listener while a timeline shows, reading the handler of
+    ;; the dock as it is now. A key the dock took keeps its release from
+    ;; the page too: a select that kept the focus changes on the release
+    ;; of an arrow.
     (mf/with-effect [(some? timeline)]
       (when (some? timeline)
-        (letfn [(on-key [^js event]
-                  (let [native (.getBrowserEvent event)]
-                    (cond
-                      (tlk/swallow-key? native {:menu-open? (mf/ref-val menu-open-ref)})
-                      (do (dom/prevent-default native)
-                          (dom/stop-propagation native))
-
-                      (tlk/window-key? native {:focus-in-dock? (focus-in? (mf/ref-val dock-ref))
-                                               :over? (mf/ref-val pointer-over-ref)
-                                               :modal? (some? (::modal/modal @st/state))})
-                      ((mf/ref-val on-key-down-ref) native))))]
-          (let [key (events/listen js/window "keydown" on-key true)]
-            #(events/unlistenByKey key)))))
+        (let [taken (volatile! #{})]
+          (letfn [(on-key [^js event]
+                    (let [native (.getBrowserEvent event)]
+                      (case (tlk/window-key-route native {:menu-open? (mf/ref-val menu-open-ref)
+                                                          :focus-in-dock? (focus-in? (mf/ref-val dock-ref))
+                                                          :over? (mf/ref-val pointer-over-ref)
+                                                          :modal? (modal-open? @st/state)})
+                        :swallow (do (dom/prevent-default native)
+                                     (dom/stop-propagation native))
+                        :dock    (do ((mf/ref-val on-key-down-ref) native)
+                                     (when (.-defaultPrevented native)
+                                       (vswap! taken conj (.-key native))))
+                        nil)))
+                  (on-key-up [^js event]
+                    (let [native (.getBrowserEvent event)]
+                      (when (contains? @taken (.-key native))
+                        (vswap! taken disj (.-key native))
+                        (dom/prevent-default native)
+                        (dom/stop-propagation native))))
+                  ;; a release missed while the window had no focus
+                  (on-blur [_] (vreset! taken #{}))]
+            (let [keys [(events/listen js/window "keydown" on-key true)
+                        (events/listen js/window "keyup" on-key-up true)
+                        (events/listen js/window "blur" on-blur)]]
+              #(run! events/unlistenByKey keys))))))
 
     (mf/with-layout-effect [zoom]
       (when-let [left (mf/ref-val anchor-ref)]
