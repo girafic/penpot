@@ -944,3 +944,26 @@
          (t/is (= {:easing {:type :spring :stiffness 200 :damping 10 :mass 1}}
                   (easing-at state :x 1000))
                "a spring"))))))
+
+;; THE ORDER OF THE ANIMATIONS OF A LAYER
+
+(t/deftest a-drag-in-the-list-moves-an-animation-of-the-layer
+  (t/async
+    done
+    (let [file  (setup-file)
+          store (store-of file)
+          types #(mapv :type (animations-of % :board-a :r1))
+
+          undo
+          (fn []
+            (tohs/run-store-async
+             store done [dwu/undo ::stop-undo]
+             (fn [state]
+               (t/is (= [:fade :move] (types state)) "undo puts it back"))))]
+      (tohs/run-store-async
+       store undo
+       [(watch-undo-stack ::stop-undo)
+        (select [:r1])
+        (dwa/move-animation (cthi/id :r1) 0 2)]
+       (fn [state]
+         (t/is (= [:move :fade] (types state)) "the fade after the move"))))))

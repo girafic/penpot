@@ -228,6 +228,23 @@
   gap: var(--sp-s);
 }
 
+// An item of the list a drag by its handle moves (see `sortable-animation*`).
+.sortable-animation {
+  position: relative;
+
+  &:hover {
+    --reorder-icon-visibility: visible;
+  }
+
+  &.dnd-over-top {
+    --reorder-top-display: block;
+  }
+
+  &.dnd-over-bot {
+    --reorder-bottom-display: block;
+  }
+}
+
 .animation-item {
   display: flex;
   flex-direction: column;

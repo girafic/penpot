@@ -2321,6 +2321,25 @@
                                      (make-animation (f %))
                                      %))))
 
+(defn move-animation
+  "`timeline` with the animation at `from` of the list of `shape-id` (see
+  `add-animation`) moved to the gap `to`: 0 before the first, the count
+  of the list after the last, as a drag in the list puts it. The order is
+  the order of the rows; playback goes by the starts, the order deciding
+  only between two that start together (see `resolve-animations`)."
+  [timeline shape-id from to]
+  (d/update-in-when
+   timeline [:tracks shape-id :animations]
+   (fn [animations]
+     (let [animations (vec animations)
+           n          (count animations)]
+       (if (and (< -1 from n) (<= 0 to n) (not= to from) (not= to (inc from)))
+         (let [item (nth animations from)
+               left (into (subvec animations 0 from) (subvec animations (inc from)))
+               at   (if (> to from) (dec to) to)]
+           (-> (subvec left 0 at) (conj item) (into (subvec left at))))
+         animations)))))
+
 (defn remove-animation
   "Remove an animation, unless it is locked. If it leaves the track empty,
   drop the track too."

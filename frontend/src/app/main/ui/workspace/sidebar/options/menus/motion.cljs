@@ -27,6 +27,7 @@
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.components.dropdown-menu :refer [dropdown-menu* dropdown-menu-item*]]
+   [app.main.ui.components.reorder-handler :refer [reorder-handler*]]
    [app.main.ui.components.select :refer [select]]
    [app.main.ui.components.title-bar :refer [title-bar*]]
    [app.main.ui.context :as ctx]
@@ -38,6 +39,7 @@
    [app.main.ui.ds.controls.radio-buttons :refer [radio-buttons*]]
    [app.main.ui.ds.controls.select :refer [select*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
+   [app.main.ui.hooks :as hooks]
    [app.main.ui.workspace.sidebar.options.menus.interactions :refer [prototype-pill*]]
    [app.main.ui.workspace.timeline.easing :as easing :refer [easing-menu* easing-curve-editor*]]
    [app.util.dom :as dom]
@@ -814,6 +816,31 @@
                                 :on-change on-offset-y}]]]
 
           nil)])]))
+
+(mf/defc sortable-animation*
+  "An item of the Animations list of the layer `shape-id`, at `index`,
+  that a drag by its handle puts elsewhere in the list (see
+  `dwa/move-animation`): the order of the rows of the timeline too."
+  {::mf/private true}
+  [{:keys [shape-id index children]}]
+  (let [on-drop
+        (mf/use-fn
+         (mf/deps shape-id index)
+         (fn [relative-pos data]
+           (st/emit! (dwa/move-animation shape-id (:index data)
+                                         (if (= relative-pos :bot) (inc index) index)))))
+
+        [dprops dref]
+        (hooks/use-sortable
+         :data-type "penpot/animation-entry"
+         :on-drop on-drop
+         :detect-center? false
+         :data {:index index})]
+    [:div {:class (stl/css-case :sortable-animation true
+                                :dnd-over-top (= (:over dprops) :top)
+                                :dnd-over-bot (= (:over dprops) :bot))}
+     [:> reorder-handler* {:ref dref}]
+     children]))
 
 (mf/defc layer-animation-item*
   "A preset animation of the layer `shape-id`, changed in its timeline.
@@ -2332,21 +2359,24 @@
           [:> copy-clock-rows* {:shape-id shape-id}])
 
         (when (seq animations)
-          [:div {:class (stl/css :animations-list)}
-           (for [animation animations]
-             (if (cta/style-use? animation)
-               (let [library-id (:style-ref-file animation)]
-                 [:> style-use-item* {:key (dm/str (:id animation))
-                                      :shape-id shape-id
-                                      :animation animation
-                                      :local? (= library-id file-id)
-                                      :library-name (when (not= library-id file-id)
-                                                      (dm/get-in files [library-id :name]))}])
-               [:> layer-animation-item* {:key (dm/str (:id animation))
-                                          :shape-id shape-id
-                                          :animation animation
-                                          :text text
-                                          :tokens tokens}]))])
+          ;; the end of a drag reaches all of its items (see `hooks/use-sortable`)
+          [:> hooks/sortable-container* {}
+           [:div {:class (stl/css :animations-list)}
+            (for [[index animation] (map-indexed vector animations)]
+              [:> sortable-animation* {:key (dm/str (:id animation))
+                                       :shape-id shape-id
+                                       :index index}
+               (if (cta/style-use? animation)
+                 (let [library-id (:style-ref-file animation)]
+                   [:> style-use-item* {:shape-id shape-id
+                                        :animation animation
+                                        :local? (= library-id file-id)
+                                        :library-name (when (not= library-id file-id)
+                                                        (dm/get-in files [library-id :name]))}])
+                 [:> layer-animation-item* {:shape-id shape-id
+                                            :animation animation
+                                            :text text
+                                            :tokens tokens}])])]])
 
         (when (some? shape-id)
           [:> save-style* {:shape-id shape-id

@@ -2633,6 +2633,21 @@
                  (apply-preview)))
         (rx/empty)))))
 
+(defn move-animation
+  "Move the animation at `from` of the list of `shape-id` to the gap `to`,
+  as a drag in the Animations list does (see `cta/move-animation`)."
+  [shape-id from to]
+  (ptk/reify ::move-animation
+    ptk/WatchEvent
+    (watch [it state _]
+      (if-let [tl (current-timeline state)]
+        (let [tl' (cta/move-animation tl shape-id from to)]
+          (if (= tl tl')
+            (rx/empty)
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (apply-preview))))
+        (rx/empty)))))
+
 (defn remove-animations
   "Remove the preset animations `refs` (`{:shape-id :animation-id}`), as
   one undo step, as the menu of a selected block does for the selected

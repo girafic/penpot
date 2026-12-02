@@ -8313,3 +8313,25 @@
         (t/is (= 1 (get-in gs [:e :a])))
         (t/is (= 4 (get-in gs [:w :k])))
         (t/is (nil? (:r gs)) "a stroke has no fill rule")))))
+
+(t/deftest a-drag-in-the-list-moves-an-animation
+  (let [sid   (uuid/next)
+        tl    (reduce #(cta/add-animation %1 sid {:type %2 :start 0 :duration 300})
+                      (cta/make-timeline {:board-id (uuid/next)})
+                      [:fade :move :scale])
+        order #(mapv :type (get-in % [:tracks sid :animations]))]
+    (t/is (= [:move :scale :fade] (order (cta/move-animation tl sid 0 3))) "the first after the last")
+    (t/is (= [:scale :fade :move] (order (cta/move-animation tl sid 2 0))) "the last before the first")
+    (t/is (= [:fade :scale :move] (order (cta/move-animation tl sid 1 3))))
+    (t/is (= [:move :fade :scale] (order (cta/move-animation tl sid 0 2))) "after the second")
+    (t/is (= tl (cta/move-animation tl sid 1 1)) "onto its own place: nothing")
+    (t/is (= tl (cta/move-animation tl sid 1 2)) "right after itself: nothing")
+    (t/is (= tl (cta/move-animation tl sid 5 0)) "none there: nothing")
+    (t/is (= tl (cta/move-animation tl (uuid/next) 0 2)) "another layer: nothing")
+    (t/testing "between two that start together, the later one in the list wins"
+      (let [tl   (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000})
+                     (cta/add-animation sid {:type :fade :direction :in :start 0 :duration 1000})
+                     (cta/add-animation sid {:type :fade :direction :out :start 0 :duration 1000}))
+            at   #(get-in (cta/values-at (cta/resolve-animations % {sid {:id sid :type :rect :opacity 1}}) 250)
+                          [sid :opacity])]
+        (t/is (not= (at tl) (at (cta/move-animation tl sid 1 0))) "the order decides")))))
