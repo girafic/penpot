@@ -1454,9 +1454,9 @@
               (vals (copy-timelines objects timelines files board-id)))))))
 
 (defn- plays?
-  "Whether `track` holds keyframes or presets."
+  "Whether `track` holds keyframes, presets or wiggles."
   [track]
-  (or (seq (:keyframes track)) (seq (:animations track))))
+  (or (seq (:keyframes track)) (seq (:animations track)) (seq (:wiggles track))))
 
 (defn- clip-track
   "`track` as an animation clip takes it (see `animation-clip`)."
@@ -1467,6 +1467,12 @@
     (cond-> (dissoc (cond-> track whole-layer? cta/visible-track) :hidden :locked)
       (some? properties)
       (update :keyframes (partial filterv slot?))
+
+      ;; the wiggles of those rows alone (the position shakes x and y)
+      (and (some? properties) (some? (:wiggles track)))
+      (update :wiggles (partial filterv (fn [{:keys [property]}]
+                                          (some #(contains? properties %)
+                                                (cons property (cta/wiggle-slots property))))))
 
       (some? keyframe-ids)
       (update :keyframes (partial filterv #(contains? keyframe-ids (:id %))))

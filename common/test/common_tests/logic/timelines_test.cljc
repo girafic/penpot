@@ -734,6 +734,26 @@
     (cltl/animation-clip (:id file) page (:objects page) {(:id file) file}
                          (mapv thi/id labels) opts)))
 
+(t/deftest a-layer-that-only-wiggles-plays-and-copies
+  (let [file  (with-timeline (animated-file) :board-a
+                #(-> %
+                     (cta/remove-track (thi/id :rect))
+                     (cta/set-wiggle (thi/id :rect) {:property :rotation :frequency 2 :amplitude 10})))
+        page  (thf/current-page file)
+        layer (first (:layers (clip-of file [:rect] :whole-layer? true)))]
+    (t/is (cltl/animated-layer? page {(:id file) file} (thi/id :rect)) "its wiggle plays")
+    (t/is (= [:rotation] (mapv :property (get-in layer [:track :wiggles]))) "and goes with a copy")))
+
+(t/deftest a-row-copied-takes-only-its-wiggles
+  (let [file  (with-timeline (animated-file) :board-a
+                #(-> %
+                     (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10})
+                     (cta/set-wiggle (thi/id :rect) {:property :rotation :frequency 2 :amplitude 10})))
+        track #(get-in (first (:layers (clip-of file [:rect] :properties %))) [:track :wiggles])]
+    (t/is (= [:position] (mapv :property (track [:x]))) "the x row: the wiggle of the position")
+    (t/is (= [:rotation] (mapv :property (track [:rotation]))))
+    (t/is (empty? (track [:opacity])) "a row without one: none")))
+
 (t/deftest a-clip-holds-what-a-layer-plays
   (let [file  (with-timeline (animated-file) :board-a #(cta/set-track-origin % (thi/id :rect) 0 1))
         clip  (clip-of file [:rect] :whole-layer? true)

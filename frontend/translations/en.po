@@ -7332,6 +7332,12 @@ msgstr "Amount"
 msgid "workspace.animation.wiggle-shuffle"
 msgstr "Shake another way"
 
+msgid "workspace.animation.duplicate-wiggle"
+msgstr "Duplicate to another property"
+
+msgid "workspace.animation.duplicate-wiggle-hint"
+msgstr "The next property not shaking yet shakes the same way"
+
 msgid "workspace.animation.wiggle-detail"
 msgstr "Detail"
 

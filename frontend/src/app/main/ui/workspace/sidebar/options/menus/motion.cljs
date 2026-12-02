@@ -1757,14 +1757,26 @@
     (or (pos? start) (some? end))
     (dm/str " · " start "–" (or end "…") " ms")))
 
+(defn wiggle-to
+  "`wiggle` shaking `to` in place of its property, the same way (its
+  settings and seed): by the amount a new wiggle of `to` starts with when
+  `to` shakes in another unit (a scale shakes by a share), as the menu of
+  its property changes it."
+  [{:keys [property] :as wiggle} to]
+  (cond-> (assoc wiggle :property to)
+    (not= (wiggle-unit to) (wiggle-unit property))
+    (assoc :amplitude (:amplitude (dwa/new-wiggle to)))))
+
 (mf/defc wiggle-item*
   "The wiggle `wiggle` of the layer `shape-id` (see `cta/wiggles-of`):
   its head, opened by its left button (open from the start with
   `default-open`), then the property it shakes (one of those not `taken`
   by another), how often and how much, how fine, and when, in a
-  timeline `duration` ms long; and a button that shakes it another way."
+  timeline `duration` ms long; a button that shakes it another way, and
+  one that shakes `free`, a property not shaking yet, the same way (see
+  `wiggle-to`)."
   {::mf/private true}
-  [{:keys [shape-id wiggle taken duration default-open]}]
+  [{:keys [shape-id wiggle taken free duration default-open]}]
   (let [{:keys [property frequency amplitude octaves start end fade]} wiggle
         open*   (mf/use-state (true? default-open))
         open?   (deref open*)
@@ -1780,14 +1792,14 @@
         on-toggle    (mf/use-fn #(swap! open* not))
         on-remove    (mf/use-fn (mf/deps shape-id property) #(st/emit! (dwa/remove-wiggle shape-id property)))
         on-shuffle   (mf/use-fn (mf/deps shape-id property) #(st/emit! (dwa/shuffle-wiggle shape-id property)))
+        on-duplicate (mf/use-fn
+                      (mf/deps shape-id wiggle free)
+                      #(when (some? free)
+                         (st/emit! (dwa/set-wiggle shape-id (wiggle-to wiggle free)))))
         on-property  (mf/use-fn
-                      (mf/deps change property amplitude)
+                      (mf/deps change wiggle)
                       (fn [value]
-                        (let [to (keyword value)]
-                          ;; the amount of its own unit: a scale shakes by a share
-                          (change (cond-> {:property to}
-                                    (not= (wiggle-unit to) (wiggle-unit property))
-                                    (assoc :amplitude (:amplitude (dwa/new-wiggle to))))))))
+                        (change (select-keys (wiggle-to wiggle (keyword value)) [:property :amplitude]))))
         on-frequency (mf/use-fn (mf/deps change)
                                 (number-handler #(change {:frequency (mth/clamp % cta/min-wiggle-frequency
                                                                                 cta/max-wiggle-frequency)})))
@@ -1868,7 +1880,14 @@
                              :min 0
                              :step 10
                              :value fade
-                             :on-change on-fade}]]])]))
+                             :on-change on-fade}]]
+        [:> button* {:variant "secondary"
+                     :type "button"
+                     :class (stl/css :wiggle-duplicate)
+                     :disabled (nil? free)
+                     :title (tr "workspace.animation.duplicate-wiggle-hint")
+                     :on-click on-duplicate}
+         (tr "workspace.animation.duplicate-wiggle")]])]))
 
 (mf/defc wiggle-menu*
   "The wiggles of the selected layer, a single one in a board or a board
@@ -1919,6 +1938,7 @@
                               :shape-id shape-id
                               :wiggle wiggle
                               :taken taken
+                              :free free
                               :duration (max 1 (or (:duration timeline) 0))
                               :default-open (= [shape-id (:property wiggle)] (deref fresh*))}])])])))
 

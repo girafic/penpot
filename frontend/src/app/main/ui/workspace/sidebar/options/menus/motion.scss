@@ -228,6 +228,11 @@
   gap: var(--sp-s);
 }
 
+// Duplicate a wiggle onto the next property (see `wiggle-to`).
+.wiggle-duplicate {
+  inline-size: 100%;
+}
+
 // An item of the list a drag by its handle moves (see `sortable-animation*`).
 .sortable-animation {
   position: relative;

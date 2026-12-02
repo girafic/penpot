@@ -17,6 +17,7 @@
    [app.common.types.animation :as cta]
    [app.main.data.changes :as dch]
    [app.main.data.workspace.animation :as dwa]
+   [app.main.ui.workspace.sidebar.options.menus.motion :as motion]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.async :as async]
@@ -102,3 +103,11 @@
     (t/is (= 7 (:seed (first moved))) "shaking as it did")
     (t/is (not= 8 (:seed (second shook))) "another way")
     (t/is (= [:rotation] (mapv :property gone)))))
+
+(t/deftest a-wiggle-duplicated-shakes-another-property-the-same-way
+  (let [wiggle {:property :rotation :frequency 3 :amplitude 25 :octaves 2 :seed 7}]
+    (t/is (= (assoc wiggle :property :rotate-x) (motion/wiggle-to wiggle :rotate-x))
+          "the same unit: the same numbers and seed")
+    (t/is (= (assoc wiggle :property :scale :amplitude (:amplitude (dwa/new-wiggle :scale)))
+             (motion/wiggle-to wiggle :scale))
+          "a scale shakes by a share: the amount it starts with")))
