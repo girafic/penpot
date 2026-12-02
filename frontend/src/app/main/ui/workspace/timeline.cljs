@@ -331,6 +331,37 @@
     (every? props (get property-keys "r")) (conj (tr "workspace.options.rotation"))
     (every? props (get property-keys "t")) (conj (tr "workspace.options.opacity"))))
 
+(defn selected-rows
+  "The rows `[shape-id property index]` of `timeline` with keyframes among
+  `selected-kfs` (`{:shape-id :keyframe-id}`)."
+  [timeline selected-kfs]
+  (into #{}
+        (keep (fn [{:keys [shape-id keyframe-id]}]
+                (when-let [kf (d/seek #(= keyframe-id (:id %))
+                                      (dm/get-in timeline [:tracks shape-id :keyframes]))]
+                  [shape-id (:property kf) (:index kf)])))
+        selected-kfs))
+
+(defn menu-selection
+  "What the menu of a row or a block of the dock (`menu`) acts on beyond
+  the one under the pointer, as the Delete key does: the selected blocks
+  (`{:animations refs}`) for a block among more than one selected, the
+  rows with selected keyframes (`{:rows slots}`, see `selected-rows`) for
+  a property row among more than one; nil for the one alone."
+  [menu timeline selected-kfs selected-anims]
+  (let [{:keys [shape-id property index animation-id]} menu]
+    (cond
+      (some? animation-id)
+      (when (and (contains? selected-anims {:shape-id shape-id :animation-id animation-id})
+                 (> (count selected-anims) 1))
+        {:animations selected-anims})
+
+      (some? property)
+      (let [rows (selected-rows timeline selected-kfs)]
+        (when (and (contains? rows [shape-id property index])
+                   (> (count rows) 1))
+          {:rows rows})))))
+
 (defn- focus-in?
   "Whether the focus is in `node`."
   [node]
@@ -3437,8 +3468,15 @@
         menu-in-selection?
         (contains? selected-clips (:clip-id menu))
 
+        ;; the selected blocks or rows the menu acts on with the one under
+        ;; the pointer
+        menu-several
+        (mf/with-memo [menu timeline selected-kfs selected-anims]
+          (when (some? menu)
+            (menu-selection menu timeline selected-kfs selected-anims)))
+
         menu-options
-        (mf/with-memo [menu can-paste? menu-locked? (some? menu-use) menu-style-id menu-clip menu-in-selection?]
+        (mf/with-memo [menu can-paste? menu-locked? (some? menu-use) menu-style-id menu-clip menu-in-selection? menu-several]
           (when-let [{:keys [shape-id property index animation-id marker-id clip-id]} menu]
             (cond
               (some? clip-id)
@@ -3502,10 +3540,14 @@
                        :handler #(st/emit! (dw/show-animation-style-in-assets menu-style-id))})
 
                 :always
-                (conj {:name (tr "workspace.animation.remove-animation")
-                       :id "remove-animation"
-                       :disabled menu-locked?
-                       :handler #(st/emit! (dwa/remove-animation shape-id animation-id))}))
+                (conj (if-let [refs (:animations menu-several)]
+                        {:name (tr "workspace.animation.remove-animations" (count refs))
+                         :id "remove-animation"
+                         :handler #(st/emit! (dwa/remove-animations refs))}
+                        {:name (tr "workspace.animation.remove-animation")
+                         :id "remove-animation"
+                         :disabled menu-locked?
+                         :handler #(st/emit! (dwa/remove-animation shape-id animation-id))})))
 
               :else
               (cond-> [{:name (tr "workspace.shape.menu.copy")
@@ -3523,10 +3565,14 @@
                        :handler #(st/emit! (dwa/toggle-track-loop shape-id property index))})
 
                 :always
-                (conj {:name (tr "workspace.animation.delete-track")
-                       :id "delete-track"
-                       :disabled menu-locked?
-                       :handler #(st/emit! (dwa/delete-track shape-id property index))})))))
+                (conj (if-let [rows (:rows menu-several)]
+                        {:name (tr "workspace.animation.delete-tracks" (count rows))
+                         :id "delete-track"
+                         :handler #(st/emit! (dwa/delete-tracks rows))}
+                        {:name (tr "workspace.animation.delete-track")
+                         :id "delete-track"
+                         :disabled menu-locked?
+                         :handler #(st/emit! (dwa/delete-track shape-id property index))}))))))
 
         menu-looping?
         (and (some? (:property menu))

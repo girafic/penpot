@@ -820,3 +820,51 @@
         (dwa/toggle-keyframes (cthi/id :r1) [:width])]
        (fn [state]
          (t/is (= #{:width :y} (keyed state)) "Y and W, not X or H"))))))
+
+;; THE MENU OF THE DOCK ON THE SELECTION
+
+(t/deftest the-selected-animations-go-at-once
+  (t/async
+    done
+    (let [file  (setup-file)
+          store (store-of file)
+          refs  (into #{}
+                      (map (fn [{:keys [id]}] {:shape-id (cthi/id :r1) :animation-id id}))
+                      (get-in (cthf/current-page file) [:timelines (cthi/id :board-a) :tracks (cthi/id :r1) :animations]))
+
+          undo
+          (fn []
+            (tohs/run-store-async
+             store done [dwu/undo ::stop-undo]
+             (fn [state]
+               (t/is (= 2 (count (animations-of state :board-a :r1))) "one undo brings both back"))))]
+      (t/is (= 2 (count refs)) "a fade and a move")
+      (tohs/run-store-async
+       store undo
+       [(watch-undo-stack ::stop-undo)
+        (select [:r1])
+        (dwa/remove-animations refs)]
+       (fn [state]
+         (t/is (empty? (animations-of state :board-a :r1)) "both removed"))))))
+
+(t/deftest the-rows-with-selected-keyframes-go-at-once
+  (t/async
+    done
+    (let [r2    #(cthi/id :r2)
+          file  (setup-file :f (fn [_ tls]
+                                 (update tls :board-a
+                                         #(-> %
+                                              (cta/add-keyframe (r2) {:time 0 :property :x :value 0})
+                                              (cta/add-keyframe (r2) {:time 500 :property :x :value 50})
+                                              (cta/add-keyframe (r2) {:time 0 :property :opacity :value 1})
+                                              (cta/add-keyframe (r2) {:time 0 :property :rotation :value 0})
+                                              (cta/toggle-slot-flag (r2) :locked :rotation)))))
+          store (store-of file)]
+      (tohs/run-store-async
+       store done
+       [(select [:r2])
+        (dwa/delete-tracks #{[(r2) :x nil] [(r2) :opacity nil] [(r2) :rotation nil]})]
+       (fn [state]
+         (t/is (= #{:rotation}
+                  (into #{} (map :property) (get-in (timeline-of state :board-a) [:tracks (r2) :keyframes])))
+               "the x and the opacity rows gone, the locked rotation kept"))))))

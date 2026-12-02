@@ -314,6 +314,35 @@
       (t/is (nil? (action (key-event "ArrowUp" :shift? true) #{} nil #{})) "Shift+Up moves the layers")
       (t/is (nil? (action (key-event "Home" :mod? true) #{} nil #{}))))))
 
+(t/deftest the-menu-of-a-selected-row-or-block-acts-on-all-of-them
+  (let [board   (uuid/next)
+        a       (uuid/next)
+        b       (uuid/next)
+        anim-1  (uuid/next)
+        anim-2  (uuid/next)
+        tl      (-> (cta/make-timeline {:board-id board})
+                    (cta/add-keyframe a {:time 0 :property :x :value 0})
+                    (cta/add-keyframe a {:time 0 :property :opacity :value 1})
+                    (cta/add-keyframe b {:time 0 :property :rotation :value 0}))
+        kf      (fn [shape-id property]
+                  {:shape-id shape-id
+                   :keyframe-id (:id (first (cta/property-keyframes tl shape-id property)))})
+        kfs     #{(kf a :x) (kf a :opacity)}
+        anims   #{{:shape-id a :animation-id anim-1} {:shape-id b :animation-id anim-2}}
+        several #(timeline/menu-selection %1 tl %2 %3)]
+    (t/is (= #{[a :x nil] [a :opacity nil]} (timeline/selected-rows tl kfs)))
+    (t/is (= {:rows #{[a :x nil] [a :opacity nil]}}
+             (several {:shape-id a :property :opacity :index nil} kfs #{}))
+          "a row with selected keyframes, among two: both")
+    (t/is (nil? (several {:shape-id b :property :rotation :index nil} kfs #{}))
+          "a row with none selected: itself")
+    (t/is (nil? (several {:shape-id a :property :x :index nil} #{(kf a :x)} #{}))
+          "the only row: itself")
+    (t/is (= {:animations anims} (several {:shape-id b :animation-id anim-2} #{} anims))
+          "a selected block among two: both")
+    (t/is (nil? (several {:shape-id b :animation-id (uuid/next)} #{} anims))
+          "a block not selected: itself")))
+
 (t/deftest the-keys-of-after-effects-show-one-kind-of-property
   ;; P, S, R and T, as in After Effects; with Shift, more than one
   (let [action #(timeline/dock-key-action % #{} nil)

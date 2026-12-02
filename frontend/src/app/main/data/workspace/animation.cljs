@@ -2171,6 +2171,33 @@
                   (apply-preview)))
          (rx/empty))))))
 
+(defn delete-tracks
+  "Delete the keyframes of the rows `slots` (`[shape-id property index]`),
+  as one undo step, as the menu of a row does for the rows with selected
+  keyframes; a locked row keeps its own. Lets go of the keyframe
+  selection."
+  [slots]
+  (ptk/reify ::delete-tracks
+    ptk/UpdateEvent
+    (update [_ state]
+      (update state :workspace-animation dissoc :selected-kfs :selected-kf))
+
+    ptk/WatchEvent
+    (watch [it state _]
+      (if-let [tl (current-timeline state)]
+        ;; `cta/remove-property` keeps a locked row
+        (let [tl' (reduce (fn [tl [shape-id property index]]
+                            (cta/remove-property tl shape-id property index))
+                          tl
+                          slots)]
+          (if (= tl tl')
+            (rx/empty)
+            ;; Drop the preview first: the shapes may not be animated anymore.
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (dwm/clear-local-transform)
+                   (apply-preview))))
+        (rx/empty)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; MARKERS
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2562,6 +2589,31 @@
           (rx/of (commit-timeline it state (:board-id tl') tl')
                  (dwm/clear-local-transform)
                  (apply-preview)))
+        (rx/empty)))))
+
+(defn remove-animations
+  "Remove the preset animations `refs` (`{:shape-id :animation-id}`), as
+  one undo step, as the menu of a selected block does for the selected
+  ones; a locked one stays. Lets go of the selected blocks."
+  [refs]
+  (ptk/reify ::remove-animations
+    ptk/UpdateEvent
+    (update [_ state]
+      (update state :workspace-animation dissoc :selected-anims))
+
+    ptk/WatchEvent
+    (watch [it state _]
+      (if-let [tl (current-timeline state)]
+        ;; `cta/remove-animation` keeps a locked one
+        (let [tl' (reduce (fn [tl {:keys [shape-id animation-id]}]
+                            (cta/remove-animation tl shape-id animation-id))
+                          tl
+                          refs)]
+          (if (= tl tl')
+            (rx/empty)
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (dwm/clear-local-transform)
+                   (apply-preview))))
         (rx/empty)))))
 
 (defn- store-keyframe-selection

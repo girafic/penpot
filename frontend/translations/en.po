@@ -7616,6 +7616,9 @@ msgstr "Loop track"
 msgid "workspace.animation.delete-track"
 msgstr "Delete track"
 
+msgid "workspace.animation.delete-tracks"
+msgstr "Delete %s tracks"
+
 msgid "workspace.animation.fill"
 msgstr "Fill %s"
 
@@ -7795,6 +7798,9 @@ msgstr "Add animation"
 
 msgid "workspace.animation.remove-animation"
 msgstr "Remove animation"
+
+msgid "workspace.animation.remove-animations"
+msgstr "Remove %s animations"
 
 msgid "workspace.animation.presets"
 msgstr "Presets"
