@@ -81,6 +81,9 @@
 (def ^:private ref:playhead
   (l/derived #(get % :playhead 0) refs/workspace-animation))
 
+(def ^:private ref:easing-clipboard
+  (l/derived dwa/easing-clipboard st/state))
+
 (def ^:private property-order
   (into {} (map-indexed (fn [i p] [p i]) dwa/animatable-properties)))
 
@@ -361,6 +364,17 @@
         (when (and (contains? rows [shape-id property index])
                    (> (count rows) 1))
           {:rows rows})))))
+
+(defn paste-easing-targets
+  "The keyframes (`{:shape-id :keyframe-id}`) the easing pasted from the
+  menu of the row `[shape-id property index]` goes to: the selected ones
+  when that row has some among them, else every keyframe of the row."
+  [timeline [shape-id property index :as row] selected-kfs]
+  (if (contains? (selected-rows timeline selected-kfs) row)
+    selected-kfs
+    (into #{}
+          (map (fn [kf] {:shape-id shape-id :keyframe-id (:id kf)}))
+          (cta/property-keyframes timeline shape-id property index))))
 
 (defn- focus-in?
   "Whether the focus is in `node`."
@@ -3475,8 +3489,13 @@
           (when (some? menu)
             (menu-selection menu timeline selected-kfs selected-anims)))
 
+        ;; the easing copied, which the menu of a row pastes
+        copied-easing
+        (mf/deref ref:easing-clipboard)
+
         menu-options
-        (mf/with-memo [menu can-paste? menu-locked? (some? menu-use) menu-style-id menu-clip menu-in-selection? menu-several]
+        (mf/with-memo [menu can-paste? menu-locked? (some? menu-use) menu-style-id menu-clip menu-in-selection? menu-several
+                       copied-easing selected-kfs timeline]
           (when-let [{:keys [shape-id property index animation-id marker-id clip-id]} menu]
             (cond
               (some? clip-id)
@@ -3562,7 +3581,21 @@
                 (conj {:name (tr "workspace.animation.loop-track")
                        :id "loop-track"
                        :disabled menu-locked?
-                       :handler #(st/emit! (dwa/toggle-track-loop shape-id property index))})
+                       :handler #(st/emit! (dwa/toggle-track-loop shape-id property index))}
+                      ;; the easing of the one keyframe selected in the row;
+                      ;; one copied onto the selected keyframes, or the row
+                      {:name (tr "workspace.animation.copy-easing")
+                       :id "copy-easing"
+                       :disabled (not (and (= 1 (count selected-kfs))
+                                           (contains? (selected-rows timeline selected-kfs)
+                                                      [shape-id property index])))
+                       :handler #(let [{:keys [shape-id keyframe-id]} (first selected-kfs)]
+                                   (st/emit! (dwa/copy-easing shape-id keyframe-id)))}
+                      {:name (tr "workspace.animation.paste-easing")
+                       :id "paste-easing"
+                       :disabled (or menu-locked? (nil? copied-easing))
+                       :handler #(st/emit! (dwa/paste-easing
+                                            (paste-easing-targets timeline [shape-id property index] selected-kfs)))})
 
                 :always
                 (conj (if-let [rows (:rows menu-several)]

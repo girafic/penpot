@@ -343,6 +343,22 @@
     (t/is (nil? (several {:shape-id b :animation-id (uuid/next)} #{} anims))
           "a block not selected: itself")))
 
+(t/deftest an-easing-pastes-on-the-selection-or-the-row
+  (let [board (uuid/next)
+        a     (uuid/next)
+        tl    (-> (cta/make-timeline {:board-id board})
+                  (cta/add-keyframe a {:time 0 :property :x :value 0})
+                  (cta/add-keyframe a {:time 500 :property :x :value 10})
+                  (cta/add-keyframe a {:time 0 :property :opacity :value 1}))
+        ref   (fn [property time]
+                {:shape-id a
+                 :keyframe-id (:id (some #(when (= time (:time %)) %) (cta/property-keyframes tl a property)))})
+        opac  #{(ref :opacity 0)}]
+    (t/is (= opac (timeline/paste-easing-targets tl [a :opacity nil] opac))
+          "the selected keyframes, in that row")
+    (t/is (= #{(ref :x 0) (ref :x 500)} (timeline/paste-easing-targets tl [a :x nil] opac))
+          "a row without selected keyframes: all of its own")))
+
 (t/deftest the-keys-of-after-effects-show-one-kind-of-property
   ;; P, S, R and T, as in After Effects; with Shift, more than one
   (let [action #(timeline/dock-key-action % #{} nil)

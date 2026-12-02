@@ -8073,6 +8073,12 @@ msgstr "Bezier control points"
 msgid "workspace.animation.easing-reverse"
 msgstr "Reverse curve"
 
+msgid "workspace.animation.copy-easing"
+msgstr "Copy easing"
+
+msgid "workspace.animation.paste-easing"
+msgstr "Paste easing"
+
 msgid "workspace.animation.spring-gentle"
 msgstr "Gentle"
 

@@ -18,6 +18,7 @@
    [app.main.store :as st]
    [app.main.ui.components.dropdown-menu :refer [dropdown-menu* dropdown-menu-item*]]
    [app.main.ui.components.select :refer [select]]
+   [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.controls.numeric-input :refer [numeric-input*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
@@ -27,7 +28,11 @@
    [app.util.i18n :refer [tr]]
    [app.util.keyboard :as kbd]
    [cuerdas.core :as str]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
+
+(def ^:private ref:easing-clipboard
+  (l/derived dwa/easing-clipboard st/state))
 
 ;; PRESETS
 
@@ -473,7 +478,8 @@
                    :on-change on-change}]])))
 
 (mf/defc easing-editor*
-  "Edit the easing of the segment that starts at `keyframe` of `shape-id`."
+  "Edit the easing of the segment that starts at `keyframe` of `shape-id`;
+  copy it, or paste one copied (see `dwa/copy-easing`)."
   [{:keys [shape-id keyframe]}]
   (let [keyframe-id (:id keyframe)
         easing      (:easing keyframe)
@@ -481,6 +487,17 @@
         spring?     (and (not hold?) (= :spring (:type easing)))
         selected    (keyframe-preset keyframe)
         undo-ref    (mf/use-ref nil)
+        copied      (mf/deref ref:easing-clipboard)
+
+        on-copy
+        (mf/use-fn
+         (mf/deps shape-id keyframe-id)
+         #(st/emit! (dwa/copy-easing shape-id keyframe-id)))
+
+        on-paste
+        (mf/use-fn
+         (mf/deps shape-id keyframe-id)
+         #(st/emit! (dwa/paste-easing #{{:shape-id shape-id :keyframe-id keyframe-id}})))
 
         set-easing
         (mf/use-fn
@@ -583,7 +600,18 @@
                            :aria-label (tr "workspace.animation.easing-reverse")
                            :on-click on-reverse}]])
 
-      [:> token-row* {:shape-id shape-id :keyframe keyframe}]]]))
+      [:> token-row* {:shape-id shape-id :keyframe keyframe}]
+
+      [:div {:class (stl/css :clipboard-row)}
+       [:> button* {:variant "secondary"
+                    :type "button"
+                    :on-click on-copy}
+        (tr "workspace.animation.copy-easing")]
+       [:> button* {:variant "secondary"
+                    :type "button"
+                    :disabled (nil? copied)
+                    :on-click on-paste}
+        (tr "workspace.animation.paste-easing")]]]]))
 
 ;; THE EASING OF A PRESET ANIMATION OR OF A STYLE ENTRY
 

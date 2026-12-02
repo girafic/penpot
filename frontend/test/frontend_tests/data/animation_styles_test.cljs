@@ -868,3 +868,79 @@
          (t/is (= #{:rotation}
                   (into #{} (map :property) (get-in (timeline-of state :board-a) [:tracks (r2) :keyframes])))
                "the x and the opacity rows gone, the locked rotation kept"))))))
+
+;; COPY AND PASTE OF AN EASING
+
+(defn- easing-file
+  "Rect :r2 with x keyframes at 0 (ease in, bound to the token
+  \"ease.soft\"), 500 (a spring) and 1000, and opacity keyframes at 0 (a
+  hold) and 500, its rotation keyframe at 0 locked."
+  []
+  (setup-file :f (fn [_ tls]
+                   (update tls :board-a
+                           #(-> %
+                                (cta/add-keyframe (cthi/id :r2) {:time 0 :property :x :value 0 :easing :ease-in
+                                                                 :applied-tokens {:easing "ease.soft"}})
+                                (cta/add-keyframe (cthi/id :r2) {:time 500 :property :x :value 50
+                                                                 :easing {:type :spring :stiffness 200 :damping 10 :mass 1}})
+                                (cta/add-keyframe (cthi/id :r2) {:time 1000 :property :x :value 100})
+                                (cta/add-keyframe (cthi/id :r2) {:time 0 :property :opacity :value 1 :interpolation :step})
+                                (cta/add-keyframe (cthi/id :r2) {:time 500 :property :opacity :value 0})
+                                (cta/add-keyframe (cthi/id :r2) {:time 0 :property :rotation :value 0})
+                                (cta/toggle-slot-flag (cthi/id :r2) :locked :rotation))))))
+
+(defn- kf-ref
+  "The keyframe of `property` at `time` of :r2 in `file`, as the dock
+  selects it."
+  [file property time]
+  (let [tl (get-in (cthf/current-page file) [:timelines (cthi/id :board-a)])]
+    {:shape-id (cthi/id :r2)
+     :keyframe-id (:id (d/seek #(= time (:time %)) (cta/property-keyframes tl (cthi/id :r2) property)))}))
+
+(defn- easing-at
+  [state property time]
+  (-> (d/seek #(= time (:time %))
+              (cta/property-keyframes (timeline-of state :board-a) (cthi/id :r2) property))
+      (select-keys [:easing :interpolation :applied-tokens])))
+
+(t/deftest an-easing-copied-pastes-on-several-keyframes
+  (t/async
+    done
+    (let [file  (easing-file)
+          store (store-of file)
+          at    (partial kf-ref file)]
+      (tohs/run-store-async
+       store done
+       [(select [:r2])
+        (dwa/copy-easing (cthi/id :r2) (:keyframe-id (at :x 0)))
+        (dwa/paste-easing #{(at :opacity 0) (at :opacity 500) (at :rotation 0)})]
+       (fn [state]
+         (t/is (= {:easing :ease-in :applied-tokens {:easing "ease.soft"}}
+                  (easing-at state :opacity 0))
+               "the curve and its token, the hold gone")
+         (t/is (= {:easing :ease-in :applied-tokens {:easing "ease.soft"}}
+                  (easing-at state :opacity 500)))
+         (t/is (= {} (easing-at state :rotation 0)) "a locked keyframe keeps its own")
+         (t/is (= {:easing :ease-in :applied-tokens {:easing "ease.soft"}}
+                  (dwa/easing-clipboard state))
+               "it stays copied"))))))
+
+(t/deftest a-hold-or-a-spring-copied-pastes-as-it-is
+  (t/async
+    done
+    (let [file  (easing-file)
+          store (store-of file)
+          at    (partial kf-ref file)]
+      (tohs/run-store-async
+       store done
+       [(select [:r2])
+        (dwa/copy-easing (cthi/id :r2) (:keyframe-id (at :opacity 0)))
+        (dwa/paste-easing #{(at :x 0)})
+        (dwa/copy-easing (cthi/id :r2) (:keyframe-id (at :x 500)))
+        (dwa/paste-easing #{(at :x 1000)})]
+       (fn [state]
+         (t/is (= {:interpolation :step} (easing-at state :x 0))
+               "a hold, the curve and the token gone")
+         (t/is (= {:easing {:type :spring :stiffness 200 :damping 10 :mass 1}}
+                  (easing-at state :x 1000))
+               "a spring"))))))

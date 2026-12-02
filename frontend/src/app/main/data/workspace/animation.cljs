@@ -1691,6 +1691,48 @@
                  (apply-preview)))
         (rx/empty)))))
 
+(defn easing-clipboard
+  "The easing copied (see `copy-easing`), nil before one is."
+  [state]
+  (dm/get-in state [:workspace-animation :easing-clipboard]))
+
+(defn copy-easing
+  "Keep the easing of the keyframe `keyframe-id` of `shape-id` to paste on
+  others (see `paste-easing`): its curve or spring, a hold, and the easing
+  token it binds. It stays for the session, from board to board."
+  [shape-id keyframe-id]
+  (ptk/reify ::copy-easing
+    ptk/UpdateEvent
+    (update [_ state]
+      (if-let [keyframe (d/seek #(= keyframe-id (:id %))
+                                (dm/get-in (current-timeline state) [:tracks shape-id :keyframes]))]
+        (assoc-in state [:workspace-animation :easing-clipboard]
+                  (select-keys keyframe [:easing :interpolation :applied-tokens]))
+        state))))
+
+(defn paste-easing
+  "Give the keyframes `refs` (`{:shape-id :keyframe-id}`) the easing
+  copied (see `copy-easing`), as one undo step; a locked one keeps its
+  own (see `cta/update-keyframe`)."
+  [refs]
+  (ptk/reify ::paste-easing
+    ptk/WatchEvent
+    (watch [it state _]
+      (let [easing (easing-clipboard state)
+            tl     (current-timeline state)]
+        (if (and (some? easing) (some? tl))
+          (let [tl' (reduce (fn [tl {:keys [shape-id keyframe-id]}]
+                              (cta/update-keyframe tl shape-id keyframe-id
+                                                   #(merge (dissoc % :easing :interpolation :applied-tokens)
+                                                           easing)))
+                            tl
+                            refs)]
+            (if (= tl tl')
+              (rx/empty)
+              (rx/of (commit-timeline it state (:board-id tl') tl')
+                     (apply-preview))))
+          (rx/empty))))))
+
 (defn bind-keyframe-easing
   "Bind the easing of the keyframe `keyframe-id` of `shape-id` to the
   design token `token-name` (a cubic bezier or a spring token), its

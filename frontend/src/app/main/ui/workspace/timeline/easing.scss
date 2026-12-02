@@ -180,6 +180,13 @@
   }
 }
 
+// Copy the easing, or paste one copied (see `dwa/copy-easing`).
+.clipboard-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-xs);
+}
+
 // Values
 
 .token-row {
