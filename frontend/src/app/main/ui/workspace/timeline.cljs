@@ -52,7 +52,7 @@
    [app.main.ui.hooks.resize :as r]
    [app.main.ui.workspace.sidebar.options.menus.motion :as motion]
    [app.main.ui.workspace.timeline.audio-lane :refer [use-lane-rename]]
-   [app.main.ui.workspace.timeline.easing :refer [easing-editor*]]
+   [app.main.ui.workspace.timeline.easing :refer [easing-editor* ref:easing-clipboard]]
    [app.main.ui.workspace.timeline.keys :as tlk]
    [app.main.ui.workspace.timeline.lanes :as lanes]
    [app.main.ui.workspace.timeline.recording :refer [recording-controls* recording-row-index]]
@@ -81,9 +81,6 @@
 
 (def ^:private ref:playhead
   (l/derived #(get % :playhead 0) refs/workspace-animation))
-
-(def ^:private ref:easing-clipboard
-  (l/derived dwa/easing-clipboard st/state))
 
 (def ^:private property-order
   (into {} (map-indexed (fn [i p] [p i]) dwa/animatable-properties)))
@@ -1275,13 +1272,15 @@
   (let [[on-pointer-enter on-pointer-leave] (use-row-hover row-index on-hover)
 
         ;; A click on the property picks its keyframes (Shift adds them to
-        ;; the selection); one on its buttons or value field does not.
+        ;; the selection); one on its buttons or value field (its padding
+        ;; too) does not.
         on-label-click
         (mf/use-fn
          (mf/deps shape-id property index on-select-layer)
          (fn [event]
            (on-select-layer event shape-id)
-           (when-not (some-> ^js (dom/get-target event) (.closest "button, input"))
+           (when-not (some-> ^js (dom/get-target event)
+                             (.closest "button, input, [data-testid=numeric-input-wrapper]"))
              (st/emit! (dwa/select-slot-keyframes shape-id property index (kbd/shift? event))))))
 
         on-row-context-menu
@@ -1656,10 +1655,10 @@
                            :auto-focus true
                            :on-change on-change
                            :on-blur on-blur}]]
+      ;; named by the time it shows; what a click does, in its title
       [:button {:type "button"
                 :class (stl/css :current-time)
                 :title (tr "workspace.animation.go-to-time")
-                :aria-label (tr "workspace.animation.go-to-time")
                 :on-click on-edit}
        (dwa/format-time playhead unit fps)])))
 

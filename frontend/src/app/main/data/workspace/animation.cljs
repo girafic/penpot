@@ -1205,8 +1205,10 @@
         (rx/empty)))))
 
 (defn set-duration
+  "Make the timeline of the active board `duration` ms long, whole (a
+  field that scrubs gives fractions), at least 1 ms."
   [duration]
-  (update-current-timeline #(assoc % :duration (max 1 (int duration)))))
+  (update-current-timeline #(assoc % :duration (max 1 (mth/round duration)))))
 
 (defn set-export
   "Keep with the timeline of the board `board-id` how it is exported as

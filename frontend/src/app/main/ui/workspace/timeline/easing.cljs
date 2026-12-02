@@ -31,7 +31,9 @@
    [okulary.core :as l]
    [rumext.v2 :as mf]))
 
-(def ^:private ref:easing-clipboard
+(def ref:easing-clipboard
+  "The easing copied (see `dwa/easing-clipboard`), for the editor and
+  the menu of a row of the dock."
   (l/derived dwa/easing-clipboard st/state))
 
 ;; PRESETS

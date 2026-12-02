@@ -950,6 +950,18 @@
        (fn [_]
          (t/is (zero? @commits) "an empty change is no undo step"))))))
 
+(t/deftest a-duration-is-whole-ms-rounded
+  ;; the Duration field in ms scrubs and types fractions
+  (t/async
+    done
+    (let [store (store-of (setup-file))]
+      (tohs/run-store-async
+       store done
+       [(select [:r1])
+        (dwa/set-duration 1500.7)]
+       (fn [state]
+         (t/is (= 1501 (:duration (timeline-of state :board-a))) "rounded, not cut"))))))
+
 ;; COPY AND PASTE OF AN EASING
 
 (defn- easing-file
