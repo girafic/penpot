@@ -1547,11 +1547,58 @@
 ;; it shows the time playback started from (see `ref:dock-animation`), the
 ;; lanes draw it on their own (see `draw-lanes`).
 
+(defn typed-time
+  "The time (ms) of the playhead for `value`, typed in the `unit` of the
+  timeline (at `fps`), from the start to the end (`duration`); nil for
+  no number."
+  [value unit fps duration]
+  (when (number? value)
+    (mth/clamp (dwa/field->time value unit fps) 0 duration)))
+
 (mf/defc current-time*
+  "The time of the playhead, in the `unit` of the timeline. A click turns
+  it into a field of that unit, which pauses playback: Enter, or leaving
+  it, puts the playhead at the time typed, from the start to the end
+  (`duration`); Escape leaves it where it was."
   {::mf/private true}
-  [{:keys [unit fps]}]
-  (let [playhead (mf/deref ref:playhead)]
-    [:span {:class (stl/css :current-time)} (dwa/format-time playhead unit fps)]))
+  [{:keys [unit fps duration playing?]}]
+  (let [playhead (mf/deref ref:playhead)
+        editing* (mf/use-state false)
+        editing? (deref editing*)
+
+        on-edit
+        (mf/use-fn
+         (mf/deps playing?)
+         (fn []
+           (when playing?
+             (st/emit! (dwa/pause)))
+           (reset! editing* true)))
+
+        on-change
+        (mf/use-fn
+         (mf/deps unit fps duration)
+         (fn [value]
+           (when-let [time (typed-time value unit fps duration)]
+             (st/emit! (dwa/set-playhead time)))))
+
+        on-blur
+        (mf/use-fn #(reset! editing* false))]
+
+    (if editing?
+      [:div {:class (stl/css :current-time-field)}
+       [:> numeric-input* {:value (dwa/time->field playhead unit fps)
+                           :min 0
+                           :property (tr "workspace.animation.go-to-time")
+                           :is-selected-on-focus true
+                           :auto-focus true
+                           :on-change on-change
+                           :on-blur on-blur}]]
+      [:button {:type "button"
+                :class (stl/css :current-time)
+                :title (tr "workspace.animation.go-to-time")
+                :aria-label (tr "workspace.animation.go-to-time")
+                :on-click on-edit}
+       (dwa/format-time playhead unit fps)])))
 
 (mf/defc playhead-follower*
   "While a zoomed timeline plays, pages the view to keep the playhead
@@ -1829,7 +1876,7 @@
       [:span {:class (stl/css :rec-dot)}]
       (tr "workspace.animation.rec")]
 
-     [:> current-time* {:unit unit :fps fps}]
+     [:> current-time* {:unit unit :fps fps :duration duration :playing? playing?}]
 
      [:div {:class (stl/css :duration-field)}
       [:label (tr "workspace.animation.duration")]

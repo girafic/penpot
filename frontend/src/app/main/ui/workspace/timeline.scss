@@ -247,10 +247,31 @@ $header-height: $ruler-height + $row-height;
   border-right: 3px solid currentcolor;
 }
 
+// The time of the playhead: a click types another one in.
 .current-time {
   min-inline-size: 56px;
+  padding: 0 deprecated.$s-4;
+  border: none;
+  border-radius: deprecated.$br-4;
+  background: none;
+  font-size: inherit;
   font-variant-numeric: tabular-nums;
+  text-align: start;
   color: var(--color-foreground-primary);
+  cursor: text;
+
+  @include pointer-hover {
+    background-color: var(--color-background-tertiary);
+  }
+}
+
+.current-time-field {
+  flex: none;
+  inline-size: 80px;
+
+  > div > :first-child {
+    --input-height: 28px;
+  }
 }
 
 .duration-field {
