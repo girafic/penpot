@@ -2224,6 +2224,88 @@
           (rx/of (set-playhead (:time marker)))
           (rx/empty))))))
 
+(defn- playhead-frame
+  "The frame the playhead at `time` is on, at `fps`; between two (a time
+  on no whole frame), the one before it to go on (`n` positive) and the
+  one after it to go back, so a step never skips a frame. A frame that is
+  no whole number of ms lies within a tenth of a frame of its time."
+  [time fps n]
+  (let [frame (/ (* time fps) 1000)
+        whole (mth/round frame)]
+    (cond
+      (< (mth/abs (- frame whole)) 0.1) whole
+      (pos? n)                          (mth/floor frame)
+      :else                             (mth/ceil frame))))
+
+(defn step-frames
+  "Move the playhead `n` frames on (back for a negative `n`) at the frame
+  rate of the timeline (see `frame-rate`), from the frame it is on (see
+  `playhead-frame`), never before the start nor past the end."
+  [n]
+  (ptk/reify ::step-frames
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if-let [tl (current-timeline state)]
+        (let [fps   (frame-rate tl)
+              frame (+ (playhead-frame (playhead state) fps n) n)]
+          (rx/of (set-playhead (mth/clamp (frames->time frame fps) 0 (:duration tl)))))
+        (rx/empty)))))
+
+(defn layers-keyframe-times
+  "The times of the keyframes of `timeline`, sorted and each once: of the
+  layers `shape-ids` that have keyframes, or of all its layers when none
+  of them has any (`keyframe-times` gives those of a property)."
+  [timeline shape-ids]
+  (let [times-of (fn [tracks]
+                   (into (sorted-set)
+                         (comp (mapcat :keyframes) (map :time))
+                         tracks))
+        tracks   (:tracks timeline)
+        picked   (times-of (keep #(get tracks %) shape-ids))]
+    (if (seq picked)
+      picked
+      (times-of (vals tracks)))))
+
+(defn jump-to-keyframe
+  "Move the playhead to the next keyframe (`direction` 1) or to the one
+  before (-1), of the layers selected on the canvas or, when none of them
+  has keyframes, of all the layers of the timeline (see
+  `layers-keyframe-times`)."
+  [direction]
+  (ptk/reify ::jump-to-keyframe
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if-let [tl (current-timeline state)]
+        (let [time   (playhead state)
+              times  (layers-keyframe-times tl (dsh/lookup-selected state))
+              target (if (pos? direction)
+                       (d/seek #(> % time) times)
+                       (last (filter #(< % time) times)))]
+          (if (and (some? target) (not (neg? target)))
+            (rx/of (set-playhead target))
+            (rx/empty)))
+        (rx/empty)))))
+
+(defn go-to-start
+  "Move the playhead to the start of the timeline."
+  []
+  (ptk/reify ::go-to-start
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if (some? (current-timeline state))
+        (rx/of (set-playhead 0))
+        (rx/empty)))))
+
+(defn go-to-end
+  "Move the playhead to the end of the timeline."
+  []
+  (ptk/reify ::go-to-end
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if-let [tl (current-timeline state)]
+        (rx/of (set-playhead (:duration tl)))
+        (rx/empty)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; PRESET ANIMATIONS
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

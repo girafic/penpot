@@ -6,7 +6,8 @@
 
 (ns app.main.ui.workspace.timeline.keys
   "The keys that play animations: Space in the timeline, and a tap on it
-  for an animated board on the canvas (see `viewport.widgets`)."
+  for an animated board on the canvas (see `viewport.widgets`); End, the
+  key that goes to the end of the timeline."
   (:require
    [app.util.dom :as dom]
    [app.util.keyboard :as kbd]
@@ -27,6 +28,10 @@
                  (.getBrowserEvent event)
                  event)]
     (or (kbd/space? event) (kbd/space? native))))
+
+(def end?
+  "Whether a key event is End (Home is `kbd/home?`)."
+  (kbd/is-key? "End"))
 
 (defn plain-space?
   "Unmodified Space, outside a text field. Key repeat does not count, so

@@ -46,6 +46,11 @@
                                           (into {}))
 
 
+        ;; the keys of the timeline dock, which it takes itself
+        timeline-shortcuts           (->> wsc/timeline-shortcuts
+                                          (ss/add-translation :sc)
+                                          (into {}))
+
         dashboard-shortcuts-custom   (ds/apply-custom-overrides dsc/shortcuts custom-shortcuts :dashboard)
         dashboard-shortcuts          (->> dashboard-shortcuts-custom
                                           (ss/add-translation :sc)
@@ -66,10 +71,11 @@
         on-key-down                  (hooks/use-escape-to-close close-fn)
 
         {:keys [all-shortcuts all-sc-names all-sub-names all-section-names]}
-        (ss/build-all-shortcuts workspace-shortcuts dashboard-shortcuts viewer-shortcuts)
+        (ss/build-all-shortcuts workspace-shortcuts dashboard-shortcuts viewer-shortcuts timeline-shortcuts)
 
         all-item-names              (concat all-sc-names all-sub-names all-section-names)
         all-command-strings         (->> (concat (vals workspace-shortcuts)
+                                                 (vals timeline-shortcuts)
                                                  (vals dashboard-shortcuts)
                                                  (vals viewer-shortcuts))
                                          (map ss/shortcut->command-string))
@@ -110,6 +116,7 @@
             (reset! open-sections* [[:workspace]])
             (let [ids (set/union (manage-section-on-search :basics term)
                                  (manage-section-on-search :workspace term)
+                                 (manage-section-on-search :timeline term)
                                  (manage-section-on-search :dashboard term)
                                  (manage-section-on-search :viewer term))]
               (reset! open-sections* ids))))

@@ -290,6 +290,30 @@
       (t/is (nil? (action (key-event "m" :shift? true) #{} nil)) "Shift+M leaves motion mode")
       (t/is (= :jump-to-marker (action (key-event "ArrowRight" :alt? true) #{} nil))))))
 
+(t/deftest the-arrows-step-the-playhead-with-nothing-selected
+  ;; as in Blender: left and right a frame, up and down a keyframe
+  (let [kfs    #{{:shape-id shape-a :keyframe-id kf-a}}
+        clip   (uuid/next)
+        anims  #{{:shape-id shape-a :animation-id (uuid/next)}}
+        action #(timeline/dock-key-action %1 %2 %3 %4)]
+    (t/testing "nothing selected"
+      (t/is (= :step-frames (action (key-event "ArrowRight") #{} nil #{})))
+      (t/is (= :step-frames (action (key-event "ArrowLeft" :shift? true) #{} nil #{})) "Shift: 10 frames")
+      (t/is (nil? (action (key-event "ArrowLeft" :mod? true) #{} nil #{})) "not with Cmd/Ctrl")
+      (t/is (= :jump-to-marker (action (key-event "ArrowLeft" :alt? true) #{} nil #{})) "Alt: the markers"))
+    (t/testing "something selected: the arrows move it"
+      (t/is (= :shift-keyframes (action (key-event "ArrowRight") kfs nil #{})))
+      (t/is (= :nudge-clip (action (key-event "ArrowRight") #{} clip #{})))
+      (t/is (= :nudge-clip (action (key-event "ArrowLeft") #{} nil anims)) "the animations"))
+    (t/testing "whatever is selected"
+      (doseq [[kfs clip anims] [[#{} nil #{}] [kfs nil #{}] [#{} clip #{}] [#{} nil anims]]]
+        (t/is (= :jump-to-keyframe (action (key-event "ArrowUp") kfs clip anims)))
+        (t/is (= :jump-to-keyframe (action (key-event "ArrowDown") kfs clip anims)))
+        (t/is (= :go-to-start (action (key-event "Home") kfs clip anims)))
+        (t/is (= :go-to-end (action (key-event "End") kfs clip anims))))
+      (t/is (nil? (action (key-event "ArrowUp" :shift? true) #{} nil #{})) "Shift+Up moves the layers")
+      (t/is (nil? (action (key-event "Home" :mod? true) #{} nil #{}))))))
+
 (t/deftest the-keys-of-after-effects-show-one-kind-of-property
   ;; P, S, R and T, as in After Effects; with Shift, more than one
   (let [action #(timeline/dock-key-action % #{} nil)

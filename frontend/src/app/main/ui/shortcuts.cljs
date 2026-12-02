@@ -254,6 +254,7 @@
 (def ^:private section-labels
   {:basics    (fn [] (tr "shortcuts.section.basics"))
    :workspace (fn [] (tr "shortcuts.section.workspace"))
+   :timeline  (fn [] (tr "shortcuts.section.timeline"))
    :dashboard (fn [] (tr "shortcuts.section.dashboard"))
    :viewer    (fn [] (tr "shortcuts.section.viewer"))})
 
@@ -280,6 +281,7 @@
   (into {}
         (map (fn [[k v]] [k (:label v)]))
         (concat wsc/shortcuts
+                wsc/timeline-shortcuts
                 psc/shortcuts
                 dsc/shortcuts
                 dsc/shortcuts-sidebar-navigation
@@ -392,7 +394,9 @@
     (reduce reduce-sc (sorted-map-by (fn [a b] (compare (name a) (name b)))) subsections)))
 
 (defn build-all-shortcuts
-  [workspace-sc dashboard-sc viewer-sc]
+  "The sections of the Keyboard shortcuts panel; with `timeline-sc` (see
+  `wsc/timeline-shortcuts`), a Timeline section after the workspace."
+  [workspace-sc dashboard-sc viewer-sc & [timeline-sc]]
   (let [walk (fn walk [element parent-id]
                (if (nil? element)
                  element
@@ -423,17 +427,23 @@
         ws-subs (dissoc ws-subs :basics)
         db-subs (dissoc db-subs :basics)
         vw-subs (dissoc vw-subs :basics)
-        all     {:basics    {:children {:none {:children basics}}
-                             :translation (tr "shortcuts.section.basics")}
-                 :workspace {:children ws-subs
-                             :translation (tr "shortcuts.section.workspace")}
-                 :dashboard {:children db-subs
-                             :translation (tr "shortcuts.section.dashboard")}
-                 :viewer    {:children vw-subs
-                             :translation (tr "shortcuts.section.viewer")}}
+        all     (cond-> {:basics    {:children {:none {:children basics}}
+                                     :translation (tr "shortcuts.section.basics")}
+                         :workspace {:children ws-subs
+                                     :translation (tr "shortcuts.section.workspace")}}
+                  (seq timeline-sc)
+                  (assoc :timeline {:children {:none {:children timeline-sc}}
+                                    :translation (tr "shortcuts.section.timeline")})
+
+                  :always
+                  (assoc :dashboard {:children db-subs
+                                     :translation (tr "shortcuts.section.dashboard")}
+                         :viewer    {:children vw-subs
+                                     :translation (tr "shortcuts.section.viewer")}))
         all     (walk all nil)
         all-sc-names (map #(translation-keyname :sc %)
                           (concat (keys workspace-sc)
+                                  (keys timeline-sc)
                                   (keys dashboard-sc)
                                   (keys viewer-sc)))
         all-sub-names (map #(translation-keyname :sub-sec %)

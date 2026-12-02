@@ -331,6 +331,17 @@
     (every? props (get property-keys "r")) (conj (tr "workspace.options.rotation"))
     (every? props (get property-keys "t")) (conj (tr "workspace.options.opacity"))))
 
+(defn- focus-in?
+  "Whether the focus is in `node`."
+  [node]
+  (boolean (dom/child? (dom/get-active) node)))
+
+(defn- dock-keys?
+  "Whether the keys go to the dock `node`: the pointer is over it
+  (`over?`) or the focus in it."
+  [node over?]
+  (or over? (focus-in? node)))
+
 (defn dock-key-action
   "What a key `event` does in the focused dock (but in a text field, which
   keeps its keys), by what is selected there: `:add-marker` (M),
@@ -343,15 +354,23 @@
   keyframes `selected-kfs` and the clips, together; else
   `:delete-keyframes` or `:shift-keyframes` (the arrows) for the
   keyframes; `:show-properties` for the keys of After Effects (P, S, R,
-  T and U, with Shift too, see `shown-properties`). Nil for a key the
-  dock leaves to the workspace."
+  T and U, with Shift too, see `shown-properties`). With nothing
+  selected there, the arrows step the playhead: `:step-frames` (left and
+  right, a frame or 10 with Shift); and whatever is selected,
+  `:jump-to-keyframe` (up and down, as in Blender), `:go-to-start` (Home)
+  and `:go-to-end` (End). Nil for a key the dock leaves to the
+  workspace."
   [event selected-kfs selected-clip & [selected-anims]]
-  (let [plain?  (not (or (kbd/mod? event) (kbd/alt? event) (kbd/shift? event)))
-        delete? (or (kbd/delete? event) (kbd/backspace? event))
-        copy?   (and (kbd/mod? event) (or (c-key? event) (x-key? event)))
-        arrow?  (or (kbd/left-arrow? event) (kbd/right-arrow? event))
-        blade?  (and (kbd/mod? event) (not (kbd/alt? event)) (b-key? event))]
+  (let [plain?   (not (or (kbd/mod? event) (kbd/alt? event) (kbd/shift? event)))
+        delete?  (or (kbd/delete? event) (kbd/backspace? event))
+        copy?    (and (kbd/mod? event) (or (c-key? event) (x-key? event)))
+        arrow?   (or (kbd/left-arrow? event) (kbd/right-arrow? event))
+        up-down? (or (kbd/up-arrow? event) (kbd/down-arrow? event))
+        blade?   (and (kbd/mod? event) (not (kbd/alt? event)) (b-key? event))]
     (cond
+      (and plain? (kbd/home? event))              :go-to-start
+      (and plain? (tlk/end? event))               :go-to-end
+      (and plain? up-down?)                       :jump-to-keyframe
       (and plain? (m-key? event))                 :add-marker
       (and (kbd/alt? event) arrow?)               :jump-to-marker
       (and blade? (kbd/shift? event))             :split-all-clips
@@ -366,7 +385,8 @@
       (and (not (kbd/mod? event)) (not (kbd/alt? event)) (some? (property-key event)))
       :show-properties
       delete?                                     :delete-keyframes
-      (and (seq selected-kfs) arrow?)             :shift-keyframes)))
+      (and (seq selected-kfs) arrow?)             :shift-keyframes
+      (and arrow? (not (kbd/mod? event)))         :step-frames)))
 
 (def ^:private marquee-threshold
   "Pixels the pointer must move before a lane click becomes a box select."
@@ -2547,6 +2567,25 @@
 
         dock-ref   (mf/use-ref nil)
 
+        ;; Whether the pointer is over the dock: its keys go to it then
+        ;; (see `on-key-down`).
+        pointer-over-ref (mf/use-ref false)
+
+        on-pointer-enter
+        (mf/use-fn #(mf/set-ref-val! pointer-over-ref true))
+
+        ;; The keys go where the pointer is: leaving the dock, it lets go
+        ;; of the focus a click gave it, so the arrows move the layers on
+        ;; the canvas again. A text field in it keeps what is typed.
+        on-pointer-leave
+        (mf/use-fn
+         (fn [_]
+           (mf/set-ref-val! pointer-over-ref false)
+           (let [active (dom/get-active)]
+             (when (and (focus-in? (mf/ref-val dock-ref))
+                        (not (contains? #{"INPUT" "TEXTAREA"} (dom/get-tag-name active))))
+               (dom/blur! active)))))
+
         ;; Dragging the top edge resizes the dock up to half of the window.
         {on-resize-start :on-pointer-down
          on-resize-end   :on-lost-pointer-capture
@@ -3271,15 +3310,18 @@
                                                    (pointer->time event (axis-rect) span origin)
                                                    lane))))))))
 
-        ;; A click in the dock focuses it; then Delete/Backspace delete the
-        ;; selected keyframes, the arrows move them (10 ms, 100 ms with
-        ;; Shift) and Cmd/Ctrl+C and X copy and cut them to the clipboard,
-        ;; with the selected audio clips,
-        ;; instead of reaching the workspace shortcuts for the selected
-        ;; shapes (Cmd/Ctrl+V: see `on-paste`). M adds a marker at the
-        ;; playhead and Alt with the arrows goes to the marker before or
-        ;; after it. P, S, R and T show only one kind of property, as in
-        ;; After Effects (see `shown-properties`).
+        ;; The keys of the dock, while the pointer is over it (see
+        ;; `pointer-over-ref`) or it has the focus, as in Blender:
+        ;; Delete/Backspace delete the selected keyframes, the arrows move
+        ;; them (10 ms, 100 ms with Shift) and Cmd/Ctrl+C and X copy and cut
+        ;; them to the clipboard, with the selected audio clips, instead of
+        ;; reaching the workspace shortcuts for the selected shapes
+        ;; (Cmd/Ctrl+V: see `on-paste`). With nothing selected the arrows
+        ;; step the playhead a frame, up and down to the next keyframe; Home
+        ;; and End go to the start and the end (see `dock-key-action`). M
+        ;; adds a marker at the playhead and Alt with the arrows goes to the
+        ;; marker before or after it. P, S, R and T show only one kind of
+        ;; property, as in After Effects (see `shown-properties`).
         on-key-down
         (mf/use-fn
          (mf/deps selected-kfs selected-clip selected-anims selection timeline unit fps)
@@ -3293,6 +3335,11 @@
                  :add-marker       (st/emit! (dwa/add-marker (tr "workspace.animation.marker-name"
                                                                  (inc (count (:markers timeline))))))
                  :jump-to-marker   (st/emit! (dwa/jump-to-marker (if (kbd/left-arrow? event) -1 1)))
+                 :step-frames      (st/emit! (dwa/step-frames (* (if (kbd/left-arrow? event) -1 1)
+                                                                 (if (kbd/shift? event) 10 1))))
+                 :jump-to-keyframe (st/emit! (dwa/jump-to-keyframe (if (kbd/up-arrow? event) 1 -1)))
+                 :go-to-start      (st/emit! (dwa/go-to-start))
+                 :go-to-end        (st/emit! (dwa/go-to-end))
                  :split-clip       (st/emit! (dwaa/split-selected-clips))
                  :split-all-clips  (st/emit! (dwaa/split-all-clips))
                  ;; with more than one kind selected, or blocks, all of it
@@ -3444,14 +3491,16 @@
         (dwcp/clipboard-payload-type (partial reset! paste-type*)))
       nil)
 
-    ;; Cmd/Ctrl+V in the dock pastes an animation, copied in the dock or
-    ;; on the canvas, at the playhead (see `dwa/paste-clip-at-playhead`).
-    ;; Anything else on the clipboard goes on to the workspace, which
-    ;; pastes it as before.
+    ;; Cmd/Ctrl+V over the dock (or in it) pastes an animation, copied in
+    ;; the dock or on the canvas, at the playhead (see
+    ;; `dwa/paste-clip-at-playhead`). Anything else on the clipboard goes
+    ;; on to the workspace, which pastes it as before. Capture, so the
+    ;; workspace hears nothing of an animation pasted here.
     (mf/with-effect []
       (let [on-paste
             (fn [^js event]
-              (when-not (tlk/editing-text? event)
+              (when (and (dock-keys? (mf/ref-val dock-ref) (mf/ref-val pointer-over-ref))
+                         (not (tlk/editing-text? event)))
                 (when-let [clip (some-> (.getBrowserEvent event)
                                         (.-clipboardData)
                                         (.getData "text/plain")
@@ -3459,7 +3508,7 @@
                   (dom/prevent-default event)
                   (dom/stop-propagation event)
                   (st/emit! (dwa/paste-clip-at-playhead clip)))))
-            key (events/listen (mf/ref-val dock-ref) "paste" on-paste)]
+            key (events/listen js/window "paste" on-paste true)]
         #(events/unlistenByKey key)))
 
     ;; Focus the easing editor when it opens, so Escape closes it.
@@ -3515,6 +3564,24 @@
                     (dom/stop-propagation event)
                     (audio/unlock!)
                     (st/emit! (dwa/toggle-play))))]
+          (let [key (events/listen js/window "keydown" on-key true)]
+            #(events/unlistenByKey key)))))
+
+    ;; While the pointer is over the dock its keys act on the timeline
+    ;; with no click into it first, as in Blender; Home and End wherever it
+    ;; is. Capture runs before the workspace shortcuts, which then hear
+    ;; nothing of the keys the dock takes (see `dock-key-action`). With
+    ;; the focus in the dock its own handler has them.
+    (mf/with-effect [(some? timeline) on-key-down]
+      (when (some? timeline)
+        (letfn [(on-key [^js event]
+                  (let [native (.getBrowserEvent event)
+                        dock   (mf/ref-val dock-ref)]
+                    (when (and (not (focus-in? dock))
+                               (or (mf/ref-val pointer-over-ref)
+                                   (kbd/home? native)
+                                   (tlk/end? native)))
+                      (on-key-down native))))]
           (let [key (events/listen js/window "keydown" on-key true)]
             #(events/unlistenByKey key)))))
 
@@ -3681,6 +3748,8 @@
                             "--timeline-label-width" (dm/str label-width "px")}
                 :tab-index -1
                 :on-key-down on-key-down
+                :on-pointer-enter on-pointer-enter
+                :on-pointer-leave on-pointer-leave
                 :on-drag-over on-drag-over
                 :on-drop on-drop}
       (when-not maximized?

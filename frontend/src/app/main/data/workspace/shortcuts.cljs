@@ -952,6 +952,67 @@
     *assert*
     (merge debug-shortcuts)))
 
+;; MOTION: the keys of the timeline dock, which it takes itself while the
+;; pointer is over it or it has the focus (see
+;; `app.main.ui.workspace.timeline/dock-key-action`), Space and Home/End
+;; wherever the pointer is. Listed in the Timeline section of the Keyboard
+;; shortcuts panel, never bound here (no `:fn`) and not customizable.
+(def timeline-shortcuts
+  {:timeline-play-pause      {:label (fn [] (tr "shortcuts.timeline-play-pause"))
+                              :command "space"
+                              :subsections [:timeline]}
+   :timeline-frame           {:label (fn [] (tr "shortcuts.timeline-frame"))
+                              :command ["left" "right"]
+                              :subsections [:timeline]}
+   :timeline-ten-frames      {:label (fn [] (tr "shortcuts.timeline-ten-frames"))
+                              :command ["shift+left" "shift+right"]
+                              :subsections [:timeline]}
+   :timeline-keyframe        {:label (fn [] (tr "shortcuts.timeline-keyframe"))
+                              :command ["down" "up"]
+                              :subsections [:timeline]}
+   :timeline-start-end       {:label (fn [] (tr "shortcuts.timeline-start-end"))
+                              :command ["home" "end"]
+                              :subsections [:timeline]}
+   :timeline-add-marker      {:label (fn [] (tr "shortcuts.timeline-add-marker"))
+                              :command "m"
+                              :subsections [:timeline]}
+   :timeline-marker          {:label (fn [] (tr "shortcuts.timeline-marker"))
+                              :command ["alt+left" "alt+right"]
+                              :subsections [:timeline]}
+   :timeline-move-selection  {:label (fn [] (tr "shortcuts.timeline-move-selection"))
+                              :command ["left" "right" "shift+left" "shift+right"]
+                              :subsections [:timeline]}
+   :timeline-delete          {:label (fn [] (tr "shortcuts.timeline-delete"))
+                              :command ["del" "backspace"]
+                              :subsections [:timeline]}
+   :timeline-copy-cut        {:label (fn [] (tr "shortcuts.timeline-copy-cut"))
+                              :command [(ds/c-mod "c") (ds/c-mod "x")]
+                              :subsections [:timeline]}
+   :timeline-paste           {:label (fn [] (tr "shortcuts.timeline-paste"))
+                              :command (ds/c-mod "v")
+                              :subsections [:timeline]}
+   :timeline-split           {:label (fn [] (tr "shortcuts.timeline-split"))
+                              :command [(ds/c-mod "b") "s"]
+                              :subsections [:timeline]}
+   :timeline-split-all       {:label (fn [] (tr "shortcuts.timeline-split-all"))
+                              :command (ds/c-mod "shift+b")
+                              :subsections [:timeline]}
+   :timeline-show-properties {:label (fn [] (tr "shortcuts.timeline-show-properties"))
+                              :command ["p" "s" "r" "t"]
+                              :subsections [:timeline]}
+   :timeline-add-properties  {:label (fn [] (tr "shortcuts.timeline-add-properties"))
+                              :command ["shift+p" "shift+s" "shift+r" "shift+t"]
+                              :subsections [:timeline]}
+   :timeline-all-properties  {:label (fn [] (tr "shortcuts.timeline-all-properties"))
+                              :command "u"
+                              :subsections [:timeline]}
+   :timeline-motion-mode     {:label (fn [] (tr "shortcuts.toggle-motion-mode"))
+                              :command "shift+m"
+                              :subsections [:timeline]}
+   :timeline-maximize        {:label (fn [] (tr "shortcuts.toggle-timeline-maximized"))
+                              :command ["ctrl+space" "alt+shift+m"]
+                              :subsections [:timeline]}})
+
 (defn get-tooltip
   "Returns the tooltip string for a shortcut, using any custom binding
   from the user's profile props if one exists, falling back to the

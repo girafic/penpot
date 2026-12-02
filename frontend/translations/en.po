@@ -5610,6 +5610,9 @@ msgstr "Dashboard"
 msgid "shortcuts.section.viewer"
 msgstr "Viewer"
 
+msgid "shortcuts.section.timeline"
+msgstr "Timeline"
+
 #: src/app/main/ui/shortcuts.cljs:127, src/app/main/ui/shortcuts.cljs:300, src/app/main/ui/shortcuts.cljs:367
 msgid "shortcuts.section.workspace"
 msgstr "Workspace"
@@ -5768,6 +5771,54 @@ msgstr "Toggle motion mode"
 
 msgid "shortcuts.toggle-timeline-maximized"
 msgstr "Maximize timeline"
+
+msgid "shortcuts.timeline-play-pause"
+msgstr "Play / pause"
+
+msgid "shortcuts.timeline-frame"
+msgstr "Previous / next frame (pointer over the timeline, nothing selected)"
+
+msgid "shortcuts.timeline-ten-frames"
+msgstr "10 frames back / on (pointer over the timeline, nothing selected)"
+
+msgid "shortcuts.timeline-keyframe"
+msgstr "Previous / next keyframe (pointer over the timeline)"
+
+msgid "shortcuts.timeline-start-end"
+msgstr "Go to the start / end of the timeline"
+
+msgid "shortcuts.timeline-add-marker"
+msgstr "Add a marker at the playhead"
+
+msgid "shortcuts.timeline-marker"
+msgstr "Previous / next marker"
+
+msgid "shortcuts.timeline-move-selection"
+msgstr "Move the selected keyframes, animations or clips (Shift: farther)"
+
+msgid "shortcuts.timeline-delete"
+msgstr "Delete the selected keyframes, animations or clips"
+
+msgid "shortcuts.timeline-copy-cut"
+msgstr "Copy / cut the selection in the timeline"
+
+msgid "shortcuts.timeline-paste"
+msgstr "Paste an animation at the playhead"
+
+msgid "shortcuts.timeline-split"
+msgstr "Split the selected audio clips at the playhead"
+
+msgid "shortcuts.timeline-split-all"
+msgstr "Split all audio clips at the playhead"
+
+msgid "shortcuts.timeline-show-properties"
+msgstr "Show only position, scale, rotation or opacity"
+
+msgid "shortcuts.timeline-add-properties"
+msgstr "Also show position, scale, rotation or opacity"
+
+msgid "shortcuts.timeline-all-properties"
+msgstr "Show all properties again"
 
 #: src/app/main/data/workspace/shortcuts.cljs:348
 msgid "shortcuts.toggle-layout-flex"

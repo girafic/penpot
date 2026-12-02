@@ -6,6 +6,7 @@
 
 (ns frontend-tests.data.animation-playback-test
   (:require
+   [app.common.data :as d]
    [app.common.geom.point :as gpt]
    [app.common.types.animation :as cta]
    [app.common.types.animation-follow :as ctaf]
@@ -548,3 +549,71 @@
         moved (dwa/edited-motion-path tl objs rid 1000 edit)]
     (t/is (= (first (:points plain)) (first (:points moved))) "it starts where it did")
     (t/is (= [100 0] (mapv - (last (:points moved)) (last (:points plain)))) "and ends where the layer is dragged")))
+
+;; KEYS OF THE TIMELINE
+
+(defn- keys-state
+  "A board with two layers, `a` with keyframes at 200 and 900 ms and `b`
+  at 500 ms, at 30 frames per second, its playhead at `playhead` and
+  `selected` selected on the canvas."
+  [{:keys [board a b]} playhead selected]
+  (let [file-id  (uuid/next)
+        page-id  (uuid/next)
+        objects  {uuid/zero {:id uuid/zero :type :frame :parent-id uuid/zero :frame-id uuid/zero
+                             :shapes [board]}
+                  board     {:id board :type :frame :parent-id uuid/zero :frame-id uuid/zero
+                             :shapes [a b]}
+                  a         {:id a :type :rect :parent-id board :frame-id board}
+                  b         {:id b :type :rect :parent-id board :frame-id board}}
+        timeline (-> (cta/make-timeline {:board-id board :duration 2000})
+                     (assoc :export {:fps 30})
+                     (cta/add-keyframe a {:time 200 :property :x :value 0})
+                     (cta/add-keyframe a {:time 900 :property :x :value 10})
+                     (cta/add-keyframe b {:time 500 :property :opacity :value 1}))]
+    {:current-file-id file-id
+     :current-page-id page-id
+     :workspace-layout #{:animation-timeline}
+     :workspace-local {:selected (into (d/ordered-set) selected)}
+     :workspace-animation {:board-id board :playhead playhead}
+     :files {file-id {:data {:pages-index {page-id {:objects objects
+                                                    :timelines {board timeline}}}}}}}))
+
+(defn- playhead-after
+  "Where `event` puts the playhead of `state`, nil when it leaves it."
+  [event state]
+  (let [out (atom nil)]
+    (->> (ptk/watch event state (rx/empty))
+         (rx/subs! #(reset! out %)))
+    (some-> @out (ptk/update state) (get-in [:workspace-animation :playhead]))))
+
+(t/deftest the-arrows-step-a-frame
+  (let [ids {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
+        at  #(playhead-after (dwa/step-frames %2) (keys-state ids %1 []))]
+    (t/is (= 33 (at 0 1)) "a frame at 30 fps")
+    (t/is (= 333 (at 0 10)) "ten with Shift")
+    (t/is (= 1033 (at 1000 1)))
+    (t/is (= 1000 (at 1033 -1)) "back to the frame before, though no whole ms")
+    (t/is (= 1033 (at 1020 1)) "between two frames: on to the next one")
+    (t/is (= 1000 (at 1020 -1)) "and back to the one before")
+    (t/is (= 0 (at 10 -1)) "never before the start")
+    (t/is (= 2000 (at 1990 10)) "nor past the end")))
+
+(t/deftest up-and-down-jump-to-the-keyframes
+  (let [{:keys [a b] :as ids} {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
+        at #(playhead-after (dwa/jump-to-keyframe %3) (keys-state ids %1 %2))]
+    (t/is (= 200 (at 0 [] 1)) "of all the layers, with none selected")
+    (t/is (= 500 (at 200 [] 1)))
+    (t/is (= 200 (at 500 [] -1)))
+    (t/is (nil? (at 900 [] 1)) "none after the last")
+    (t/is (nil? (at 200 [] -1)) "nor before the first")
+    (t/is (= 900 (at 200 [a] 1)) "of the selected layer")
+    (t/is (= 500 (at 0 [b] 1)))
+    (t/is (= 500 (at 200 [(:board ids)] 1)) "the board has none: all of them")))
+
+(t/deftest home-and-end-go-to-the-start-and-the-end
+  (let [ids   {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
+        state (keys-state ids 700 [])]
+    (t/is (= 0 (playhead-after (dwa/go-to-start) state)))
+    (t/is (= 2000 (playhead-after (dwa/go-to-end) state)))
+    (t/is (nil? (playhead-after (dwa/go-to-end) (assoc-in state [:workspace-animation :board-id] (uuid/next))))
+          "nothing without a timeline")))
