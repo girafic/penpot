@@ -19969,10 +19969,11 @@ Timeline:
         turns and resizes from where it rests, by as much as `shape` does, in
         the timeline of the board it is in (a board without one gets one). What
         plays is copied: hidden keyframe rows and preset animations are not.
-        Wiggles go along, each target shaking the same way, in place of a
-        wiggle of the same property it has; with `properties`, only the wiggles
-        of those rows (the wiggle of the position shakes x and y). A layer
-        whose only animation is a wiggle copies too.
+        Wiggles go along, each target shaking the same way, in place of the
+        wiggles it has that shake the same rows (the wiggle of the position
+        shakes x and y); with `properties`, only the wiggles of those rows. A
+        wiggle that shakes a span of the timeline moves with `start` and
+        `stagger`. A layer whose only animation is a wiggle copies too.
         Keyframes of a fill, stroke, shadow, blur or corner radius a target does
         not have are left out. So are targets outside any board, and `shape`
         itself. One undo step undoes it all.
@@ -20432,7 +20433,10 @@ Timeline:
         whole of a looping timeline without a fade it ends as it starts, so
         the loop does not jump. Every export plays it as keyframes. Wiggling a
         property that wiggles already changes that wiggle, shaking as it did
-        unless given another `seed`. On a layer riding a path (see
+        unless given another `seed`. A wiggle takes the place of those that
+        shake one of its rows, so no row shakes twice: the position shakes `x`
+        and `y`, so wiggling `position` replaces a wiggle of `x`, and wiggling
+        `x` replaces a wiggle of the position (`y` then shakes no more). On a layer riding a path (see
         `setPathFollow`), a wiggle of its position shakes it around the path.
 
         Parameters
