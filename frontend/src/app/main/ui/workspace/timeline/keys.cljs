@@ -7,7 +7,8 @@
 (ns app.main.ui.workspace.timeline.keys
   "The keys that play animations: Space in the timeline, and a tap on it
   for an animated board on the canvas (see `viewport.widgets`); End, the
-  key that goes to the end of the timeline."
+  key that goes to the end of the timeline; and where the keys of the
+  timeline dock go (see `window-key?`)."
   (:require
    [app.util.dom :as dom]
    [app.util.keyboard :as kbd]
@@ -48,3 +49,61 @@
          (not (kbd/alt? event))
          (not (kbd/ctrl? event))
          (not (kbd/mod? event)))))
+
+(def ^:private own-keys
+  "What keeps its keys from the dock: menus (the dock's own context menu
+  too), lists, selects, dialogs, and what says so with `data-own-keys`
+  (the easing popover of the dock)."
+  (str "[role=menu],[role=menuitem],[role=listbox],[role=option],"
+       "[role=combobox],[role=dialog],[data-own-keys]"))
+
+(defn own-keys-target?
+  "Whether the target of `event` keeps its keys (see `own-keys`)."
+  [^js event]
+  (let [^js target (dom/get-target event)]
+    (boolean (and (some? target)
+                  (fn? (.-closest target))
+                  (.closest target own-keys)))))
+
+(defn window-key?
+  "Whether the window listener of the timeline dock takes the key
+  `event`: never with a modal open (`modal?`), the focus in the dock
+  (`focus-in-dock?`, its own handler has the keys) or the target in what
+  keeps its keys (see `own-keys-target?`); else with the pointer over
+  the dock (`over?`), as in Blender, and Home and End wherever it is."
+  [^js event {:keys [focus-in-dock? over? modal?]}]
+  (and (not modal?)
+       (not focus-in-dock?)
+       (not (own-keys-target? event))
+       (or (true? over?) (kbd/home? event) (end? event))))
+
+(defn swallow-key?
+  "Whether the window listener of the dock swallows the key `event`
+  (acting on nothing): Delete or Backspace in the dock's own context
+  menu, open (`menu-open?`) and focused. A menu has no use for them,
+  and the workspace would delete the layers selected on the canvas
+  under a menu of the timeline."
+  [^js event {:keys [menu-open?]}]
+  (let [^js target (dom/get-target event)]
+    (boolean (and menu-open?
+                  (or (kbd/delete? event) (kbd/backspace? event))
+                  (some? target)
+                  (fn? (.-closest target))
+                  (.closest target "[role=menu]")))))
+
+(defn paste-to-dock?
+  "Whether a paste `event` goes to the timeline dock (see `window-key?`):
+  the pointer over it or the focus in it, no modal open, the target not
+  in what keeps its keys."
+  [^js event {:keys [focus-in-dock? over? modal?]}]
+  (and (not modal?)
+       (not (own-keys-target? event))
+       (or (true? over?) (true? focus-in-dock?))))
+
+(defn blur-on-leave?
+  "Whether the pointer leaving the dock `dock` lets go of the focus
+  `active`: it is in the dock, and not a text field, which keeps what is
+  typed."
+  [active dock]
+  (and (true? (dom/child? active dock))
+       (not (contains? #{"INPUT" "TEXTAREA"} (dom/get-tag-name active)))))

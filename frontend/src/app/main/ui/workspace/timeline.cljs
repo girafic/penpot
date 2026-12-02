@@ -26,6 +26,7 @@
    [app.common.uuid :as uuid]
    [app.config :as cfg]
    [app.main.data.comments :as dcm]
+   [app.main.data.modal :as modal]
    [app.main.data.shortcuts :as ds]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.animation :as dwa]
@@ -381,12 +382,6 @@
   [node]
   (boolean (dom/child? (dom/get-active) node)))
 
-(defn- dock-keys?
-  "Whether the keys go to the dock `node`: the pointer is over it
-  (`over?`) or the focus in it."
-  [node over?]
-  (or over? (focus-in? node)))
-
 (defn dock-key-action
   "What a key `event` does in the focused dock (but in a text field, which
   keeps its keys), by what is selected there: `:add-marker` (M),
@@ -402,11 +397,13 @@
   T and U, with Shift too, see `shown-properties`). With nothing
   selected there, the arrows step the playhead: `:step-frames` (left and
   right, a frame or 10 with Shift); and whatever is selected,
-  `:jump-to-keyframe` (up and down, as in Blender), `:go-to-start` (Home)
-  and `:go-to-end` (End). Nil for a key the dock leaves to the
-  workspace."
+  `:jump-to-keyframe` (up and down, as in Blender, with Shift or Alt
+  too: over the dock they never nudge the layers; Cmd/Ctrl with them go
+  on to the workspace), `:go-to-start` (Home) and `:go-to-end` (End).
+  Nil for a key the dock leaves to the workspace."
   [event selected-kfs selected-clip & [selected-anims]]
   (let [plain?   (not (or (kbd/mod? event) (kbd/alt? event) (kbd/shift? event)))
+        command? (or (kbd/mod? event) (kbd/ctrl? event) (kbd/meta? event))
         delete?  (or (kbd/delete? event) (kbd/backspace? event))
         copy?    (and (kbd/mod? event) (or (c-key? event) (x-key? event)))
         arrow?   (or (kbd/left-arrow? event) (kbd/right-arrow? event))
@@ -415,7 +412,7 @@
     (cond
       (and plain? (kbd/home? event))              :go-to-start
       (and plain? (tlk/end? event))               :go-to-end
-      (and plain? up-down?)                       :jump-to-keyframe
+      (and up-down? (not command?))               :jump-to-keyframe
       (and plain? (m-key? event))                 :add-marker
       (and (kbd/alt? event) arrow?)               :jump-to-marker
       (and blade? (kbd/shift? event))             :split-all-clips
@@ -2673,8 +2670,7 @@
          (fn [_]
            (mf/set-ref-val! pointer-over-ref false)
            (let [active (dom/get-active)]
-             (when (and (focus-in? (mf/ref-val dock-ref))
-                        (not (contains? #{"INPUT" "TEXTAREA"} (dom/get-tag-name active))))
+             (when (tlk/blur-on-leave? active (mf/ref-val dock-ref))
                (dom/blur! active)))))
 
         ;; Dragging the top edge resizes the dock up to half of the window.
@@ -3415,7 +3411,8 @@
         (mf/use-fn
          (mf/deps selected-kfs selected-clip selected-anims selection timeline unit fps)
          (fn [event]
-           (when-not (tlk/editing-text? event)
+           ;; a text field, and a dialog or menu in the dock, keep theirs
+           (when-not (or (tlk/editing-text? event) (tlk/own-keys-target? event))
              (when-let [action (dock-key-action event selected-kfs selected-clip selected-anims)]
                (dom/prevent-default event)
                (dom/stop-propagation event)
@@ -3447,6 +3444,14 @@
                  :shift-keyframes  (st/emit! (if (whole-selection? selection)
                                                (dwaa/nudge-selection (nudge-step event unit fps (selection-start timeline selection)))
                                                (dwa/shift-selected-keyframes (nudge-step event unit fps (selection-start timeline selection))))))))))
+
+        ;; for the one window listener of the keys (see below), as it is
+        ;; now (not `h/use-update-ref`: its effect would return the fn,
+        ;; which React then runs as its cleanup)
+        on-key-down-ref (mf/use-ref nil)
+        _               (mf/set-ref-val! on-key-down-ref on-key-down)
+        menu-open-ref   (mf/use-ref false)
+        _               (mf/set-ref-val! menu-open-ref (some? menu))
 
         ;; A locked property or animation keeps its keyframes, loop and span.
         menu-locked?
@@ -3622,7 +3627,9 @@
     (mf/with-effect []
       (let [on-paste
             (fn [^js event]
-              (when (and (dock-keys? (mf/ref-val dock-ref) (mf/ref-val pointer-over-ref))
+              (when (and (tlk/paste-to-dock? event {:focus-in-dock? (focus-in? (mf/ref-val dock-ref))
+                                                    :over? (mf/ref-val pointer-over-ref)
+                                                    :modal? (some? (::modal/modal @st/state))})
                          (not (tlk/editing-text? event)))
                 (when-let [clip (some-> (.getBrowserEvent event)
                                         (.-clipboardData)
@@ -3694,17 +3701,24 @@
     ;; with no click into it first, as in Blender; Home and End wherever it
     ;; is. Capture runs before the workspace shortcuts, which then hear
     ;; nothing of the keys the dock takes (see `dock-key-action`). With
-    ;; the focus in the dock its own handler has them.
-    (mf/with-effect [(some? timeline) on-key-down]
+    ;; the focus in the dock its own handler has them; menus, selects,
+    ;; dialogs and the easing popover keep theirs (see `tlk/window-key?`),
+    ;; but Delete in the dock's own menu deletes nothing (see
+    ;; `tlk/swallow-key?`). One listener while a timeline shows, reading
+    ;; the handler of the dock as it is now.
+    (mf/with-effect [(some? timeline)]
       (when (some? timeline)
         (letfn [(on-key [^js event]
-                  (let [native (.getBrowserEvent event)
-                        dock   (mf/ref-val dock-ref)]
-                    (when (and (not (focus-in? dock))
-                               (or (mf/ref-val pointer-over-ref)
-                                   (kbd/home? native)
-                                   (tlk/end? native)))
-                      (on-key-down native))))]
+                  (let [native (.getBrowserEvent event)]
+                    (cond
+                      (tlk/swallow-key? native {:menu-open? (mf/ref-val menu-open-ref)})
+                      (do (dom/prevent-default native)
+                          (dom/stop-propagation native))
+
+                      (tlk/window-key? native {:focus-in-dock? (focus-in? (mf/ref-val dock-ref))
+                                               :over? (mf/ref-val pointer-over-ref)
+                                               :modal? (some? (::modal/modal @st/state))})
+                      ((mf/ref-val on-key-down-ref) native))))]
           (let [key (events/listen js/window "keydown" on-key true)]
             #(events/unlistenByKey key)))))
 
@@ -4101,6 +4115,8 @@
                :on-pointer-down on-close-easing}]
         [:div {:class (stl/css :easing-popover)
                :ref popover-ref
+               ;; its keys stay its own (see `tlk/window-key?`)
+               :data-own-keys true
                :tab-index -1
                :style #js {"top" (dm/str (:top easing) "px")
                            "left" (dm/str (:left easing) "px")}

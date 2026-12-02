@@ -13,7 +13,9 @@
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.animation-mode :as dwam]
    [app.main.ui.workspace.timeline :as timeline]
+   [app.main.ui.workspace.timeline.keys :as tlk]
    [cljs.test :as t :include-macros true]
+   [frontend-tests.helpers.dom :as thd]
    [potok.v2.core :as ptk]))
 
 (def ^:private shape-a (uuid/next))
@@ -252,10 +254,11 @@
 
 (defn- key-event
   "A key event of `key`, with Cmd and Ctrl (whichever the platform takes)
-  when `mod?`, and Shift or Alt when given."
-  [key & {:keys [mod? shift? alt?]}]
-  #js {:key key :metaKey (boolean mod?) :ctrlKey (boolean mod?)
-       :shiftKey (boolean shift?) :altKey (boolean alt?)})
+  when `mod?`, Ctrl alone when `ctrl?`, Shift or Alt when given, on
+  `target` when given."
+  [key & {:keys [mod? ctrl? shift? alt? target]}]
+  #js {:key key :metaKey (boolean mod?) :ctrlKey (boolean (or mod? ctrl?))
+       :shiftKey (boolean shift?) :altKey (boolean alt?) :target target})
 
 (t/deftest the-keys-of-a-selected-clip-come-first
   (let [kfs    #{{:shape-id shape-a :keyframe-id kf-a}}
@@ -311,8 +314,88 @@
         (t/is (= :jump-to-keyframe (action (key-event "ArrowDown") kfs clip anims)))
         (t/is (= :go-to-start (action (key-event "Home") kfs clip anims)))
         (t/is (= :go-to-end (action (key-event "End") kfs clip anims))))
-      (t/is (nil? (action (key-event "ArrowUp" :shift? true) #{} nil #{})) "Shift+Up moves the layers")
-      (t/is (nil? (action (key-event "Home" :mod? true) #{} nil #{}))))))
+      (t/is (nil? (action (key-event "Home" :mod? true) #{} nil #{}))))
+    (t/testing "with Shift or Alt too, never with Cmd/Ctrl (they go on to the workspace)"
+      (doseq [[kfs clip anims] [[#{} nil #{}] [kfs nil #{}] [#{} clip #{}] [#{} nil anims]]]
+        (t/is (= :jump-to-keyframe (action (key-event "ArrowUp" :shift? true) kfs clip anims)))
+        (t/is (= :jump-to-keyframe (action (key-event "ArrowDown" :alt? true) kfs clip anims))))
+      (t/is (nil? (action (key-event "ArrowUp" :mod? true) #{} nil #{})))
+      (t/is (nil? (action (key-event "ArrowDown" :ctrl? true) #{} nil #{})))
+      (t/is (nil? (action (key-event "ArrowDown" :shift? true :mod? true) kfs nil #{}))))))
+
+(defn- node
+  "A detached element `tag` of `document` with the attributes `attrs`,
+  holding `children`."
+  [^js document tag attrs & children]
+  (let [el (.createElement document tag)]
+    (doseq [[k v] attrs] (.setAttribute el (name k) v))
+    (doseq [child children] (.appendChild el child))
+    el))
+
+(t/deftest the-window-gives-the-dock-only-keys-nothing-else-owns
+  (thd/with-dom
+    (fn [{:keys [document]}]
+      (let [el       (partial node document)
+            plain    (el "div" {})
+            option   (el "div" {:role "option"})
+            _listbox (el "div" {:role "listbox"} option)
+            combo    (el "button" {:role "combobox"})
+            item     (el "li" {:role "menuitem"})
+            _menu    (el "ul" {:role "menu"} item)
+            in-modal (el "button" {})
+            _dialog  (el "div" {:role "dialog"} in-modal)
+            in-ease  (el "button" {})
+            _popover (el "div" {:data-own-keys "true"} in-ease)
+            over     {:over? true}
+            away     {:over? false}
+            key?     (fn [key target where]
+                       (tlk/window-key? (key-event key :target target) where))]
+        (t/testing "over the dock, its keys; elsewhere Home and End alone"
+          (t/is (key? "ArrowRight" plain over))
+          (t/is (key? "Delete" plain over))
+          (t/is (not (key? "ArrowRight" plain away)))
+          (t/is (key? "Home" plain away))
+          (t/is (key? "End" plain away)))
+        (t/testing "what keeps its keys"
+          (t/is (not (key? "Home" combo away)) "a select")
+          (t/is (not (key? "End" option over)) "its list")
+          (t/is (not (key? "ArrowDown" item over)) "a context menu, the dock's own too")
+          (t/is (not (key? "Delete" item over)))
+          (t/is (not (key? "Home" in-modal away)) "a dialog")
+          (t/is (not (key? "ArrowUp" in-ease over)) "the easing popover"))
+        (t/testing "a modal open, or the focus in the dock (its own handler has them)"
+          (t/is (not (key? "Home" plain (assoc away :modal? true))))
+          (t/is (not (key? "ArrowRight" plain (assoc over :modal? true))))
+          (t/is (not (key? "ArrowRight" plain (assoc over :focus-in-dock? true)))))
+        (t/testing "a target without closest (the window)"
+          (t/is (key? "End" #js {} away)))
+        (t/testing "Delete in the dock's open menu: swallowed, so the workspace deletes no layer"
+          (t/is (tlk/swallow-key? (key-event "Delete" :target item) {:menu-open? true}))
+          (t/is (tlk/swallow-key? (key-event "Backspace" :target item) {:menu-open? true}))
+          (t/is (not (tlk/swallow-key? (key-event "ArrowDown" :target item) {:menu-open? true})) "it moves in the menu")
+          (t/is (not (tlk/swallow-key? (key-event "Delete" :target item) {:menu-open? false})) "another menu")
+          (t/is (not (tlk/swallow-key? (key-event "Delete" :target plain) {:menu-open? true})) "not in it"))
+        (t/testing "a paste: over the dock or the focus in it"
+          (t/is (tlk/paste-to-dock? #js {:target plain} over))
+          (t/is (tlk/paste-to-dock? #js {:target plain} {:focus-in-dock? true}))
+          (t/is (not (tlk/paste-to-dock? #js {:target plain} away)))
+          (t/is (not (tlk/paste-to-dock? #js {:target plain} (assoc over :modal? true))))
+          (t/is (not (tlk/paste-to-dock? #js {:target in-modal} over)) "into a dialog"))))))
+
+(t/deftest leaving-the-dock-lets-go-of-its-focus-but-in-a-text-field
+  (thd/with-dom
+    (fn [{:keys [document]}]
+      (let [el     (partial node document)
+            button (el "button" {})
+            input  (el "input" {})
+            area   (el "textarea" {})
+            dock   (el "section" {} button input area)
+            out    (el "button" {})]
+        (t/is (tlk/blur-on-leave? button dock))
+        (t/is (not (tlk/blur-on-leave? input dock)) "what is typed stays")
+        (t/is (not (tlk/blur-on-leave? area dock)))
+        (t/is (not (tlk/blur-on-leave? out dock)) "the focus is elsewhere")
+        (t/is (not (tlk/blur-on-leave? nil dock)))))))
 
 (t/deftest the-menu-of-a-selected-row-or-block-acts-on-all-of-them
   (let [board   (uuid/next)

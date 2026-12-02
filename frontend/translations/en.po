@@ -5782,7 +5782,7 @@ msgid "shortcuts.timeline-ten-frames"
 msgstr "10 frames back / on (pointer over the timeline, nothing selected)"
 
 msgid "shortcuts.timeline-keyframe"
-msgstr "Previous / next keyframe (pointer over the timeline)"
+msgstr "Previous / next keyframe (pointer over the timeline, with Shift or Alt too)"
 
 msgid "shortcuts.timeline-start-end"
 msgstr "Go to the start / end of the timeline"
