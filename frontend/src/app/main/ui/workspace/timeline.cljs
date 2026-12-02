@@ -891,7 +891,9 @@
 
       (cta/color-property? property)
       [:div {:class (stl/css-case :row-color true :disabled disabled?)
-             :title hint}
+             :title hint
+             ;; a press in it keeps the row's selection (see `on-label-click`)
+             :data-field true}
        [:> swatch* {:background {:color (or value "#000000") :opacity 1}
                     :size "small"}]
        [:> color-input* {:value (clr/remove-hash (or value "#000000"))
@@ -902,7 +904,7 @@
       ;; the number field of the design system, which shows that a drag
       ;; changes it
       :else
-      [:div {:class (stl/css :row-number) :title hint}
+      [:div {:class (stl/css :row-number) :title hint :data-field true}
        [:> numeric-input* {:value (some-> value (- offset) (->> (dwa/value->display property)))
                            :disabled disabled?
                            :on-change on-number}]])))
@@ -1278,15 +1280,15 @@
   (let [[on-pointer-enter on-pointer-leave] (use-row-hover row-index on-hover)
 
         ;; A click on the property picks its keyframes (Shift adds them to
-        ;; the selection); one on its buttons or value field (its padding
-        ;; too) does not.
+        ;; the selection); one on its buttons or value field (all of the
+        ;; field, marked `data-field`) does not.
         on-label-click
         (mf/use-fn
          (mf/deps shape-id property index on-select-layer)
          (fn [event]
            (on-select-layer event shape-id)
            (when-not (some-> ^js (dom/get-target event)
-                             (.closest "button, input, [data-testid=numeric-input-wrapper]"))
+                             (.closest "button, input, [data-field]"))
              (st/emit! (dwa/select-slot-keyframes shape-id property index (kbd/shift? event))))))
 
         on-row-context-menu
