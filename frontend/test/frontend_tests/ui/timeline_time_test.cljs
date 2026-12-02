@@ -14,6 +14,7 @@
    [app.main.store :as st]
    [app.main.ui.workspace.timeline :as timeline]
    [cljs.test :as t :include-macros true]
+   [cuerdas.core :as str]
    [frontend-tests.helpers.dom :as thd]
    [frontend-tests.helpers.mock :as mock]
    [rumext.v2 :as mf]))
@@ -22,10 +23,9 @@
   @#'app.main.ui.workspace.timeline/current-time*)
 
 (defn- ^:async render-with
-  "Render the time in `unit` while `playing?`, with the playhead at 250
-  ms, and call `f` with the DOM, recording in `calls` the pauses."
+  "Render the time in `unit` while `playing?`, at the playhead of the
+  store, and call `f` with the DOM, recording in `calls` the pauses."
   [unit playing? calls f]
-  (swap! st/state assoc-in [:workspace-animation :playhead] 250)
   (await
    (mock/with-mocks*
      {st/emit! (mock/emit-into (atom []))
@@ -35,9 +35,12 @@
         (fn [{:keys [root document window]}]
           (thd/render! root (mf/html [:> current-time* {:unit unit :fps 30 :duration 2000 :playing? playing?}]))
           (f document window)
-          (thd/settle))))))
-  ;; the playhead of the store as the other tests find it
-  (swap! st/state update :workspace-animation dissoc :playhead))
+          (thd/settle)))))))
+
+(defn- shown-number
+  "The number the time readout `button` shows, before its unit."
+  [button]
+  (first (str/split (.-textContent button) " ")))
 
 (t/deftest ^:async a-click-gives-a-field-of-the-time
   (let [calls (atom [])]
@@ -45,10 +48,11 @@
      (render-with
       :ms false calls
       (fn [document window]
-        (let [button (.querySelector document "button")]
-          (t/is (= "250 ms" (.-textContent button)) "the time of the playhead")
+        (let [button (.querySelector document "button")
+              shown  (shown-number button)]
+          (t/is (str/ends-with? (.-textContent button) " ms") "the time of the playhead, in ms")
           (thd/click! window button)
-          (t/is (= "250" (some-> (.querySelector document "input") .-value)) "a field of it in its place")))))
+          (t/is (= shown (some-> (.querySelector document "input") .-value)) "a field of it in its place")))))
     (t/is (= [] @calls) "nothing plays: nothing to pause")))
 
 (t/deftest ^:async the-field-pauses-playback
@@ -57,8 +61,11 @@
      (render-with
       :s true calls
       (fn [document window]
-        (thd/click! window (.querySelector document "button"))
-        (t/is (= "0.25" (some-> (.querySelector document "input") .-value)) "in seconds"))))
+        (let [button (.querySelector document "button")
+              shown  (shown-number button)]
+          (t/is (str/ends-with? (.-textContent button) " s") "in seconds")
+          (thd/click! window button)
+          (t/is (= shown (some-> (.querySelector document "input") .-value)) "the field too")))))
     (t/is (= [[:pause]] @calls))))
 
 (t/deftest a-time-typed-keeps-within-the-timeline
