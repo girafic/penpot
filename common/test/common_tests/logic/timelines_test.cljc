@@ -971,6 +971,35 @@
     (t/is (= [[:position 7]] (mapv (juxt :property :seed) (:wiggles (track :replace)))))
     (t/is (= [[:position 7]] (mapv (juxt :property :seed) (:wiggles (track :merge)))) "a merge too")))
 
+(t/deftest a-wiggle-that-shakes-a-span-follows-a-paste
+  (let [span  #(:start (first (:wiggles %)))
+        ends  #(mapv (juxt :property :start :end) (:wiggles %))
+        file  (with-timeline (paste-file) :board-a
+                #(-> %
+                     (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10 :end 500})
+                     (cta/set-wiggle (thi/id :rect) {:property :rotation :frequency 2 :amplitude 10})))
+        clip  (clip-of file [:rect] :whole-layer? true)]
+    (t/is (= [[:position 2000 2500] [:rotation nil nil]]
+             (ends (track-in (paste file clip [:rect-a] {:mode :replace :time 2000}) :board-a :rect-a)))
+          "the span moves with the keyframes, a wiggle over the whole timeline stays whole")
+    (t/is (= [[:position 2000 2500] [:rotation nil nil]]
+             (ends (track-in (paste file clip [:rect-a] {:mode :merge :time 2000}) :board-a :rect-a))))
+    (t/is (= [[:rotation nil nil]]
+             (ends (track-in (paste file clip [:rect-a] {:mode :replace :time -600}) :board-a :rect-a)))
+          "a span that falls wholly before 0 shakes nothing: it goes")
+    (t/is (nil? (span (track-in (paste file clip [:rect-a] {:mode :replace}) :board-a :rect-a)))
+          "a paste that keeps the timing moves nothing")
+    (t/testing "a layer that only shakes a span lands with its start at the time"
+      (let [file (with-timeline (paste-file) :board-a
+                   #(-> %
+                        (cta/remove-track (thi/id :rect))
+                        (cta/set-wiggle (thi/id :rect) {:property :x :frequency 2 :amplitude 10
+                                                        :start 300 :end 800})))
+            clip (clip-of file [:rect] :whole-layer? true)]
+        (t/is (= 300 (cltl/paste-start clip)) "where the dock pastes it from")
+        (t/is (= [[:x 1000 1500]]
+                 (ends (track-in (paste file clip [:rect-a] {:mode :replace :time 1000}) :board-a :rect-a))))))))
+
 (t/deftest paste-keeps-what-is-locked
   (let [file  (with-timeline (paste-file) :board-a
                 #(let [id (thi/id :rect-a)

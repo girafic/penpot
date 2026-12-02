@@ -1531,15 +1531,28 @@
         (sort-by (fn [id] (dm/get-in timeline [:audio-clips id :start] 0))
                  (set clip-ids))))
 
+(defn- limited-wiggle?
+  "Whether `wiggle` shakes a span of the timeline, not all of it (see
+  `cta/schema:wiggle`): it starts after 0 or ends."
+  [{:keys [start end]}]
+  (or (pos? (or start 0)) (some? end)))
+
+(defn- track-starts
+  "The times the animation of `track` starts at: its keyframes, its
+  presets and the wiggles that shake a span of the timeline (see
+  `limited-wiggle?`)."
+  [track]
+  (concat (map :time (:keyframes track))
+          (map :start (:animations track))
+          (keep #(when (limited-wiggle? %) (or (:start %) 0)) (:wiggles track))))
+
 (defn paste-start
   "The earliest start of what the animation clip `clip` holds: the
-  keyframes and presets of its layers, its audio clips. A paste lands
-  it at the playhead, the rest at the same distance from it."
+  keyframes, presets and wiggles shaking a span of its layers (see
+  `track-starts`), its audio clips. A paste lands it at the playhead, the
+  rest at the same distance from it."
   [clip]
-  (let [times (concat (mapcat (fn [{:keys [track]}]
-                                (concat (map :time (:keyframes track))
-                                        (map :start (:animations track))))
-                              (:layers clip))
+  (let [times (concat (mapcat (comp track-starts :track) (:layers clip))
                       (map :start (:audio clip)))]
     (if (seq times) (reduce min times) 0)))
 
@@ -1584,21 +1597,34 @@
     (filterv #(contains? ids %) (layer-order objects))))
 
 (defn- clip-start
-  "The earliest keyframe or preset of the tracks of `layers`."
+  "The earliest start of the tracks of `layers` (see `track-starts`)."
   [layers]
-  (let [times (mapcat (fn [{:keys [track]}]
-                        (concat (map :time (:keyframes track))
-                                (map :start (:animations track))))
-                      layers)]
+  (let [times (mapcat (comp track-starts :track) layers)]
     (if (seq times) (reduce min times) 0)))
 
+(defn- shift-wiggle
+  "`wiggle` `dt` ms later when it shakes a span of the timeline (see
+  `limited-wiggle?`), never before 0 nor past `cta/max-wiggle-time`; nil
+  when its whole span falls before 0, where nothing plays. A wiggle over
+  the whole timeline stays whole."
+  [{:keys [start end] :as wiggle} dt]
+  (if (limited-wiggle? wiggle)
+    (let [start (mth/clamp (+ (or start 0) dt) 0 cta/max-wiggle-time)
+          end   (some-> end (+ dt) (min cta/max-wiggle-time))]
+      (when (or (nil? end) (> end start))
+        (cond-> (assoc wiggle :start start)
+          (some? end) (assoc :end end))))
+    wiggle))
+
 (defn- shift-track
-  "`track` with its keyframes and presets `dt` ms later."
+  "`track` with its keyframes, presets and the wiggles that shake a span
+  of the timeline (see `shift-wiggle`) `dt` ms later."
   [track dt]
   (cond-> track
     (not (zero? dt))
     (-> (update :keyframes (partial mapv #(update % :time + dt)))
-        (d/update-when :animations (partial mapv #(update % :start + dt))))))
+        (d/update-when :animations (partial mapv #(update % :start + dt)))
+        (d/update-when :wiggles (partial into [] (keep #(shift-wiggle % dt)))))))
 
 (defn paste-animation
   "Paste the animation clip `clip` (see `animation-clip`) onto the layers
@@ -1608,8 +1634,9 @@
   rests (see `cta/retarget-track`, the values as they are with `exact?`),
   in the timeline of its board (see `cta/paste-track` for `mode`,
   `:replace` or `:merge`). With `time` nil the clip keeps its timing;
-  otherwise its earliest keyframe or preset lands at `time`. The n-th
-  target starts n × `stagger` ms later. A target out of any board is
+  otherwise its earliest keyframe, preset or wiggle shaking a span lands
+  at `time` (see `paste-start`), the spans of the wiggles moving along
+  (see `shift-wiggle`). The n-th target starts n × `stagger` ms later. A target out of any board is
   left out, and so is the layer the clip was taken from (same file,
   page and id) with `skip-source?`. A board without a timeline gets one,
   named after it.
