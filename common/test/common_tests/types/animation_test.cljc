@@ -8386,10 +8386,18 @@
     (t/is (= tl (cta/move-animation tl sid 1 2)) "right after itself: nothing")
     (t/is (= tl (cta/move-animation tl sid 5 0)) "none there: nothing")
     (t/is (= tl (cta/move-animation tl (uuid/next) 0 2)) "another layer: nothing")
+    (t/testing "a locked one stays where it is"
+      (let [locked (cta/toggle-animation-flag tl sid (:id (first (get-in tl [:tracks sid :animations]))) :locked)]
+        (t/is (= locked (cta/move-animation locked sid 0 3)))
+        (t/is (= [:move :fade :scale] (order (cta/move-animation locked sid 1 0))) "the others move past it")))
     (t/testing "between two that start together, the later one in the list wins"
-      (let [tl   (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000})
-                     (cta/add-animation sid {:type :fade :direction :in :start 0 :duration 1000})
-                     (cta/add-animation sid {:type :fade :direction :out :start 0 :duration 1000}))
-            at   #(get-in (cta/values-at (cta/resolve-animations % {sid {:id sid :type :rect :opacity 1}}) 250)
-                          [sid :opacity])]
-        (t/is (not= (at tl) (at (cta/move-animation tl sid 1 0))) "the order decides")))))
+      (let [in    {:type :fade :direction :in :start 0 :duration 1000}
+            out   {:type :fade :direction :out :start 0 :duration 1000}
+            base  (cta/make-timeline {:board-id (uuid/next) :duration 1000})
+            tl    (-> base (cta/add-animation sid in) (cta/add-animation sid out))
+            alone #(cta/add-animation base sid %)
+            at    #(get-in (cta/values-at (cta/resolve-animations % {sid {:id sid :type :rect :opacity 1}}) 250)
+                           [sid :opacity])]
+        (t/is (not= (at (alone in)) (at (alone out))) "two fades that differ there")
+        (t/is (= (at (alone out)) (at tl)) "the fade out, the later one, plays")
+        (t/is (= (at (alone in)) (at (cta/move-animation tl sid 1 0))) "moved first, the fade in plays")))))

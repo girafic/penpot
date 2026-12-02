@@ -44,7 +44,7 @@
   // animated, with no keyframe at the playhead: a dot in the hollow
   &.animated .diamond {
     border-color: var(--color-accent-primary);
-    background: radial-gradient(circle, var(--color-accent-primary) 0 1.5px, transparent 2px);
+    background: radial-gradient(circle, var(--color-accent-primary) 0 px2rem(1.5), transparent px2rem(2));
   }
 
   // Locked in the timeline.
@@ -59,6 +59,11 @@
 
   &.active:disabled .diamond {
     background-color: var(--color-foreground-secondary);
+  }
+
+  // locked and animated: the dot grey too
+  &.animated:disabled .diamond {
+    background: radial-gradient(circle, var(--color-foreground-secondary) 0 px2rem(1.5), transparent px2rem(2));
   }
 }
 
@@ -248,6 +253,12 @@
   &.dnd-over-bot {
     --reorder-bottom-display: block;
   }
+}
+
+// a finger or a pen has no hover (see `touch/touch-ui?`): the grip that
+// reorders an animation shows without it
+:global(.touch-ui) .sortable-animation {
+  --reorder-icon-visibility: visible;
 }
 
 .animation-item {
