@@ -2325,12 +2325,15 @@
 (defn step-frames
   "Move the playhead `n` frames on (back for a negative `n`) at the frame
   rate of the timeline (see `frame-rate`), from the frame it is on (see
-  `playhead-frame`), never before the start nor past the end."
+  `playhead-frame`), never before the start nor past the end: of the
+  clock the dock shows (see `playback-timeline`), the one of the
+  component copies in a board that has no animation of its own. Playing,
+  it plays on from there."
   [n]
   (ptk/reify ::step-frames
     ptk/WatchEvent
     (watch [_ state _]
-      (if-let [tl (current-timeline state)]
+      (if-let [tl (playback-timeline state)]
         (let [fps   (frame-rate tl)
               frame (+ (playhead-frame (playhead state) fps n) n)]
           (rx/of (set-playhead (mth/clamp (frames->time frame fps) 0 (:duration tl)))))
@@ -2372,22 +2375,24 @@
         (rx/empty)))))
 
 (defn go-to-start
-  "Move the playhead to the start of the timeline."
+  "Move the playhead to the start of the timeline of the active board.
+  Playing, it plays on from there (Rewind stops, see `stop`)."
   []
   (ptk/reify ::go-to-start
     ptk/WatchEvent
     (watch [_ state _]
-      (if (some? (current-timeline state))
+      (if (some? (active-board-id state))
         (rx/of (set-playhead 0))
         (rx/empty)))))
 
 (defn go-to-end
-  "Move the playhead to the end of the timeline."
+  "Move the playhead to the end of the clock the dock shows (see
+  `playback-timeline`). Playing, it goes on as at the end."
   []
   (ptk/reify ::go-to-end
     ptk/WatchEvent
     (watch [_ state _]
-      (if-let [tl (current-timeline state)]
+      (if-let [tl (playback-timeline state)]
         (rx/of (set-playhead (:duration tl)))
         (rx/empty)))))
 

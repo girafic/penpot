@@ -7,7 +7,12 @@
 (ns frontend-tests.data.animation-playback-test
   (:require
    [app.common.data :as d]
+   [app.common.files.changes-builder :as pcb]
    [app.common.geom.point :as gpt]
+   [app.common.test-helpers.components :as thc]
+   [app.common.test-helpers.compositions :as tho]
+   [app.common.test-helpers.files :as thf]
+   [app.common.test-helpers.ids-map :as thi]
    [app.common.types.animation :as cta]
    [app.common.types.animation-follow :as ctaf]
    [app.common.types.audio-clip :as ctau]
@@ -554,9 +559,10 @@
 
 (defn- keys-state
   "A board with two layers, `a` with keyframes at 200 and 900 ms and `b`
-  at 500 ms, at 30 frames per second, its playhead at `playhead` and
-  `selected` selected on the canvas."
-  [{:keys [board a b]} playhead selected]
+  at 500 ms, at 30 frames per second (or `fps`), its playhead at
+  `playhead` and `selected` selected on the canvas; its timeline changed
+  by `change` when given."
+  [{:keys [board a b]} playhead selected & {:keys [fps change] :or {fps 30 change identity}}]
   (let [file-id  (uuid/next)
         page-id  (uuid/next)
         objects  {uuid/zero {:id uuid/zero :type :frame :parent-id uuid/zero :frame-id uuid/zero
@@ -566,10 +572,11 @@
                   a         {:id a :type :rect :parent-id board :frame-id board}
                   b         {:id b :type :rect :parent-id board :frame-id board}}
         timeline (-> (cta/make-timeline {:board-id board :duration 2000})
-                     (assoc :export {:fps 30})
+                     (assoc :export {:fps fps})
                      (cta/add-keyframe a {:time 200 :property :x :value 0})
                      (cta/add-keyframe a {:time 900 :property :x :value 10})
-                     (cta/add-keyframe b {:time 500 :property :opacity :value 1}))]
+                     (cta/add-keyframe b {:time 500 :property :opacity :value 1})
+                     (change))]
     {:current-file-id file-id
      :current-page-id page-id
      :workspace-layout #{:animation-timeline}
@@ -578,13 +585,43 @@
      :files {file-id {:data {:pages-index {page-id {:objects objects
                                                     :timelines {board timeline}}}}}}}))
 
-(defn- playhead-after
-  "Where `event` puts the playhead of `state`, nil when it leaves it."
+(defn- state-after
+  "`state` once the first event `event` emits applies, nil when it emits
+  none."
   [event state]
   (let [out (atom nil)]
     (->> (ptk/watch event state (rx/empty))
          (rx/subs! #(reset! out %)))
-    (some-> @out (ptk/update state) (get-in [:workspace-animation :playhead]))))
+    (some-> @out (ptk/update state))))
+
+(defn- playhead-after
+  "Where `event` puts the playhead of `state`, nil when it leaves it."
+  [event state]
+  (some-> (state-after event state) (get-in [:workspace-animation :playhead])))
+
+(defn- copies-state
+  "Board B with only a copy of an animated component in it, whose main
+  plays 1500 ms: no timeline of its own, the dock keeps the time of the
+  copy. Its playhead at `playhead`."
+  [playhead]
+  (let [file (-> (thf/sample-file :file1)
+                 (tho/add-simple-component :anim :main :main-rect
+                                           :root-params {:x 0 :y 0 :width 200 :height 200}
+                                           :child-params {:x 10 :y 20 :width 50 :height 50})
+                 (tho/add-frame :board-b :x 1000 :y 100 :width 400 :height 300)
+                 (thc/instantiate-component :anim :copy :parent-label :board-b))
+        tl   (-> (cta/make-timeline {:board-id (thi/id :main) :duration 1500})
+                 (cta/add-keyframe (thi/id :main-rect) {:time 0 :property :x :value 10})
+                 (cta/add-keyframe (thi/id :main-rect) {:time 1500 :property :x :value 60}))
+        file (thf/apply-changes file (-> (pcb/empty-changes nil)
+                                         (pcb/with-page (thf/current-page file))
+                                         (pcb/set-timeline (thi/id :main) tl)))]
+    {:current-file-id (:id file)
+     :current-page-id (:id (thf/current-page file))
+     :files {(:id file) file}
+     :workspace-layout #{:animation-timeline}
+     :workspace-local {:selected (d/ordered-set)}
+     :workspace-animation {:board-id (thi/id :board-b) :playhead playhead}}))
 
 (t/deftest the-arrows-step-a-frame
   (let [ids {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
@@ -596,7 +633,30 @@
     (t/is (= 1033 (at 1020 1)) "between two frames: on to the next one")
     (t/is (= 1000 (at 1020 -1)) "and back to the one before")
     (t/is (= 0 (at 10 -1)) "never before the start")
-    (t/is (= 2000 (at 1990 10)) "nor past the end")))
+    (t/is (= 2000 (at 1990 10)) "nor past the end")
+    (t/is (= 2000 (at 2000 1)) "at the end it stays")))
+
+(t/deftest the-arrows-step-whole-frames-at-any-frame-rate
+  (let [ids {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
+        at  #(playhead-after (dwa/step-frames %3) (keys-state ids %2 [] :fps %1))]
+    (t/testing "24 fps: frames of 41.7 ms"
+      (t/is (= 42 (at 24 0 1)))
+      (t/is (= 83 (at 24 42 1)) "on from a frame rounded to the ms")
+      (t/is (= 42 (at 24 83 -1)) "and back")
+      (t/is (= 417 (at 24 0 10))))
+    (t/testing "60 fps"
+      (t/is (= 17 (at 60 0 1)))
+      (t/is (= 33 (at 60 17 1)))
+      (t/is (= 17 (at 60 33 -1))))))
+
+(t/deftest the-playhead-keys-keep-the-time-of-the-copies
+  ;; a board animated by its component copies alone: the clock the dock
+  ;; shows is theirs, 1500 ms
+  (t/is (= 1500 (playhead-after (dwa/go-to-end) (copies-state 0))))
+  (t/is (= 33 (playhead-after (dwa/step-frames 1) (copies-state 0))) "a frame at 30 fps")
+  (t/is (= 1467 (playhead-after (dwa/step-frames -1) (copies-state 1500))))
+  (t/is (= 1500 (playhead-after (dwa/step-frames 10) (copies-state 1490))) "not past their end")
+  (t/is (= 0 (playhead-after (dwa/go-to-start) (copies-state 900)))))
 
 (t/deftest up-and-down-jump-to-the-keyframes
   (let [{:keys [a b] :as ids} {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
@@ -608,7 +668,13 @@
     (t/is (nil? (at 200 [] -1)) "nor before the first")
     (t/is (= 900 (at 200 [a] 1)) "of the selected layer")
     (t/is (= 500 (at 0 [b] 1)))
-    (t/is (= 500 (at 200 [(:board ids)] 1)) "the board has none: all of them")))
+    (t/is (= 500 (at 200 [(:board ids)] 1)) "the board has none: all of them")
+    (t/testing "a keyframe before the start is no target"
+      (let [before #(cta/add-keyframe % a {:time -100 :property :x :value -5})
+            at     #(playhead-after (dwa/jump-to-keyframe %2) (keys-state ids %1 [] :change before))]
+        (t/is (nil? (at 200 -1)))
+        (t/is (nil? (at 0 -1)))
+        (t/is (= 200 (at 0 1)) "on to the next one")))))
 
 (t/deftest home-and-end-go-to-the-start-and-the-end
   (let [ids   {:board (uuid/next) :a (uuid/next) :b (uuid/next)}
@@ -616,4 +682,12 @@
     (t/is (= 0 (playhead-after (dwa/go-to-start) state)))
     (t/is (= 2000 (playhead-after (dwa/go-to-end) state)))
     (t/is (nil? (playhead-after (dwa/go-to-end) (assoc-in state [:workspace-animation :board-id] (uuid/next))))
-          "nothing without a timeline")))
+          "nothing without a board")
+    (t/testing "playing, Home and End only move the playhead: it plays on"
+      (let [playing (assoc-in state [:workspace-animation :playing?] true)]
+        (t/is (= [0 true] (-> (state-after (dwa/go-to-start) playing)
+                              (get :workspace-animation)
+                              ((juxt :playhead :playing?)))))
+        (t/is (= [2000 true] (-> (state-after (dwa/go-to-end) playing)
+                                 (get :workspace-animation)
+                                 ((juxt :playhead :playing?)))))))))
