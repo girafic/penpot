@@ -728,8 +728,7 @@
       (cond-> (-> #{}
                   (into (map area) (:keyframes resolved))
                   (into (map area) (:links track))
-                  (into (comp (mapcat (comp cta/wiggle-slots :property)) (map cta/property-area))
-                        (:wiggles track)))
+                  (into (map cta/property-area) (cta/wiggled-slots track)))
         (seq (:animations resolved)) (conj :text-units)))))
 
 (defn- beside-own
@@ -1458,27 +1457,36 @@
   [track]
   (or (seq (:keyframes track)) (seq (:animations track)) (seq (:wiggles track))))
 
+(defn- wiggle-of-rows?
+  "Whether `wiggle` shakes one of the rows `row?` (a fn of a property and
+  an index) keeps: its own property or one of its slots (see
+  `cta/wiggle-slots`), unindexed. The position shakes x and y."
+  [row? {:keys [property]}]
+  (boolean (some #(row? % nil) (cons property (cta/wiggle-slots property)))))
+
 (defn- clip-track
-  "`track` as an animation clip takes it (see `animation-clip`)."
+  "`track` as an animation clip takes it (see `animation-clip`): with
+  `properties`, the keyframes and wiggles of those rows (a property, or
+  a `[property index]` slot); with `keyframe-ids`, those keyframes and
+  the wiggles of their rows."
   [track {:keys [properties keyframe-ids presets? whole-layer?]}]
-  (let [slot? (fn [{:keys [property index]}]
+  (let [row?  (fn [property index]
                 (or (contains? properties property)
-                    (contains? properties [property index])))]
-    (cond-> (dissoc (cond-> track whole-layer? cta/visible-track) :hidden :locked)
-      (some? properties)
-      (update :keyframes (partial filterv slot?))
-
-      ;; the wiggles of those rows alone (the position shakes x and y)
-      (and (some? properties) (some? (:wiggles track)))
-      (update :wiggles (partial filterv (fn [{:keys [property]}]
-                                          (some #(contains? properties %)
-                                                (cons property (cta/wiggle-slots property))))))
-
-      (some? keyframe-ids)
-      (update :keyframes (partial filterv #(contains? keyframe-ids (:id %))))
-
-      (not presets?)
-      (dissoc :animations))))
+                    (contains? properties [property index])))
+        track (dissoc (cond-> track whole-layer? cta/visible-track) :hidden :locked)
+        track (cond-> track
+                (some? properties)
+                (-> (update :keyframes (partial filterv #(row? (:property %) (:index %))))
+                    (d/update-when :wiggles (partial filterv (partial wiggle-of-rows? row?)))))
+        track (if (some? keyframe-ids)
+                (let [keyframes (filterv #(contains? keyframe-ids (:id %)) (:keyframes track))
+                      rows      (into #{} (map (juxt :property :index)) keyframes)]
+                  (-> track
+                      (assoc :keyframes keyframes)
+                      (d/update-when :wiggles (partial filterv (partial wiggle-of-rows? #(contains? rows [%1 %2]))))))
+                track)]
+    (cond-> track
+      (not presets?) (dissoc :animations))))
 
 (defn animation-clip
   "What copying the animation of the layers `shape-ids` of `page` (with

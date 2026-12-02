@@ -752,7 +752,34 @@
         track #(get-in (first (:layers (clip-of file [:rect] :properties %))) [:track :wiggles])]
     (t/is (= [:position] (mapv :property (track [:x]))) "the x row: the wiggle of the position")
     (t/is (= [:rotation] (mapv :property (track [:rotation]))))
-    (t/is (empty? (track [:opacity])) "a row without one: none")))
+    (t/is (empty? (track [:opacity])) "a row without one: none")
+    (t/testing "the rows of the dock, as `[property index]` slots"
+      (t/is (= [:position] (mapv :property (track [[:x nil]]))) "the x row")
+      (t/is (= [:rotation] (mapv :property (track [[:rotation nil]]))))
+      (t/is (empty? (track [[:x 0]])) "an indexed slot: none"))
+    (t/testing "the whole layer: all of them"
+      (t/is (= [:position :rotation]
+               (mapv :property (get-in (first (:layers (clip-of file [:rect]))) [:track :wiggles])))))))
+
+(t/deftest a-row-of-a-layer-that-only-wiggles-copies
+  (let [file  (with-timeline (animated-file) :board-a
+                #(-> %
+                     (cta/remove-track (thi/id :rect))
+                     (cta/set-wiggle (thi/id :rect) {:property :rotation :frequency 2 :amplitude 10})))
+        layer (first (:layers (clip-of file [:rect] :properties [[:rotation nil]])))]
+    (t/is (= [:rotation] (mapv :property (get-in layer [:track :wiggles]))) "its wiggle")
+    (t/is (empty? (get-in layer [:track :keyframes])))))
+
+(t/deftest copied-keyframes-take-only-the-wiggles-of-their-rows
+  (let [file  (with-timeline (animated-file) :board-a
+                #(-> %
+                     (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10})
+                     (cta/set-wiggle (thi/id :rect) {:property :rotation :frequency 2 :amplitude 10})))
+        x-ids (into #{} (map :id) (get-in (timelines file) [(thi/id :board-a) :tracks (thi/id :rect) :keyframes]))
+        layer (first (:layers (clip-of file [:rect] :keyframe-ids x-ids)))]
+    (t/is (= 2 (count (get-in layer [:track :keyframes]))) "the x keyframes")
+    (t/is (= [:position] (mapv :property (get-in layer [:track :wiggles])))
+          "the wiggle that shakes x, not the rotation one")))
 
 (t/deftest a-clip-holds-what-a-layer-plays
   (let [file  (with-timeline (animated-file) :board-a #(cta/set-track-origin % (thi/id :rect) 0 1))

@@ -653,9 +653,8 @@
                       animations (dm/get-in timeline [:tracks id :animations])
                       ;; a property a wiggle shakes has a row, keyframes or not
                       slots      (track-slots (into (dm/get-in timeline [:tracks id :keyframes] [])
-                                                    (for [wiggle (dm/get-in timeline [:tracks id :wiggles])
-                                                          property (cta/wiggle-slots (:property wiggle))]
-                                                      {:property property})))
+                                                    (map (fn [property] {:property property}))
+                                                    (cta/wiggled-slots (cta/get-track timeline id))))
                       expanded?  (and (not folded?)
                                       (or (= :all expanded)
                                           (get expanded id (contains? playing id))))]
@@ -2866,9 +2865,7 @@
         wiggled   (mf/with-memo [timeline]
                     (into #{}
                           (mapcat (fn [[id track]]
-                                    (for [wiggle (:wiggles track)
-                                          property (cta/wiggle-slots (:property wiggle))]
-                                      [id property])))
+                                    (map (fn [property] [id property]) (cta/wiggled-slots track))))
                           (:tracks timeline)))
         scene-ref (mf/use-ref nil)
         _         (mf/set-ref-val! scene-ref {:rows rows

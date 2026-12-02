@@ -7556,6 +7556,38 @@
                                                  wheel :x)))
             "a time rounded, whole"))))
 
+(t/deftest the-rows-a-wiggle-shakes
+  (let [{:keys [wheel timeline]} (car-and-wheel)
+        tl (-> timeline
+               (cta/set-wiggle wheel {:property :position :frequency 2 :amplitude 10})
+               (cta/set-wiggle wheel {:property :scale :frequency 2 :amplitude 0.1})
+               (cta/set-wiggle wheel {:property :rotation :frequency 2 :amplitude 10}))]
+    (t/is (= #{:x :y :scale-x :scale-y :rotation} (cta/wiggled-slots (cta/get-track tl wheel)))
+          "the position shakes x and y, the scale both scales")
+    (t/is (= #{} (cta/wiggled-slots nil)) "no track: none")
+    (t/is (cta/wiggle-shakes? {:property :position} :x))
+    (t/is (cta/wiggle-shakes? {:property :rotation} :rotation))
+    (t/is (not (cta/wiggle-shakes? {:property :position} :position)) "the pair is no row")
+    (t/is (not (cta/wiggle-shakes? {:property :x} :y)))))
+
+(t/deftest an-animated-property-has-keyframes-or-a-wiggle
+  ;; what the keyframe diamond of the Design tab shows
+  (let [board (uuid/next)
+        dot   (uuid/next)
+        tl    (-> (cta/make-timeline {:board-id board :duration 1000})
+                  (cta/add-keyframe dot {:time 0 :property :opacity :value 1})
+                  (cta/add-keyframe dot {:time 0 :property :fill-color :index 0 :value "#ff0000"})
+                  (cta/set-wiggle dot {:property :position :frequency 2 :amplitude 10}))
+        animated? #(cta/animated-property? tl dot %1 %2)]
+    (t/is (animated? :opacity nil) "with keyframes")
+    (t/is (not (animated? :rotation nil)) "without")
+    (t/is (animated? :x nil) "the wiggle of the position shakes x")
+    (t/is (animated? :y nil) "and y")
+    (t/is (not (animated? :x 0)) "not an indexed slot")
+    (t/is (animated? :fill-color 0) "the keyframes of a fill")
+    (t/is (not (animated? :fill-color 1)) "not those of another fill")
+    (t/is (not (cta/animated-property? tl (uuid/next) :opacity nil)) "another layer")))
+
 (t/deftest a-wiggle-shakes-what-a-property-plays
   (let [{:keys [car wheel timeline objects]} (car-and-wheel)
         wiggle {:property :rotation :frequency 4 :amplitude 10 :seed 42}

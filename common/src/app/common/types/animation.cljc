@@ -1548,6 +1548,18 @@
     :scale    [:scale-x :scale-y]
     [property]))
 
+(defn wiggle-shakes?
+  "Whether `wiggle` shakes the (unindexed) row of `property` (see
+  `wiggle-slots`): the position shakes x and y."
+  [wiggle property]
+  (boolean (some #{property} (wiggle-slots (:property wiggle)))))
+
+(defn wiggled-slots
+  "The (unindexed) rows the wiggles of `track` shake (see
+  `wiggle-slots`), as a set of properties."
+  [track]
+  (into #{} (mapcat (comp wiggle-slots :property)) (:wiggles track)))
+
 (declare random-seed)
 
 (defn new-wiggle-seed
@@ -1739,6 +1751,15 @@
   ([timeline shape-id property index]
    (filterv #(same-slot? % property index)
             (dm/get-in timeline [:tracks shape-id :keyframes]))))
+
+(defn animated-property?
+  "Whether `property` (and `index`) of `shape-id` changes over `timeline`:
+  it has keyframes, or a wiggle shakes it (see `wiggled-slots`)."
+  [timeline shape-id property index]
+  (boolean
+   (or (seq (property-keyframes timeline shape-id property index))
+       (and (nil? index)
+            (contains? (wiggled-slots (get-track timeline shape-id)) property)))))
 
 (defn split-timing
   "The timing (`:easing`, `:interpolation`) for a keyframe of `property`

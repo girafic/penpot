@@ -86,21 +86,11 @@
     (boolean (and (some? shape)
                   (some #(cta/fits-keyframe? shape {:property % :index index}) properties)))))
 
-(defn animated-property?
-  "Whether `property` (and `index`) of `shape-id` changes over `timeline`:
-  it has keyframes, or a wiggle shakes it (see `cta/wiggle-slots`)."
-  [timeline shape-id property index]
-  (boolean
-   (or (seq (cta/property-keyframes timeline shape-id property index))
-       (and (nil? index)
-            (some #(some #{property} (cta/wiggle-slots (:property %)))
-                  (cta/wiggles-of timeline shape-id))))))
-
 (mf/defc keyframe-diamond*
   "Toggle keyframes of `properties` (optional `index`) at the playhead,
   unless they are locked. Three looks: filled with a keyframe at the
   playhead, hollow with a dot when animated without one there (see
-  `animated-property?`), hollow and grey when not animated. Renders
+  `cta/animated-property?`), hollow and grey when not animated. Renders
   nothing outside motion mode, nor when none of them fits the layer (see
   `use-fits`)."
   [{:keys [properties index]}]
@@ -113,7 +103,7 @@
                                       properties)))
         animated? (and (not active?)
                        (some? timeline)
-                       (boolean (some #(animated-property? timeline shape-id % index) properties)))
+                       (boolean (some #(cta/animated-property? timeline shape-id % index) properties)))
         locked?   (every? #(cta/slot-flag? timeline shape-id :locked % index) properties)
         on-toggle
         (mf/use-fn
