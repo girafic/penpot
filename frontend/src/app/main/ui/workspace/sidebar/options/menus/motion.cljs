@@ -811,37 +811,33 @@
   "An item of the Animations list of the layer `shape-id`, at `index`,
   that a drag by its handle puts elsewhere in the list (see
   `dwa/move-animation`): the order of the rows of the timeline too. A
-  locked one has no handle (see `animation-list-item*`)."
+  `locked` one stays where it is (see `cta/move-animation`): its handle
+  hides and takes no drag, and nothing drops on it. The same element
+  either way, so a lock toggled keeps the item as it is, open or not."
   {::mf/private true}
-  [{:keys [shape-id index children]}]
-  (let [on-drop
+  [{:keys [shape-id index locked children]}]
+  (let [locked? (true? locked)
+        on-drop
         (mf/use-fn
-         (mf/deps shape-id index)
+         (mf/deps shape-id index locked?)
          (fn [relative-pos data]
-           (st/emit! (dwa/move-animation shape-id (:index data)
-                                         (if (= relative-pos :bot) (inc index) index)))))
+           (when-not locked?
+             (st/emit! (dwa/move-animation shape-id (:index data)
+                                           (if (= relative-pos :bot) (inc index) index))))))
 
         [dprops dref]
         (hooks/use-sortable
          :data-type "penpot/animation-entry"
          :on-drop on-drop
+         :draggable? (not locked?)
          :detect-center? false
          :data {:index index})]
     [:div {:class (stl/css-case :sortable-animation true
-                                :dnd-over-top (= (:over dprops) :top)
-                                :dnd-over-bot (= (:over dprops) :bot))}
+                                :locked locked?
+                                :dnd-over-top (and (not locked?) (= (:over dprops) :top))
+                                :dnd-over-bot (and (not locked?) (= (:over dprops) :bot)))}
      [:> reorder-handler* {:ref dref}]
      children]))
-
-(mf/defc animation-list-item*
-  "An item of the Animations list of the layer `shape-id` for `animation`
-  at `index`: sortable (see `sortable-animation*`) unless it is locked,
-  which stays where it is (see `cta/move-animation`)."
-  {::mf/private true}
-  [{:keys [shape-id index animation children]}]
-  (if (:locked animation)
-    [:div {:class (stl/css :sortable-animation)} children]
-    [:> sortable-animation* {:shape-id shape-id :index index} children]))
 
 (mf/defc layer-animation-item*
   "A preset animation of the layer `shape-id`, changed in its timeline.
@@ -1779,8 +1775,8 @@
                           (comp (filter #(or (= % property) (contains? free %)))
                                 (map (fn [p] {:id (name p) :label (labels/property-label p nil)})))
                           cta/wiggle-properties)))
-        free    (mf/with-memo [timeline shape-id property]
-                  (cta/duplicate-wiggle-target timeline shape-id property))
+        duplicate-target (mf/with-memo [timeline shape-id property]
+                           (cta/duplicate-wiggle-target timeline shape-id property))
         change  (mf/use-fn
                  (mf/deps shape-id property)
                  #(st/emit! (dwa/update-wiggle shape-id property %)))
@@ -1789,9 +1785,9 @@
         on-remove    (mf/use-fn (mf/deps shape-id property) #(st/emit! (dwa/remove-wiggle shape-id property)))
         on-shuffle   (mf/use-fn (mf/deps shape-id property) #(st/emit! (dwa/shuffle-wiggle shape-id property)))
         on-duplicate (mf/use-fn
-                      (mf/deps shape-id wiggle free)
-                      #(when (some? free)
-                         (st/emit! (dwa/set-wiggle shape-id (dwa/wiggle-to wiggle free)))))
+                      (mf/deps shape-id wiggle duplicate-target)
+                      #(when (some? duplicate-target)
+                         (st/emit! (dwa/set-wiggle shape-id (dwa/wiggle-to wiggle duplicate-target)))))
         on-property  (mf/use-fn
                       (mf/deps change wiggle)
                       (fn [value]
@@ -1880,7 +1876,7 @@
         [:> button* {:variant "secondary"
                      :type "button"
                      :class (stl/css :wiggle-duplicate)
-                     :disabled (nil? free)
+                     :disabled (nil? duplicate-target)
                      :title (tr "workspace.animation.duplicate-wiggle-hint")
                      :on-click on-duplicate}
          (tr "workspace.animation.duplicate-wiggle")]])]))
@@ -2378,10 +2374,10 @@
           [:> hooks/sortable-container* {}
            [:div {:class (stl/css :animations-list)}
             (for [[index animation] (map-indexed vector animations)]
-              [:> animation-list-item* {:key (dm/str (:id animation))
-                                        :shape-id shape-id
-                                        :index index
-                                        :animation animation}
+              [:> sortable-animation* {:key (dm/str (:id animation))
+                                       :shape-id shape-id
+                                       :index index
+                                       :locked (:locked animation)}
                (if (cta/style-use? animation)
                  (let [library-id (:style-ref-file animation)]
                    [:> style-use-item* {:shape-id shape-id
