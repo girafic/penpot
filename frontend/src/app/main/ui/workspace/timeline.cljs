@@ -349,22 +349,44 @@
 (defn menu-selection
   "What the menu of a row or a block of the dock (`menu`) acts on beyond
   the one under the pointer, as the Delete key does: the selected blocks
-  (`{:animations refs}`) for a block among more than one selected, the
-  rows with selected keyframes (`{:rows slots}`, see `selected-rows`) for
-  a property row among more than one; nil for the one alone."
+  (`{:animations refs}`) for a block among those selected, the rows with
+  selected keyframes (`{:rows slots}`, see `selected-rows`) for a
+  property row among those; of them only what changes: blocks still
+  there and unlocked, rows not locked. Nil when fewer than two would
+  change, so the menu offers the one under the pointer alone."
   [menu timeline selected-kfs selected-anims]
   (let [{:keys [shape-id property index animation-id]} menu]
     (cond
       (some? animation-id)
-      (when (and (contains? selected-anims {:shape-id shape-id :animation-id animation-id})
-                 (> (count selected-anims) 1))
-        {:animations selected-anims})
+      (when (contains? selected-anims {:shape-id shape-id :animation-id animation-id})
+        (let [changing (into #{}
+                             (filter (fn [{:keys [shape-id animation-id]}]
+                                       (let [animation (cta/get-animation timeline shape-id animation-id)]
+                                         (and (some? animation) (not (:locked animation))))))
+                             selected-anims)]
+          (when (> (count changing) 1)
+            {:animations changing})))
 
       (some? property)
       (let [rows (selected-rows timeline selected-kfs)]
-        (when (and (contains? rows [shape-id property index])
-                   (> (count rows) 1))
-          {:rows rows})))))
+        (when (contains? rows [shape-id property index])
+          (let [changing (into #{}
+                               (remove (fn [[shape-id property index]]
+                                         (cta/slot-flag? timeline shape-id :locked property index)))
+                               rows)]
+            (when (> (count changing) 1)
+              {:rows changing})))))))
+
+(defn copy-easing-source
+  "The keyframe the menu of the row `[shape-id property index]` copies the
+  easing of: the one selected keyframe of that row (`{:shape-id
+  :keyframe-id}` among `selected-kfs`), nil with none or more than one."
+  [timeline [shape-id property index] selected-kfs]
+  (let [ids  (into #{} (keep #(when (= shape-id (:shape-id %)) (:keyframe-id %))) selected-kfs)
+        mine (filterv #(contains? ids (:id %))
+                      (cta/property-keyframes timeline shape-id property index))]
+    (when (= 1 (count mine))
+      {:shape-id shape-id :keyframe-id (:id (first mine))})))
 
 (defn paste-easing-targets
   "The keyframes (`{:shape-id :keyframe-id}`) the easing pasted from the
@@ -3586,13 +3608,11 @@
                        :handler #(st/emit! (dwa/toggle-track-loop shape-id property index))}
                       ;; the easing of the one keyframe selected in the row;
                       ;; one copied onto the selected keyframes, or the row
-                      {:name (tr "workspace.animation.copy-easing")
-                       :id "copy-easing"
-                       :disabled (not (and (= 1 (count selected-kfs))
-                                           (contains? (selected-rows timeline selected-kfs)
-                                                      [shape-id property index])))
-                       :handler #(let [{:keys [shape-id keyframe-id]} (first selected-kfs)]
-                                   (st/emit! (dwa/copy-easing shape-id keyframe-id)))}
+                      (let [source (copy-easing-source timeline [shape-id property index] selected-kfs)]
+                        {:name (tr "workspace.animation.copy-easing")
+                         :id "copy-easing"
+                         :disabled (nil? source)
+                         :handler #(st/emit! (dwa/copy-easing (:shape-id source) (:keyframe-id source)))})
                       {:name (tr "workspace.animation.paste-easing")
                        :id "paste-easing"
                        :disabled (or menu-locked? (nil? copied-easing))

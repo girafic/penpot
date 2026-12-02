@@ -2210,24 +2210,27 @@
          (commit-flag it state (cta/toggle-slot-flag tl shape-id flag property index) flag)
          (rx/empty))))))
 
+(declare delete-tracks)
+
 (defn delete-track
-  "Delete the keyframes of `property` of `shape-id`, or its whole track
-  when `property` is nil."
+  "Delete the keyframes of `property` (and `index`) of `shape-id`, as
+  `delete-tracks` does for one row, or its whole track when `property`
+  is nil."
   ([shape-id property]
    (delete-track shape-id property nil))
   ([shape-id property index]
-   (ptk/reify ::delete-track
-     ptk/WatchEvent
-     (watch [it state _]
-       (if-let [tl (current-timeline state)]
-         (let [tl' (if (some? property)
-                     (cta/remove-property tl shape-id property index)
-                     (cta/remove-track tl shape-id))]
-           ;; Drop the preview first: the shape may not be animated anymore.
-           (rx/of (commit-timeline it state (:board-id tl') tl')
-                  (dwm/clear-local-transform)
-                  (apply-preview)))
-         (rx/empty))))))
+   (if (some? property)
+     (delete-tracks #{[shape-id property index]})
+     (ptk/reify ::delete-track
+       ptk/WatchEvent
+       (watch [it state _]
+         (if-let [tl (current-timeline state)]
+           (let [tl' (cta/remove-track tl shape-id)]
+             ;; Drop the preview first: the shape may not be animated anymore.
+             (rx/of (commit-timeline it state (:board-id tl') tl')
+                    (dwm/clear-local-transform)
+                    (apply-preview)))
+           (rx/empty)))))))
 
 (defn delete-tracks
   "Delete the keyframes of the rows `slots` (`[shape-id property index]`),
@@ -2641,18 +2644,13 @@
         (commit-flag it state (cta/toggle-animation-flag tl shape-id animation-id flag) flag)
         (rx/empty)))))
 
+(declare remove-animations)
+
 (defn remove-animation
+  "Remove the preset animation `animation-id` of `shape-id`, as
+  `remove-animations` does for one."
   [shape-id animation-id]
-  (ptk/reify ::remove-animation
-    ptk/WatchEvent
-    (watch [it state _]
-      (if-let [tl (current-timeline state)]
-        (let [tl' (cta/remove-animation tl shape-id animation-id)]
-          ;; Drop the preview first: the shape may not be animated anymore.
-          (rx/of (commit-timeline it state (:board-id tl') tl')
-                 (dwm/clear-local-transform)
-                 (apply-preview)))
-        (rx/empty)))))
+  (remove-animations #{{:shape-id shape-id :animation-id animation-id}}))
 
 (defn move-animation
   "Move the animation at `from` of the list of `shape-id` to the gap `to`,

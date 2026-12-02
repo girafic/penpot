@@ -403,15 +403,21 @@
         b       (uuid/next)
         anim-1  (uuid/next)
         anim-2  (uuid/next)
+        anim-3  (uuid/next)
         tl      (-> (cta/make-timeline {:board-id board})
                     (cta/add-keyframe a {:time 0 :property :x :value 0})
                     (cta/add-keyframe a {:time 0 :property :opacity :value 1})
-                    (cta/add-keyframe b {:time 0 :property :rotation :value 0}))
+                    (cta/add-keyframe b {:time 0 :property :rotation :value 0})
+                    (cta/add-animation a {:id anim-1 :type :fade :start 0 :duration 300})
+                    (cta/add-animation b {:id anim-2 :type :fade :start 0 :duration 300})
+                    (cta/add-animation b {:id anim-3 :type :fade :start 300 :duration 300})
+                    (cta/toggle-animation-flag b anim-3 :locked))
         kf      (fn [shape-id property]
                   {:shape-id shape-id
                    :keyframe-id (:id (first (cta/property-keyframes tl shape-id property)))})
         kfs     #{(kf a :x) (kf a :opacity)}
-        anims   #{{:shape-id a :animation-id anim-1} {:shape-id b :animation-id anim-2}}
+        block   (fn [shape-id id] {:shape-id shape-id :animation-id id})
+        anims   #{(block a anim-1) (block b anim-2)}
         several #(timeline/menu-selection %1 tl %2 %3)]
     (t/is (= #{[a :x nil] [a :opacity nil]} (timeline/selected-rows tl kfs)))
     (t/is (= {:rows #{[a :x nil] [a :opacity nil]}}
@@ -424,7 +430,35 @@
     (t/is (= {:animations anims} (several {:shape-id b :animation-id anim-2} #{} anims))
           "a selected block among two: both")
     (t/is (nil? (several {:shape-id b :animation-id (uuid/next)} #{} anims))
-          "a block not selected: itself")))
+          "a block not selected: itself")
+    (t/testing "only what changes counts"
+      (let [three (conj anims (block b anim-3))]
+        (t/is (= {:animations anims} (several {:shape-id b :animation-id anim-3} #{} three))
+              "three selected, one locked: the two others")
+        (t/is (nil? (several {:shape-id b :animation-id anim-3} #{} #{(block b anim-3) (block a anim-1)}))
+              "one would change: the one under the pointer alone"))
+      (t/is (nil? (several {:shape-id a :animation-id anim-1} #{} #{(block a anim-1) (block a (uuid/next))}))
+            "a block removed since is no more counted")
+      (let [locked (cta/toggle-slot-flag tl a :locked :opacity)]
+        (t/is (nil? (timeline/menu-selection {:shape-id a :property :x :index nil} locked kfs #{}))
+              "a row locked since its keyframes were selected is not counted")))))
+
+(t/deftest the-menu-copies-the-easing-of-the-one-keyframe-of-its-row
+  (let [board (uuid/next)
+        a     (uuid/next)
+        tl    (-> (cta/make-timeline {:board-id board})
+                  (cta/add-keyframe a {:time 0 :property :x :value 0})
+                  (cta/add-keyframe a {:time 500 :property :x :value 10})
+                  (cta/add-keyframe a {:time 0 :property :opacity :value 1}))
+        ref   (fn [property time]
+                {:shape-id a
+                 :keyframe-id (:id (some #(when (= time (:time %)) %) (cta/property-keyframes tl a property)))})
+        from  #(timeline/copy-easing-source tl %1 %2)]
+    (t/is (= (ref :x 0) (from [a :x nil] #{(ref :x 0)})) "the one selected in the row")
+    (t/is (= (ref :x 0) (from [a :x nil] #{(ref :x 0) (ref :opacity 0)})) "others in other rows")
+    (t/is (nil? (from [a :opacity nil] #{(ref :x 0)})) "none in the row")
+    (t/is (nil? (from [a :x nil] #{(ref :x 0) (ref :x 500)})) "two in it: which one?")
+    (t/is (nil? (from [a :x nil] #{})))))
 
 (t/deftest an-easing-pastes-on-the-selection-or-the-row
   (let [board (uuid/next)

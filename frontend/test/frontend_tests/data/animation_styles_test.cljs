@@ -869,6 +869,87 @@
                   (into #{} (map :property) (get-in (timeline-of state :board-a) [:tracks (r2) :keyframes])))
                "the x and the opacity rows gone, the locked rotation kept"))))))
 
+(t/deftest a-locked-animation-stays-and-the-blocks-are-let-go
+  (t/async
+    done
+    (let [file   (setup-file :f (fn [_ tls]
+                                  (update tls :board-a
+                                          (fn [tl]
+                                            (let [[fade] (get-in tl [:tracks (cthi/id :r1) :animations])]
+                                              (cta/toggle-animation-flag tl (cthi/id :r1) (:id fade) :locked))))))
+          store  (store-of file)
+          [fade move] (get-in (cthf/current-page file) [:timelines (cthi/id :board-a) :tracks (cthi/id :r1) :animations])
+          refs   #{{:shape-id (cthi/id :r1) :animation-id (:id fade)}
+                   {:shape-id (cthi/id :r1) :animation-id (:id move)}}]
+      (tohs/run-store-async
+       store done
+       [(select [:r1])
+        (dwa/select-animation-block (cthi/id :r1) (:id fade) false)
+        (dwa/select-animation-block (cthi/id :r1) (:id move) true)
+        (dwa/remove-animations refs)]
+       (fn [state]
+         (t/is (= [(:id fade)] (mapv :id (animations-of state :board-a :r1))) "the locked fade stays")
+         (t/is (nil? (get-in state [:workspace-animation :selected-anims])) "no block selected"))))))
+
+(t/deftest one-animation-removed-goes-as-several-do
+  (t/async
+    done
+    (let [file   (setup-file)
+          store  (store-of file)
+          [fade move] (get-in (cthf/current-page file) [:timelines (cthi/id :board-a) :tracks (cthi/id :r1) :animations])]
+      (tohs/run-store-async
+       store done
+       [(select [:r1])
+        (dwa/select-animation-block (cthi/id :r1) (:id fade) false)
+        (dwa/select-animation-block (cthi/id :r1) (:id move) true)
+        (dwa/remove-animation (cthi/id :r1) (:id fade))]
+       (fn [state]
+         (t/is (= [(:id move)] (mapv :id (animations-of state :board-a :r1))))
+         (t/is (nil? (get-in state [:workspace-animation :selected-anims]))
+               "no stale block left selected"))))))
+
+(t/deftest the-rows-deleted-let-go-of-their-keyframes
+  (t/async
+    done
+    (let [r2    #(cthi/id :r2)
+          file  (setup-file :f (fn [_ tls]
+                                 (update tls :board-a
+                                         #(-> %
+                                              (cta/add-keyframe (r2) {:time 0 :property :x :value 0})
+                                              (cta/add-keyframe (r2) {:time 0 :property :opacity :value 1})))))
+          store (store-of file)
+          kf    (fn [property]
+                  {:shape-id (r2)
+                   :keyframe-id (:id (first (cta/property-keyframes
+                                             (get-in (cthf/current-page file) [:timelines (cthi/id :board-a)])
+                                             (r2) property)))})]
+      (tohs/run-store-async
+       store done
+       [(select [:r2])
+        (dwa/select-keyframes #{(kf :x) (kf :opacity)})
+        (dwa/delete-track (r2) :x nil)]
+       (fn [state]
+         (t/is (= #{:opacity}
+                  (into #{} (map :property) (get-in (timeline-of state :board-a) [:tracks (r2) :keyframes]))))
+         (t/is (empty? (get-in state [:workspace-animation :selected-kfs])) "no keyframe selected"))))))
+
+(t/deftest nothing-to-delete-makes-no-commit
+  (t/async
+    done
+    (let [file    (setup-file)
+          store   (store-of file)
+          commits (atom 0)]
+      (ths/run-store
+       store done
+       [(count-commits commits)
+        (select [:r2])
+        (dwa/delete-tracks #{[(cthi/id :r2) :x nil]})
+        (dwa/delete-track (cthi/id :r2) :opacity nil)
+        (dwa/remove-animations #{{:shape-id (cthi/id :r2) :animation-id (random-uuid)}})
+        (dwa/remove-animation (cthi/id :r2) (random-uuid))]
+       (fn [_]
+         (t/is (zero? @commits) "an empty change is no undo step"))))))
+
 ;; COPY AND PASTE OF AN EASING
 
 (defn- easing-file
@@ -924,6 +1005,31 @@
          (t/is (= {:easing :ease-in :applied-tokens {:easing "ease.soft"}}
                   (dwa/easing-clipboard state))
                "it stays copied"))))))
+
+(t/deftest an-easing-pasted-on-several-keyframes-undoes-at-once
+  (t/async
+    done
+    (let [file  (easing-file)
+          store (store-of file)
+          at    (partial kf-ref file)
+          undo
+          (fn []
+            (tohs/run-store-async
+             store done [dwu/undo ::stop-undo]
+             (fn [state]
+               (t/is (= {:interpolation :step} (easing-at state :opacity 0)) "one undo brings all back")
+               (t/is (= {} (easing-at state :opacity 500)))
+               (t/is (= {} (easing-at state :x 1000)) "or none, as it had"))))]
+      (tohs/run-store-async
+       store undo
+       [(watch-undo-stack ::stop-undo)
+        (select [:r2])
+        (dwa/copy-easing (cthi/id :r2) (:keyframe-id (at :x 0)))
+        (dwa/paste-easing #{(at :opacity 0) (at :opacity 500) (at :x 1000)})]
+       (fn [state]
+         (t/is (= :ease-in (:easing (easing-at state :opacity 0))) "pasted on all three")
+         (t/is (= :ease-in (:easing (easing-at state :opacity 500))))
+         (t/is (= :ease-in (:easing (easing-at state :x 1000)))))))))
 
 (t/deftest a-hold-or-a-spring-copied-pastes-as-it-is
   (t/async
