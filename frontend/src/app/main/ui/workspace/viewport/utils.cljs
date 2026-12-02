@@ -149,6 +149,15 @@
      objects
      id-set)))
 
+(defn playing-preview?
+  "Whether the viewport shows the animation alone, as a preview, with no
+  selection, handles, size, outlines, gizmo or motion path over it: while
+  the timeline plays (`:playing?` of the animation state `animation`)
+  in motion mode (`layout`)."
+  [layout animation]
+  (and (contains? layout :animation-timeline)
+       (true? (:playing? animation))))
+
 (defn outline-ids
   "The shapes of `ids`, those the outlines of the WASM viewport draw, and
   the groups and boards they are in, whose tilts tilt them (see

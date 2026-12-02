@@ -418,9 +418,14 @@
         show-gradient-handlers?  (and (= (count selected) 1) (not in-window?))
         show-grids?              (and (contains? layout :display-guides) (not page-transition?))
 
+        ;; In motion mode playback shows the animation alone, until it
+        ;; stops (see `utils/playing-preview?`)
+        motion-playing?          (utils/playing-preview? layout animation)
+
         show-frame-outline?      (and (= transform :move) (not panning) (not page-transition?) (not in-window?))
         show-outlines?           (and (nil? transform)
                                       (not in-window?)
+                                      (not motion-playing?)
                                       (not panning)
                                       (not edition)
                                       (not drawing-obj)
@@ -440,7 +445,8 @@
         show-grid-editor?        (and editing-shape (ctl/grid-layout? editing-shape) (not page-transition?))
         show-presence?           (and page-id (not page-transition?))
         show-prototypes?         (and (= options-mode :prototype) (not page-transition?))
-        show-selection-handlers? (and (seq selected) (not show-text-editor?) (not page-transition?) (not in-window?))
+        show-selection-handlers? (and (seq selected) (not show-text-editor?) (not page-transition?) (not in-window?)
+                                      (not motion-playing?))
         show-snap-distance?      (and (contains? layout :dynamic-alignment)
                                       (= transform :move)
                                       (seq selected)
@@ -914,7 +920,8 @@
                   (not read-only?)
                   (not mode-inspect?)
                   (not page-transition?)
-                  (not in-window?))
+                  (not in-window?)
+                  (not motion-playing?))
          [:> msr/selection-size-badge*
           {:shapes badge-shapes
            :zoom zoom

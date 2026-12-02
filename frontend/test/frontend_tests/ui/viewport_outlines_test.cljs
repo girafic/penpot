@@ -65,3 +65,12 @@
     (t/is (contains? (vpu/outline-ids objects #{id}) bid) "whose tilt tilts them")
     (t/is (contains? (vpu/outline-ids objects #{id}) id))
     (t/is (= #{} (vpu/outline-ids objects #{})))))
+
+(t/deftest playback-in-motion-mode-shows-the-animation-alone
+  (let [motion #{:animation-timeline}]
+    (t/is (vpu/playing-preview? motion {:playing? true})
+          "no selection, outlines or motion path while it plays")
+    (t/is (not (vpu/playing-preview? motion {:playing? false})) "they show again once it stops")
+    (t/is (not (vpu/playing-preview? motion {})))
+    (t/is (not (vpu/playing-preview? #{} {:playing? true}))
+          "a board played from its title out of motion mode keeps them")))
