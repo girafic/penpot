@@ -384,6 +384,16 @@
           (t/is (not (tlk/swallow-key? (key-event "ArrowDown" :target item) {:menu-open? true})) "it moves in the menu")
           (t/is (not (tlk/swallow-key? (key-event "Delete" :target item) {:menu-open? false})) "another menu")
           (t/is (not (tlk/swallow-key? (key-event "Delete" :target plain) {:menu-open? true})) "not in it"))
+        (t/testing "Space plays but behind a modal or in a widget that keeps its keys"
+          (let [space? #(tlk/space-to-dock? (key-event " " :target %1) %2)]
+            (t/is (space? plain {}))
+            (t/is (not (space? plain {:modal? true})) "behind a modal")
+            (t/is (not (space? combo {})) "an open select picks with it")
+            (t/is (not (space? option {})))
+            (t/is (not (space? item {})) "a menu")
+            (t/is (not (space? in-modal {})) "a dialog")
+            (t/is (space? closed {}) "a closed select that kept the focus")
+            (t/is (space? in-ease {}) "the easing popover: to see the easing")))
         (t/testing "the route of the window listener: swallowed, the dock's, or left"
           (let [route #(tlk/window-key-route (key-event %1 :target %2) %3)]
             (t/is (= :swallow (route "Delete" item {:menu-open? true :over? true})) "before the dock")

@@ -50,13 +50,18 @@
          (not (kbd/ctrl? event))
          (not (kbd/mod? event)))))
 
-(def ^:private own-keys
-  "What keeps its keys from the dock: menus (the dock's own context menu
-  too), lists, open selects, dialogs, and what says so with
-  `data-own-keys` (the easing popover of the dock). A closed select that
-  kept the focus keeps none: the pointer decides."
+(def ^:private own-widgets
+  "The widgets that keep their keys: menus (the dock's own context menu
+  too), lists, open selects and dialogs. A closed select that kept the
+  focus keeps none: the pointer decides."
   (str "[role=menu],[role=menuitem],[role=listbox],[role=option],"
-       "[role=combobox][aria-expanded=true],[role=dialog],[data-own-keys]"))
+       "[role=combobox][aria-expanded=true],[role=dialog]"))
+
+(def ^:private own-keys
+  "What keeps its keys from the dock: the widgets that keep their keys
+  (see `own-widgets`), and what says so with `data-own-keys` (the easing
+  popover of the dock)."
+  (str own-widgets ",[data-own-keys]"))
 
 (defn- target-within?
   "Whether the target of `event` is within what `selector` matches."
@@ -102,6 +107,17 @@
   (cond
     (swallow-key? event opts) :swallow
     (window-key? event opts)  :dock))
+
+(defn space-to-dock?
+  "Whether Space (see `plain-space?`) plays and pauses the timeline: not
+  with a modal open (`modal?`), nor in a widget that keeps its keys (see
+  `own-widgets`: an open select picks its option with it). The easing
+  popover of the dock lets it play, to see the easing."
+  [^js event {:keys [modal?]}]
+  (and (plain-space? event)
+       (not modal?)
+       (not (target-within? (if (fn? (.-getBrowserEvent event)) (.getBrowserEvent event) event)
+                            own-widgets))))
 
 (defn paste-to-dock?
   "Whether a paste `event` goes to the timeline dock (see `window-key?`):

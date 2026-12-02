@@ -3711,10 +3711,12 @@
     ;; runs before the workspace hand-tool listener, so Space does not pan
     ;; while the timeline is open. A focused play button would also turn
     ;; Space into a click; preventDefault keeps that from toggling twice.
+    ;; Not behind a modal, nor in an open select, which picks with it (see
+    ;; `tlk/space-to-dock?`).
     (mf/with-effect [(some? timeline)]
       (when (some? timeline)
         (letfn [(on-key [event]
-                  (when (tlk/plain-space? event)
+                  (when (tlk/space-to-dock? event {:modal? (modal-open? @st/state)})
                     (dom/prevent-default event)
                     (dom/stop-propagation event)
                     (audio/unlock!)
