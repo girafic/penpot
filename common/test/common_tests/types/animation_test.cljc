@@ -7570,6 +7570,32 @@
     (t/is (not (cta/wiggle-shakes? {:property :position} :position)) "the pair is no row")
     (t/is (not (cta/wiggle-shakes? {:property :x} :y)))))
 
+(t/deftest a-new-wiggle-shakes-a-free-property
+  (let [{:keys [wheel timeline]} (car-and-wheel)
+        with   (fn [& properties]
+                 (reduce #(cta/set-wiggle %1 wheel {:property %2 :frequency 2 :amplitude 10})
+                         timeline properties))
+        target #(cta/duplicate-wiggle-target %1 wheel %2)]
+    (t/testing "free: none of its rows shakes"
+      (t/is (= cta/wiggle-properties (cta/free-wiggle-properties timeline wheel)) "nothing shakes: all")
+      (t/is (not-any? #{:position :x} (cta/free-wiggle-properties (with :x) wheel))
+            "x shakes: neither x nor the position")
+      (t/is (not-any? #{:x :y :position} (cta/free-wiggle-properties (with :position) wheel))
+            "the position shakes x and y")
+      (t/is (some #{:x} (cta/free-wiggle-properties (with :position) wheel :except :position))
+            "but the position itself may shake x instead"))
+    (t/testing "a duplicate: the same unit first"
+      (t/is (= :y (target (with :x) :x)) "x: y, not the position")
+      (t/is (= :width (target (with :position :scale) :position)) "neither x nor y")
+      (t/is (= :scale-y (target (with :position :scale-x) :scale-x)) "not the scale")
+      (t/is (= :rotate-x (target (with :rotation) :rotation)) "an angle")
+      (t/is (= :position (target (with :opacity :rotation :rotate-x :rotate-y) :rotation))
+            "no angle free: the first free one")
+      (t/is (nil? (target (apply with (remove #{:x :y :scale-x :scale-y} cta/wiggle-properties)) :position))
+            "none free: none"))
+    (t/is (= [:length :angle :share :share]
+             (map cta/wiggle-unit-kind [:x :rotate-y :scale :opacity])))))
+
 (t/deftest an-animated-property-has-keyframes-or-a-wiggle
   ;; what the keyframe diamond of the Design tab shows
   (let [board (uuid/next)

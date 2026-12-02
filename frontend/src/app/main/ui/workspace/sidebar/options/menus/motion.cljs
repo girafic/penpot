@@ -1717,11 +1717,12 @@
                               :picking picking}]))])])))
 
 (defn- wiggle-unit
-  "The unit the amplitude of a wiggle of `property` shows in."
+  "The unit the amplitude of a wiggle of `property` shows in (see
+  `cta/wiggle-unit-kind`)."
   [property]
-  (case property
-    (:rotation :rotate-x :rotate-y) "°"
-    (:scale :scale-x :scale-y :opacity) "%"
+  (case (cta/wiggle-unit-kind property)
+    :angle "°"
+    :share "%"
     "px"))
 
 (defn- amplitude->display
@@ -1747,34 +1748,28 @@
     (or (pos? start) (some? end))
     (dm/str " · " start "–" (or end "…") " ms")))
 
-(defn wiggle-to
-  "`wiggle` shaking `to` in place of its property, the same way (its
-  settings and seed): by the amount a new wiggle of `to` starts with when
-  `to` shakes in another unit (a scale shakes by a share), as the menu of
-  its property changes it."
-  [{:keys [property] :as wiggle} to]
-  (cond-> (assoc wiggle :property to)
-    (not= (wiggle-unit to) (wiggle-unit property))
-    (assoc :amplitude (:amplitude (dwa/new-wiggle to)))))
-
 (mf/defc wiggle-item*
-  "The wiggle `wiggle` of the layer `shape-id` (see `cta/wiggles-of`):
-  its head, opened by its left button (open from the start with
-  `default-open`), then the property it shakes (one of those not `taken`
-  by another), how often and how much, how fine, and when, in a
-  timeline `duration` ms long; a button that shakes it another way, and
-  one that shakes `free`, a property not shaking yet, the same way (see
-  `wiggle-to`)."
+  "The wiggle `wiggle` of the layer `shape-id` in `timeline` (see
+  `cta/wiggles-of`): its head, opened by its left button (open from the
+  start with `default-open`), then the property it shakes (its own, or
+  one no other wiggle shakes, see `cta/free-wiggle-properties`), how
+  often and how much, how fine, and when, in a timeline `duration` ms
+  long; a button that shakes it another way, and one that shakes the
+  next free property the same way (see `cta/duplicate-wiggle-target`
+  and `dwa/wiggle-to`)."
   {::mf/private true}
-  [{:keys [shape-id wiggle taken free duration default-open]}]
+  [{:keys [shape-id timeline wiggle duration default-open]}]
   (let [{:keys [property frequency amplitude octaves start end fade]} wiggle
         open*   (mf/use-state (true? default-open))
         open?   (deref open*)
-        options (mf/with-memo [taken property]
-                  (into []
-                        (comp (filter #(or (= % property) (not (contains? taken %))))
-                              (map (fn [p] {:id (name p) :label (labels/property-label p nil)})))
-                        cta/wiggle-properties))
+        options (mf/with-memo [timeline shape-id property]
+                  (let [free (set (cta/free-wiggle-properties timeline shape-id :except property))]
+                    (into []
+                          (comp (filter #(or (= % property) (contains? free %)))
+                                (map (fn [p] {:id (name p) :label (labels/property-label p nil)})))
+                          cta/wiggle-properties)))
+        free    (mf/with-memo [timeline shape-id property]
+                  (cta/duplicate-wiggle-target timeline shape-id property))
         change  (mf/use-fn
                  (mf/deps shape-id property)
                  #(st/emit! (dwa/update-wiggle shape-id property %)))
@@ -1785,11 +1780,11 @@
         on-duplicate (mf/use-fn
                       (mf/deps shape-id wiggle free)
                       #(when (some? free)
-                         (st/emit! (dwa/set-wiggle shape-id (wiggle-to wiggle free)))))
+                         (st/emit! (dwa/set-wiggle shape-id (dwa/wiggle-to wiggle free)))))
         on-property  (mf/use-fn
                       (mf/deps change wiggle)
                       (fn [value]
-                        (change (select-keys (wiggle-to wiggle (keyword value)) [:property :amplitude]))))
+                        (change (select-keys (dwa/wiggle-to wiggle (keyword value)) [:property :amplitude]))))
         on-frequency (mf/use-fn (mf/deps change)
                                 (number-handler #(change {:frequency (mth/clamp % cta/min-wiggle-frequency
                                                                                 cta/max-wiggle-frequency)})))
@@ -1883,7 +1878,8 @@
   "The wiggles of the selected layer, a single one in a board or a board
   (see `cta/wiggles-of`): each shakes a property at random but the same
   each time, on top of what it plays (an AE wiggle). The + of the title
-  shakes the first property not shaking yet, open to set it."
+  shakes the first free property (see `cta/free-wiggle-properties`),
+  open to set it."
   [{:keys [ids]}]
   (let [shape-id  (when (= 1 (count ids)) (first ids))
         objects   (mf/deref refs/workspace-page-objects)
@@ -1893,8 +1889,7 @@
         timeline  (mf/with-memo [timelines board-id]
                     (or (get timelines board-id) (cta/make-timeline {:board-id board-id})))
         wiggles   (when in-board? (cta/wiggles-of timeline shape-id))
-        taken     (into #{} (map :property) wiggles)
-        free      (first (remove taken cta/wiggle-properties))
+        free      (when in-board? (first (cta/free-wiggle-properties timeline shape-id)))
         ;; the one the + added, open
         fresh*    (mf/use-state nil)
         [shown? toggle-shown show] (use-section-open :wiggle)
@@ -1926,9 +1921,8 @@
           (for [[index wiggle] (map-indexed vector wiggles)]
             [:> wiggle-item* {:key (dm/str shape-id "-" index)
                               :shape-id shape-id
+                              :timeline timeline
                               :wiggle wiggle
-                              :taken taken
-                              :free free
                               :duration (max 1 (or (:duration timeline) 0))
                               :default-open (= [shape-id (:property wiggle)] (deref fresh*))}])])])))
 

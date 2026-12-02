@@ -846,14 +846,30 @@
    :scale 0.1 :scale-x 0.1 :scale-y 0.1 :opacity 0.2
    :rotate-x 10 :rotate-y 10 :translate-z 20 :blur 2})
 
+(defn wiggle-amplitude
+  "How much a new wiggle of `property` shakes, in its unit (see
+  `wiggle-amplitudes`)."
+  [property]
+  (get wiggle-amplitudes property 10))
+
 (defn new-wiggle
   "A wiggle of `property` as it starts: twice a second, by the amount
-  `wiggle-amplitudes` gives, a seed of its own."
+  `wiggle-amplitude` gives, a seed of its own."
   [property]
   {:property property
    :frequency 2
-   :amplitude (get wiggle-amplitudes property 10)
+   :amplitude (wiggle-amplitude property)
    :seed (cta/new-wiggle-seed)})
+
+(defn wiggle-to
+  "`wiggle` shaking `to` in place of its property, the same way (its
+  settings and seed): by the amount a new wiggle of `to` starts with when
+  `to` shakes in another unit (see `cta/wiggle-unit-kind`: a scale
+  shakes by a share), as changing the property of a wiggle does."
+  [{:keys [property] :as wiggle} to]
+  (cond-> (assoc wiggle :property to)
+    (not= (cta/wiggle-unit-kind to) (cta/wiggle-unit-kind property))
+    (assoc :amplitude (wiggle-amplitude to))))
 
 (defn set-wiggle
   "Make `property` of the layer `shape-id` shake as `wiggle` says (see

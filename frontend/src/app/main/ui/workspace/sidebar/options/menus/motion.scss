@@ -228,7 +228,7 @@
   gap: var(--sp-s);
 }
 
-// Duplicate a wiggle onto the next property (see `wiggle-to`).
+// Duplicate a wiggle onto the next free property (see `dwa/wiggle-to`).
 .wiggle-duplicate {
   inline-size: 100%;
 }

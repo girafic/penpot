@@ -17,7 +17,6 @@
    [app.common.types.animation :as cta]
    [app.main.data.changes :as dch]
    [app.main.data.workspace.animation :as dwa]
-   [app.main.ui.workspace.sidebar.options.menus.motion :as motion]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.async :as async]
@@ -106,8 +105,19 @@
 
 (t/deftest a-wiggle-duplicated-shakes-another-property-the-same-way
   (let [wiggle {:property :rotation :frequency 3 :amplitude 25 :octaves 2 :seed 7}]
-    (t/is (= (assoc wiggle :property :rotate-x) (motion/wiggle-to wiggle :rotate-x))
+    (t/is (= (assoc wiggle :property :rotate-x) (dwa/wiggle-to wiggle :rotate-x))
           "the same unit: the same numbers and seed")
-    (t/is (= (assoc wiggle :property :scale :amplitude (:amplitude (dwa/new-wiggle :scale)))
-             (motion/wiggle-to wiggle :scale))
+    (t/is (= (assoc wiggle :property :scale :amplitude (dwa/wiggle-amplitude :scale))
+             (dwa/wiggle-to wiggle :scale))
           "a scale shakes by a share: the amount it starts with")))
+
+(t/deftest ^:async a-duplicate-lands-on-a-free-property-in-one-commit
+  (let [file              (wiggle-file {:property :x :frequency 3 :amplitude 25 :seed 7})
+        tl                (get-in (thf/current-page file) [:timelines (thi/id :board-a)])
+        wiggle            (cta/wiggle-of tl (thi/id :dot) :x)
+        target            (cta/duplicate-wiggle-target tl (thi/id :dot) :x)
+        [wiggles commits] (await (committed (dwa/set-wiggle (thi/id :dot) (dwa/wiggle-to wiggle target)) file))]
+    (t/is (= :y target) "not the position: x shakes")
+    (t/is (= 1 commits) "one undo step")
+    (t/is (= [[:x 25 7] [:y 25 7]] (mapv (juxt :property :amplitude :seed) wiggles))
+          "the same amount and seed")))

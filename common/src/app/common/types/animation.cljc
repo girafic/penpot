@@ -1560,6 +1560,39 @@
   [track]
   (into #{} (mapcat (comp wiggle-slots :property)) (:wiggles track)))
 
+(defn wiggle-unit-kind
+  "What the amount of a wiggle of `property` measures: `:angle`
+  (degrees), `:share` (a scale or the opacity, a fraction) or `:length`
+  (pixels and the like)."
+  [property]
+  (case property
+    (:rotation :rotate-x :rotate-y) :angle
+    (:scale :scale-x :scale-y :opacity) :share
+    :length))
+
+(defn free-wiggle-properties
+  "The `wiggle-properties` a new wiggle of `shape-id` in `timeline` can
+  shake, in their order: none of their rows shakes yet (see
+  `wiggled-slots`), so x is not free beside a wiggle of the position.
+  Without the wiggle of `except` when given (the one that changes its
+  property)."
+  [timeline shape-id & {:keys [except]}]
+  (let [track (cond-> (get-track timeline shape-id)
+                (some? except)
+                (update :wiggles (partial filterv #(not= except (:property %)))))
+        taken (wiggled-slots track)]
+    (filterv #(not-any? taken (wiggle-slots %)) wiggle-properties)))
+
+(defn duplicate-wiggle-target
+  "The property a duplicate of the wiggle of `property` of `shape-id`
+  shakes (see `free-wiggle-properties`): the first free one in the same
+  unit (see `wiggle-unit-kind`), else the first free one, else nil."
+  [timeline shape-id property]
+  (let [free (free-wiggle-properties timeline shape-id)
+        kind (wiggle-unit-kind property)]
+    (or (d/seek #(= kind (wiggle-unit-kind %)) free)
+        (first free))))
+
 (declare random-seed)
 
 (defn new-wiggle-seed
