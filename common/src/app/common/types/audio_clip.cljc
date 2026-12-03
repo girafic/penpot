@@ -58,10 +58,10 @@
 ;; effects, in this order: the low cut (a high-pass filter, it takes the
 ;; bass away below its Hz), the high cut (a low-pass filter, the treble
 ;; above its Hz), the compressor (how much it evens the loudness out,
-;; from 0 to 1), the pan (from -1, all left, to 1, all right), and from
-;; there the echo and the reverb, each added to it as loud as its
-;; `:mix`. An effect a clip does not have is off: old clips sound as
-;; they did.
+;; from 0 to 1), the pan (a balance from -1, only the left speaker, to
+;; 1, only the right one, see `balance-gains`), and from there the echo
+;; and the reverb, each added to it as loud as its `:mix`. An effect a
+;; clip does not have is off: old clips sound as they did.
 
 (def effect-keys
   "The keys of the effects of a clip, in the order the sound goes through
@@ -421,6 +421,13 @@
   (if-let [{:keys [effects]} (get-effect-preset preset-id)]
     (edit-clip timeline clip-id #(merge (apply dissoc % effect-keys) effects))
     timeline))
+
+(defn balance-gains
+  "`[left right]`, the gains of the two speakers at `pan` (-1 to 1): a
+  balance, both at 1 in the middle, the other side turned down towards
+  an end, never louder than the sound."
+  [pan]
+  [(min 1 (- 1 pan)) (min 1 (+ 1 pan))])
 
 (def max-tail-ms
   "The longest a clip sounds on after it ends, in ms, through its echo."

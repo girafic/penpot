@@ -146,7 +146,8 @@
            :createBiquadFilter (fn [] (node "filter" "frequency" (param) "Q" (param)))
            :createDynamicsCompressor (fn [] (node "compressor" "threshold" (param) "ratio" (param)
                                                   "knee" (param) "attack" (param) "release" (param)))
-           :createStereoPanner (fn [] (node "panner" "pan" (param)))
+           :createChannelSplitter (fn [n] (node "splitter" "outputs" n))
+           :createChannelMerger (fn [n] (node "merger" "inputs" n))
            :createDelay (fn [max] (node "delay" "delayTime" (param) "max" max))
            :createConvolver (fn [] (node "convolver"))
            :createBuffer fake-buffer
@@ -157,29 +158,48 @@
    :echo {:time 300 :feedback 0.4 :mix 0.35}
    :reverb {:decay 0.5 :mix 0.3}})
 
+(defn- balance-wires
+  "The wires of the balance of a chain whose `nodes` it gets from `from`."
+  [nodes from]
+  (let [n #(.-name ^js (get nodes %))]
+    #{[from (n :balance-split)]
+      [(n :balance-split) (n :balance-left)]
+      [(n :balance-split) (n :balance-right)]
+      [(n :balance-left) (n :balance)]
+      [(n :balance-right) (n :balance)]
+      [(n :balance) "out"]}))
+
+(defn- balance
+  "`[left right]`, the gains of the balance of a chain with `nodes`."
+  [nodes]
+  [(.. ^js (:balance-left nodes) -gain -value) (.. ^js (:balance-right nodes) -gain -value)])
+
 (t/deftest a-chain-runs-through-the-effects-in-order
   (let [wires (atom [])
         ^js ctx ((fx-context wires 48000) 2 1 48000)
         {:keys [^js input nodes tail-ms]} (audio/make-effect-chain ctx all-effects (.-destination ctx))
         n     #(.-name ^js (get nodes %))]
-    (t/is (= #{[(.-name input) (n :low-cut)]
-               [(n :low-cut) (n :high-cut)]
-               [(n :high-cut) (n :compressor)]
-               [(n :compressor) (n :pan)]
-               [(n :pan) "out"]
-               [(n :pan) (n :echo-delay)]
-               [(n :echo-delay) (n :echo-feedback)]
-               [(n :echo-feedback) (n :echo-delay)]
-               [(n :echo-delay) (n :echo-mix)]
-               [(n :echo-mix) "out"]
-               [(n :pan) (n :reverb)]
-               [(n :reverb) (n :reverb-mix)]
-               [(n :reverb-mix) "out"]}
+    (t/is (= (into #{[(.-name input) (n :low-cut)]
+                     [(n :low-cut) (n :high-cut)]
+                     [(n :high-cut) (n :compressor)]
+                     [(n :balance) (n :echo-delay)]
+                     [(n :echo-delay) (n :echo-feedback)]
+                     [(n :echo-feedback) (n :echo-delay)]
+                     [(n :echo-delay) (n :echo-mix)]
+                     [(n :echo-mix) "out"]
+                     [(n :balance) (n :reverb)]
+                     [(n :reverb) (n :reverb-mix)]
+                     [(n :reverb-mix) "out"]}
+                   (balance-wires nodes (n :compressor)))
              (set @wires)))
+    (t/is (= [2 "explicit" "speakers"]
+             [(.-channelCount input) (.-channelCountMode input) (.-channelInterpretation input)])
+          "in stereo from the start: a mono file in both channels")
     (t/is (= ["highpass" 120 "lowpass" 6000]
              [(.-type (:low-cut nodes)) (.. (:low-cut nodes) -frequency -value)
               (.-type (:high-cut nodes)) (.. (:high-cut nodes) -frequency -value)]))
-    (t/is (= -0.5 (.. (:pan nodes) -pan -value)))
+    (t/is (= [2 2] [(.-outputs (:balance-split nodes)) (.-inputs (:balance nodes))]))
+    (t/is (= [1 0.5] (balance nodes)) "a pan of -0.5 turns the right side down")
     (t/is (= [0.3 0.4 0.35] [(.. (:echo-delay nodes) -delayTime -value)
                              (.. (:echo-feedback nodes) -gain -value)
                              (.. (:echo-mix nodes) -gain -value)]))
@@ -191,14 +211,18 @@
     (t/testing "a chain of a single effect"
       (reset! wires [])
       (let [{:keys [^js input nodes]} (audio/make-effect-chain ctx {:pan 1} (.-destination ctx))]
-        (t/is (= [:pan] (keys nodes)))
-        (t/is (= [[(.-name input) (.-name (:pan nodes))] [(.-name (:pan nodes)) "out"]] @wires))))
+        (t/is (= #{:balance-split :balance-left :balance-right :balance} (set (keys nodes))))
+        (t/is (= (balance-wires nodes (.-name input)) (set @wires)))
+        (t/is (= [0 1] (balance nodes)) "all right")))
+    (t/testing "a chain without a pan has its balance in the middle"
+      (let [{:keys [nodes]} (audio/make-effect-chain ctx {:low-cut 120} (.-destination ctx))]
+        (t/is (= [1 1] (balance nodes)))))
     (t/testing "disconnected, nothing of it sounds on"
       (reset! wires [])
       (let [chain (audio/make-effect-chain ctx {:pan 1 :reverb {:decay 0.5 :mix 0.3}} (.-destination ctx))]
         (reset! wires [])
         (audio/disconnect-chain chain)
-        (t/is (= 4 (count (filter #(= :off (first %)) @wires))) "its input, pan, reverb and its mix")))))
+        (t/is (= 7 (count (filter #(= :off (first %)) @wires))) "its input, the 4 of its balance, reverb and its mix")))))
 
 (t/deftest the-compressor-evens-out-by-its-amount
   (t/is (= {:threshold -6 :ratio 1 :knee 6 :attack 0.005 :release 0.2}
@@ -368,8 +392,11 @@
   (swap! log conj [:make kind])
   (let [node #js {:connect (fn [_]) :disconnect (fn [] (swap! log conj [:off kind]))}]
     (doseq [param params]
-      (unchecked-set node param #js {:value 0
-                                     :setTargetAtTime (fn [value _ _] (swap! log conj [:glide kind param value]))}))
+      (let [obj #js {:value 0}]
+        (set! (.-setTargetAtTime obj) (fn [value _ _]
+                                        (set! (.-value obj) value)
+                                        (swap! log conj [:glide kind param value])))
+        (unchecked-set node param obj)))
     node))
 
 (defn- live-context
@@ -398,16 +425,20 @@
                                 (fn [value time]
                                   (when (neg? time)
                                     (throw (js/RangeError. "The time must be non-negative")))
-                                  (swap! log conj [kind value time])))]
-                     #js {:gain #js {:setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)
-                                     :setTargetAtTime (fn [value _ _] (swap! log conj [:glide "gain" "gain" value]))}
-                          :connect (fn [_])
+                                  (swap! log conj [kind value time])))
+                         gain #js {:value 1 :setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)}]
+                     (set! (.-setTargetAtTime gain) (fn [value _ _]
+                                                      (set! (.-value gain) value)
+                                                      (swap! log conj [:glide "gain" "gain" value])))
+                     #js {:gain gain
+                          :connect (fn [& _])
                           :disconnect (fn [])}))
                  :sampleRate 48000
                  :createBuffer fake-buffer
                  :createBiquadFilter (fn [] (effect-node log "filter" "frequency" "Q"))
                  :createDynamicsCompressor (fn [] (effect-node log "compressor" "threshold" "ratio" "knee" "attack" "release"))
-                 :createStereoPanner (fn [] (effect-node log "panner" "pan"))
+                 :createChannelSplitter (fn [_] (effect-node log "splitter"))
+                 :createChannelMerger (fn [_] (effect-node log "merger"))
                  :createDelay (fn [_] (effect-node log "delay" "delayTime"))
                  :createConvolver (fn [] (effect-node log "convolver"))}]
     (js/Object.defineProperty ctx "currentTime" #js {:get (fn [] @clock)})
@@ -536,19 +567,19 @@
         play  (fn [s time] (reset! clock s) (audio/follow! tl time 1 true))]
     (audio/use-context! (live-context clock log))
     (play 10.0 0)
-    (t/is (= [4 1] [(count (starts log)) (made log "panner")]) "four loops ahead through one chain")
+    (t/is (= [4 1] [(count (starts log)) (made log "splitter")]) "four loops ahead through one chain")
     (play 12.6 600)
-    (t/is (= [8 1 0] [(count (starts log)) (made log "panner") (off log "panner")])
+    (t/is (= [8 1 0] [(count (starts log)) (made log "splitter") (off log "splitter")])
           "the next loops go into the same chain")
     (audio/follow! tl 600 1 false)
-    (t/is (= 1 (off log "panner")) "a stop takes it out")
+    (t/is (= 1 (off log "splitter")) "a stop takes it out")
     (t/testing "an edit of the clips makes it again"
       (reset! log [])
       (play 13.0 0)
       (audio/follow! (with-clip tl beat :start 300) 0 1 true)
-      (t/is (= [2 1] [(made log "panner") (off log "panner")])))
+      (t/is (= [2 1] [(made log "splitter") (off log "splitter")])))
     (audio/stop-all!)
-    (t/is (= 2 (off log "panner")) "all of them")
+    (t/is (= 2 (off log "splitter")) "all of them")
     (audio/use-context! nil)))
 
 (t/deftest a-chain-goes-once-its-clip-has-rung-out
@@ -571,27 +602,90 @@
 
 (defn- glides [log] (filterv #(= :glide (first %)) @log))
 
+(defn- chain-nodes
+  "The nodes of the chain the main voice plays the clip `id` through."
+  [id]
+  (get-in @@#'audio/playing [::audio/main :chains id :nodes]))
+
+(defn- value
+  [nodes node param]
+  (.-value (unchecked-get (get nodes node) param)))
+
 (t/deftest an-effect-turned-while-it-plays-glides-in-place
   (let [clock (atom 10.0)
         log   (atom [])
         beat  (decoded "beat" 4000)
         tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback :loop})
-                  (with-clip beat :duration 500 :pan 0.5 :echo {:time 300 :feedback 0.4 :mix 0.35}))
+                  (with-clip beat
+                    :duration 500 :pan 0.5 :echo {:time 300 :feedback 0.4 :mix 0.35}
+                    :low-cut 120 :high-cut 6000 :compressor 0))
         id    (-> tl :audio-clips keys first)
         play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
     (audio/use-context! (live-context clock log))
     (play tl 10.0 0)
     (reset! log [])
-    (let [tuned (ctau/set-audio-clip-effects tl id {:pan -0.5 :echo {:mix 0.6 :time 500}})]
+    (let [tuned (ctau/set-audio-clip-effects tl id {:pan -0.5 :echo {:mix 0.6 :time 500}
+                                                    :low-cut 200 :high-cut 4000 :compressor 1})
+          nodes (chain-nodes id)]
       (play tuned 10.1 100)
       (t/is (= [[] [] []] [(starts log) (stops log) (filterv #(= :make (first %)) @log)])
             "nothing starts again, no chain is made")
-      (t/is (= #{[:glide "panner" "pan" -0.5] [:glide "delay" "delayTime" 0.5]
-                 [:glide "gain" "gain" 0.6] [:glide "gain" "gain" 0.4]}
-               (set (glides log))))
+      (t/is (= [[1 0.5] 0.5 0.6 0.4]
+               [(balance nodes)
+                (value nodes :echo-delay "delayTime")
+                (value nodes :echo-mix "gain")
+                (value nodes :echo-feedback "gain")]))
+      (t/is (= [200 4000] [(value nodes :low-cut "frequency") (value nodes :high-cut "frequency")]))
+      (t/is (= [-36 12] [(value nodes :compressor "threshold") (value nodes :compressor "ratio")])
+            "the compressor at its most")
       (reset! log [])
       (play tuned 10.2 200)
       (t/is (empty? (glides log)) "once"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest a-pan-turned-through-the-middle-keeps-its-chain
+  (let [clock (atom 10.0)
+        log   (atom [])
+        beat  (decoded "beat" 4000)
+        made? #(seq (filterv (fn [[k]] (= :make k)) @log))
+        play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (doseq [[what effects] [["with an echo" {:echo {:time 300 :feedback 0.4 :mix 0.35}}]
+                            ["the pan alone" {}]]]
+      (t/testing what
+        (let [tl (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback :loop})
+                     (with-clip beat (merge {:duration 500 :pan 0.5} effects)))
+              id (-> tl :audio-clips keys first)]
+          (audio/stop-all!)
+          (play tl 10.0 0)
+          (let [nodes (chain-nodes id)]
+            (t/is (= [0.5 1] (balance nodes)))
+            (reset! log [])
+            (let [middle (ctau/set-audio-clip-effects tl id {:pan 0})
+                  left   (ctau/set-audio-clip-effects tl id {:pan -0.5})]
+              (t/is (nil? (:pan (get-in middle [:audio-clips id]))) "a pan of 0 is no pan")
+              (play middle 10.1 100)
+              (t/is (= [1 1] (balance nodes)) "in the middle")
+              (play left 10.2 200)
+              (t/is (= [1 0.5] (balance nodes)) "to the left")
+              (t/is (= [[] [] nil] [(starts log) (stops log) (made?)]) "the same chain all the way")
+              (t/testing "the next loops go into it"
+                (reset! clock 12.6)
+                (audio/follow! middle 600 1 true)
+                (t/is (seq (starts log)))
+                (t/is (nil? (made?)))
+                (t/is (identical? nodes (chain-nodes id)))))))))
+    (t/testing "a clip that gets a pan without a chain plays again through one"
+      (let [tl (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                   (with-clip beat :duration 2000))
+            id (-> tl :audio-clips keys first)]
+        (audio/stop-all!)
+        (play tl 11.0 0)
+        (reset! log [])
+        (play (ctau/set-audio-clip-effects tl id {:pan 0.3}) 11.1 100)
+        (t/is (= [1 1 1] [(count (stops log)) (count (starts log)) (made log "splitter")]))
+        (t/is (= [0.7 1] (balance (chain-nodes id))))))
     (audio/stop-all!)
     (audio/use-context! nil)))
 
@@ -612,12 +706,12 @@
       (play echoed 10.5 500)
       (t/is (= [[:stop "a"]] (stops log)) "only the clip whose chain changes")
       (t/is (= [[:start "a" 10.5 0.5 1.5]] (starts log)) "from where it is")
-      (t/is (= [1 1 1] [(off log "panner") (made log "panner") (made log "delay")]) "through a new chain")
+      (t/is (= [1 1 1] [(off log "splitter") (made log "splitter") (made log "delay")]) "through a new chain")
       (reset! log [])
       (let [plain (ctau/set-audio-clip-effects echoed id {:pan nil :echo nil})]
         (play plain 10.6 600)
         (t/is (= [[[:stop "a"]] [[:start "a" 10.6 0.6 1.4]]] [(stops log) (starts log)]))
-        (t/is (= [1 1 0] [(off log "panner") (off log "delay") (made log "panner")])
+        (t/is (= [1 1 0] [(off log "splitter") (off log "delay") (made log "splitter")])
               "without effects, straight to the speakers again")))
     (t/testing "another reverb decay is another chain"
       (let [tl  (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
@@ -627,7 +721,7 @@
         (play tl 11.0 0)
         (reset! log [])
         (play (ctau/set-audio-clip-effects tl id {:reverb {:mix 0.5}}) 11.1 100)
-        (t/is (= [0 [[:glide "gain" "gain" 0.5]]] [(count (starts log)) (glides log)]) "its mix glides")
+        (t/is (= [0 0.5] [(count (starts log)) (value (chain-nodes id) :reverb-mix "gain")]) "its mix glides")
         (reset! log [])
         (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.2 200)
         (t/is (= [1 1 1] [(count (starts log)) (off log "convolver") (made log "convolver")]))))
@@ -649,9 +743,9 @@
     (audio/use-context! (live-context clock log))
     (audio/follow! board 0 1 true)
     (audio/follow! :copy copy 0 1 true)
-    (t/is (= 2 (made log "panner")))
+    (t/is (= 2 (made log "splitter")))
     (audio/follow! :copy copy 0 1 false)
-    (t/is (= 1 (off log "panner")) "one voice stops, the other one plays on")
+    (t/is (= 1 (off log "splitter")) "one voice stops, the other one plays on")
     (audio/stop-all!)
     (audio/use-context! nil)))
 

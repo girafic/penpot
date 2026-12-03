@@ -361,9 +361,6 @@
           (swap! impulses #(into [[key buffer]] (take (dec max-impulses)) %))
           buffer))))
 
-(defonce ^:private warned-no-pan
-  (volatile! false))
-
 (defn- biquad
   [^js ctx type hz]
   (let [^js node (.createBiquadFilter ctx)]
@@ -385,48 +382,59 @@
     (set! (.. node -release -value) release)
     node))
 
-(defn- panner
-  "A stereo panner at `pan` (-1 to 1), nil where the browser has none
-  (the clip then plays in the middle)."
+(defn- balance-stage
+  "The nodes of the pan of a chain in `ctx` (see `ctau/balance-gains`),
+  `{:balance-split :balance-left :balance-right :balance}`: the two
+  channels of the sound apart, each through its own gain, and together
+  again."
   [^js ctx pan]
-  (if (fn? (.-createStereoPanner ctx))
-    (let [^js node (.createStereoPanner ctx)]
-      (set! (.. node -pan -value) pan)
-      node)
-    (do (when-not @warned-no-pan
-          (vreset! warned-no-pan true)
-          (log/warn :hint "no stereo panner in this browser: clips play in the middle"))
-        nil)))
+  (let [[left right] (ctau/balance-gains (or pan 0))
+        ^js split    (.createChannelSplitter ctx 2)
+        ^js l        (.createGain ctx)
+        ^js r        (.createGain ctx)
+        ^js merge    (.createChannelMerger ctx 2)]
+    (set! (.. l -gain -value) left)
+    (set! (.. r -gain -value) right)
+    (.connect split l 0)
+    (.connect split r 1)
+    (.connect l merge 0 0)
+    (.connect r merge 0 1)
+    {:balance-split split :balance-left l :balance-right r :balance merge}))
 
 (defn make-effect-chain
   "The chain of nodes in `ctx` the parts of a clip with `effects` (see
-  `ctau/clip-effects`) go through into `out`: the low cut, the high cut,
-  the compressor and the pan, one after the other,
-  and from there the echo (a delay that feeds itself back) and the
-  reverb, each added as loud as its `:mix`. `{:input :nodes :tail-ms}`:
-  the node the parts connect to, the nodes by name (`:low-cut`,
-  `:high-cut`, `:compressor`, `:pan`, `:echo-delay`,
-  `:echo-feedback`, `:echo-mix`, `:reverb`, `:reverb-mix`, those it has)
-  and how long it sounds on after the clip (see `ctau/effect-tail-ms`)."
+  `ctau/clip-effects`) go through into `out`: in stereo (a mono file in
+  both channels, as the speakers play it), the low cut, the high cut,
+  the compressor and the pan (see `balance-stage`, there at any pan, so
+  turning it changes no node), one after the other, and from there the
+  echo (a delay that feeds itself back) and the reverb, each added as
+  loud as its `:mix`. `{:input :nodes :tail-ms}`: the node the parts
+  connect to, the nodes by name (`:low-cut`, `:high-cut`, `:compressor`,
+  those of the balance, `:echo-delay`, `:echo-feedback`, `:echo-mix`,
+  `:reverb`, `:reverb-mix`, those it has) and how long it sounds on
+  after the clip (see `ctau/effect-tail-ms`)."
   [^js ctx {:keys [low-cut high-cut compressor pan echo reverb] :as effects} ^js out]
-  (let [^js input         (.createGain ctx)
-        named            (d/without-nils
-                          (cond-> {:input input}
-                            (some? low-cut)    (assoc :low-cut (biquad ctx "highpass" low-cut))
-                            (some? high-cut)   (assoc :high-cut (biquad ctx "lowpass" high-cut))
-                            (some? compressor) (assoc :compressor (compressor-node ctx compressor))
-                            (some? pan)        (assoc :pan (panner ctx pan))))
-        line             (into [] (keep named) [:input :low-cut :high-cut :compressor :pan])
-        ^js dry          (peek line)
-        named            (cond-> named
-                           (some? echo)
-                           (assoc :echo-delay (.createDelay ctx (/ ctau/max-echo-time 1000))
-                                  :echo-feedback (.createGain ctx)
-                                  :echo-mix (.createGain ctx))
+  (let [^js input (.createGain ctx)
+        balance   (balance-stage ctx pan)
+        named     (cond-> (assoc balance :input input)
+                    (some? low-cut)    (assoc :low-cut (biquad ctx "highpass" low-cut))
+                    (some? high-cut)   (assoc :high-cut (biquad ctx "lowpass" high-cut))
+                    (some? compressor) (assoc :compressor (compressor-node ctx compressor))
 
-                           (some? reverb)
-                           (assoc :reverb (.createConvolver ctx)
-                                  :reverb-mix (.createGain ctx)))]
+                    (some? echo)
+                    (assoc :echo-delay (.createDelay ctx (/ ctau/max-echo-time 1000))
+                           :echo-feedback (.createGain ctx)
+                           :echo-mix (.createGain ctx))
+
+                    (some? reverb)
+                    (assoc :reverb (.createConvolver ctx)
+                           :reverb-mix (.createGain ctx)))
+        line      (into [] (keep named) [:input :low-cut :high-cut :compressor :balance-split])
+        ^js dry   (:balance balance)]
+    ;; two channels from the start: the balance turns each one
+    (set! (.-channelCount input) 2)
+    (set! (.-channelCountMode input) "explicit")
+    (set! (.-channelInterpretation input) "speakers")
     (doseq [[^js from to] (partition 2 1 line)]
       (.connect from to))
     (.connect dry out)
@@ -539,11 +547,13 @@
   (atom nil))
 
 (defonce ^:private playing
-  ;; what each voice plays: voice -> `{:sources :chains :origin :elapsed
-  ;; :until :key}`, the parts of the clips heard from the audible time
-  ;; `:origin` (ms) on, when playback was `:elapsed` ms from its start,
-  ;; scheduled until `:until` ms of it, and the effect chains of their
-  ;; clips by clip id (see `schedule!`)
+  ;; what each voice plays: voice -> `{:sources :chains :effects :origin
+  ;; :elapsed :until :key}`, the parts of the clips heard from the
+  ;; audible time `:origin` (ms) on, when playback was `:elapsed` ms from
+  ;; its start, scheduled until `:until` ms of it, the effect chains of
+  ;; their clips by clip id (see `schedule!`), the effects these were
+  ;; brought to (see `follow-effects`) and what the sound depends on (see
+  ;; `sound-key`)
   (atom {}))
 
 (def ^:private tolerance
@@ -754,11 +764,11 @@
 
 (defn- chain-shape
   "What the chain of `effects` is made of (see `make-effect-chain`): the
-  effects it has and the decay of its reverb, whose impulse it holds.
-  Their other values change in place (see `tune-chain`)."
+  effects it has but the pan, whose balance every chain has, and the
+  decay of its reverb, whose impulse it holds. Their other values change
+  in place (see `tune-chain`)."
   [effects]
-  (when (some? effects)
-    [(set (keys effects)) (get-in effects [:reverb :decay])]))
+  [(disj (set (keys effects)) :pan) (get-in effects [:reverb :decay])])
 
 (def ^:private glide-s
   "How fast, in s (the time constant), an effect glides to a new value
@@ -781,9 +791,9 @@
             ^js node (:compressor nodes)]
         (glide (.-threshold node) threshold)
         (glide (.-ratio node) ratio)))
-    ;; a browser without a panner has none to tune
-    (when-let [^js node (when (some? pan) (:pan nodes))]
-      (glide (.-pan node) pan))
+    (let [[left right] (ctau/balance-gains (or pan 0))]
+      (glide (.-gain ^js (:balance-left nodes)) left)
+      (glide (.-gain ^js (:balance-right nodes)) right))
     (when (some? echo)
       (glide (.-delayTime ^js (:echo-delay nodes)) (/ (:time echo) 1000))
       (glide (.-gain ^js (:echo-feedback nodes)) (:feedback echo))
@@ -818,15 +828,17 @@
   (let [current (.-currentTime ctx)
         clips   (:audio-clips timeline)
         chains  (volatile! chains)
-        ;; where a part that ends at `end` (s) goes
+        ;; where a part that ends at `end` (s) goes: into the chain its
+        ;; clip plays through, kept as its effects go (its pan back in
+        ;; the middle, see `follow-effects`), else the speakers
         out     (fn [{:keys [clip-id effects]} end]
-                  (if (nil? effects)
-                    (.-destination ctx)
-                    (let [chain (or (get @chains clip-id)
-                                    (make-effect-chain ctx effects (.-destination ctx)))
-                          until (+ end (/ (:tail-ms chain) 1000))]
+                  (if-let [chain (or (get @chains clip-id)
+                                     (when (some? effects)
+                                       (make-effect-chain ctx effects (.-destination ctx))))]
+                    (let [until (+ end (/ (:tail-ms chain) 1000))]
                       (vswap! chains assoc clip-id (update chain :until #(max (or % 0) until)))
-                      (:input chain))))
+                      (:input chain))
+                    (.-destination ctx)))
         sources
         (into []
               (keep (fn [{:keys [clip-id at offset length speed points] :as part}]
@@ -896,15 +908,22 @@
   "Bring the chains of `voice` to the effects of the clips of `timeline`,
   `expected` ms after the start of its playback: a clip whose effects
   only change their values glides its chain to them (see `tune-chain`),
-  so a slider can be turned while it plays; one whose chain takes other
-  nodes (an effect on or off, another decay of its reverb) plays again
-  from there through a new one, the other clips as they were."
+  so a slider can be turned while it plays, the pan through the middle
+  too (its last effect gone, the chain plays on with none); one whose
+  chain takes other nodes (an effect on or off, another decay of its
+  reverb), or that gets effects without a chain, plays again from there
+  through a new one, the other clips as they were."
   [^js ctx voice timeline expected]
   (let [{:keys [effects chains sources origin elapsed until]} (get @playing voice)
         now-effects (effects-by-clip timeline)]
     (when (not= effects now-effects)
       (let [ids   (into (set (keys effects)) (keys now-effects))
-            again (into #{} (filter #(not= (chain-shape (get effects %)) (chain-shape (get now-effects %)))) ids)]
+            again (into #{}
+                        (filter (fn [id]
+                                  (if (contains? chains id)
+                                    (not= (chain-shape (get effects id)) (chain-shape (get now-effects id)))
+                                    (some? (get now-effects id)))))
+                        ids)]
         (doseq [id    ids
                 :let  [chain (get chains id)]
                 :when (and (some? chain)

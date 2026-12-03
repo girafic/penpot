@@ -321,6 +321,13 @@
   (t/is (= 1500 (ctau/effect-tail-ms {:echo {:time 300 :feedback 0 :mix 0.5} :reverb {:decay 1.5 :mix 0.3}}))
         "the longer one"))
 
+(t/deftest the-pan-is-a-balance
+  (t/is (= [[0 1] [0.5 1] [1 1] [1 0.99] [1 0.5] [1 0]]
+           (mapv ctau/balance-gains [1 0.5 0 -0.01 -0.5 -1]))
+        "full in the middle, the other side turned down towards an end")
+  (t/is (every? #(<= 0 % 1) (mapcat #(ctau/balance-gains (/ % 20)) (range -20 21)))
+        "never louder than the sound"))
+
 (t/deftest a-normalized-clip-peaks-at-minus-one-db
   (t/is (= 1.782 (ctau/normalized-volume 0.5)))
   (t/is (= 0.891 (ctau/normalized-volume 1)))
