@@ -212,6 +212,7 @@
    [frontend-tests.ui.measurements-test]
    [frontend-tests.ui.measures-3d-test]
    [frontend-tests.ui.measures-menu-props-test]
+   [frontend-tests.ui.motion-animation-list-test]
    [frontend-tests.ui.motion-numeric-fields-test]
    [frontend-tests.ui.motion-split-test]
    [frontend-tests.ui.move-distances-test]
@@ -242,6 +243,7 @@
    [frontend-tests.ui.timeline-recording-test]
    [frontend-tests.ui.timeline-selection-test]
    [frontend-tests.ui.timeline-time-test]
+   [frontend-tests.ui.update-ref-test]
    [frontend-tests.ui.viewer-board-change-test]
    [frontend-tests.ui.viewer-zoom-widget-test]
    [frontend-tests.ui.viewport-outlines-test]
@@ -502,6 +504,7 @@
    'frontend-tests.ui.layout-container-multiple-test
    'frontend-tests.ui.measurements-test
    'frontend-tests.ui.measures-menu-props-test
+   'frontend-tests.ui.motion-animation-list-test
    'frontend-tests.ui.motion-numeric-fields-test
    'frontend-tests.ui.motion-split-test
    'frontend-tests.ui.move-distances-test
@@ -532,6 +535,7 @@
    'frontend-tests.ui.timeline-recording-test
    'frontend-tests.ui.timeline-selection-test
    'frontend-tests.ui.timeline-time-test
+   'frontend-tests.ui.update-ref-test
    'frontend-tests.ui.viewer-board-change-test
    'frontend-tests.ui.viewer-zoom-widget-test
    'frontend-tests.ui.viewport-outlines-test
