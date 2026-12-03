@@ -9,10 +9,13 @@
   show for several clips, and the edits their checkboxes, fields and
   buttons give."
   (:require
+   [app.common.types.animation :as cta]
    [app.common.types.audio-clip :as ctau]
    [app.common.uuid :as uuid]
    [app.main.data.workspace.audio :as dwaa]
    [app.main.store :as st]
+   [app.main.ui.context :as ctx]
+   [app.main.ui.workspace.sidebar.options]
    [app.main.ui.workspace.sidebar.options.menus.audio-effects :as uae]
    [app.util.i18n :refer [tr]]
    [cljs.test :as t :include-macros true]
@@ -92,3 +95,40 @@
       (fn [document _]
         (t/is (.-checked (checkbox document :reverb)) "all locked: theirs show")
         (t/is (.-disabled (checkbox document :reverb)) "and take no change"))))))
+
+(def ^:private empty-design-options*
+  @#'app.main.ui.workspace.sidebar.options/empty-design-options*)
+
+(t/deftest ^:async the-effects-show-with-nothing-selected-on-the-canvas
+  (let [file-id  (uuid/next)
+        page-id  (uuid/next)
+        board-id (uuid/next)
+        a        (clip :echo {:time 200})
+        timeline (-> (cta/make-timeline {:board-id board-id :duration 3000})
+                     (assoc :audio-clips {(:id a) a}))
+        before   @st/state
+        render   (fn [root motion?]
+                   (thd/render! root (mf/element (mf/provider ctx/motion-mode?)
+                                                 #js {:value motion?
+                                                      :children (mf/element empty-design-options*)})))]
+    ;; a board whose timeline has the clip, the clip selected in the
+    ;; dock, no layer selected on the canvas
+    (swap! st/state merge
+           {:current-file-id file-id
+            :current-page-id page-id
+            :files {file-id {:data {:pages-index {page-id {:id page-id :objects {} :timelines {board-id timeline}}}}}}
+            :workspace-animation {:board-id board-id :selected-clips #{(:id a)}}})
+    (try
+      (await
+       (thd/with-dom
+         (fn [{:keys [root document]}]
+           (render root true)
+           (t/is (some? (.querySelector document (str "section[aria-label=\""
+                                                      (tr "workspace.options.canvas-background-section") "\"]")))
+                 "the options of the page")
+           (t/is (.-checked (checkbox document :echo)) "the effects of the clip")
+           (render root false)
+           (t/is (nil? (checkbox document :echo)) "out of motion mode, none")
+           (thd/settle))))
+      (finally
+        (reset! st/state before)))))

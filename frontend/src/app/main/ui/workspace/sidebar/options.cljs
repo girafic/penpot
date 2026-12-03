@@ -28,6 +28,7 @@
    [app.main.ui.workspace.sidebar.debug-shape-info :refer [debug-shape-info*]]
    [app.main.ui.workspace.sidebar.options.drawing :as drawing]
    [app.main.ui.workspace.sidebar.options.menus.align :refer [align-options*]]
+   [app.main.ui.workspace.sidebar.options.menus.audio :refer [audio-effects-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.bool :refer [bool-options*]]
    [app.main.ui.workspace.sidebar.options.menus.component :refer [component-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.exports :as exports]
@@ -146,6 +147,18 @@
           (recur (pop queue) visited)))
       (sequence (keep (d/getf objects)) visited))))
 
+(mf/defc empty-design-options*
+  "The Design tab with no layer selected: the options of the page and, in
+  motion mode, the effects of the audio clips selected in the timeline
+  dock, which shows them whatever the canvas selects."
+  {::mf/private true}
+  []
+  (let [motion-mode? (mf/use-ctx ctx/motion-mode?)]
+    [:*
+     [:> page/options*]
+     (when ^boolean motion-mode?
+       [:> audio-effects-menu*])]))
+
 (mf/defc design-menu*
   {::mf/private true}
   [{:keys [selected objects page-id file-id shapes]}]
@@ -242,7 +255,7 @@
         {:drawing-state drawing}]
 
        (zero? total-selected)
-       [:> page/options*]
+       [:> empty-design-options*]
 
        :else
        [:> shape-options*
