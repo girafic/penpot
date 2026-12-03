@@ -9,13 +9,13 @@
   show for several clips, and the edits their checkboxes, fields and
   buttons give."
   (:require
-   [app.common.types.animation :as cta]
    [app.common.types.audio-clip :as ctau]
    [app.common.uuid :as uuid]
    [app.main.data.workspace.audio :as dwaa]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
    [app.main.ui.workspace.sidebar.options]
+   [app.main.ui.workspace.sidebar.options.menus.audio]
    [app.main.ui.workspace.sidebar.options.menus.audio-effects :as uae]
    [app.util.i18n :refer [tr]]
    [cljs.test :as t :include-macros true]
@@ -176,36 +176,30 @@
 (def ^:private empty-design-options*
   @#'app.main.ui.workspace.sidebar.options/empty-design-options*)
 
+(defn- effects-menu-stub
+  "In place of `audio-effects-menu*`, whose clips come from refs of the
+  store the tests before may have replaced (`audio-effects*` is tested
+  above, the menu in the workspace by the probe `panel.mjs`)."
+  [_]
+  (mf/html [:div {:data-effects-menu true}]))
+
 (t/deftest ^:async the-effects-show-with-nothing-selected-on-the-canvas
-  (let [file-id  (uuid/next)
-        page-id  (uuid/next)
-        board-id (uuid/next)
-        a        (clip :echo {:time 200})
-        timeline (-> (cta/make-timeline {:board-id board-id :duration 3000})
-                     (assoc :audio-clips {(:id a) a}))
-        before   @st/state
-        render   (fn [root motion?]
-                   (thd/render! root (mf/element (mf/provider ctx/motion-mode?)
-                                                 #js {:value motion?
-                                                      :children (mf/element empty-design-options*)})))]
-    ;; a board whose timeline has the clip, the clip selected in the
-    ;; dock, no layer selected on the canvas
-    (swap! st/state merge
-           {:current-file-id file-id
-            :current-page-id page-id
-            :files {file-id {:data {:pages-index {page-id {:id page-id :objects {} :timelines {board-id timeline}}}}}}
-            :workspace-animation {:board-id board-id :selected-clips #{(:id a)}}})
-    (try
-      (await
-       (thd/with-dom
-         (fn [{:keys [root document]}]
-           (render root true)
-           (t/is (some? (.querySelector document (str "section[aria-label=\""
-                                                      (tr "workspace.options.canvas-background-section") "\"]")))
-                 "the options of the page")
-           (t/is (.-checked (checkbox document :echo)) "the effects of the clip")
-           (render root false)
-           (t/is (nil? (checkbox document :echo)) "out of motion mode, none")
-           (thd/settle))))
-      (finally
-        (reset! st/state before)))))
+  (let [render (fn [root motion?]
+                 (thd/render! root (mf/element (mf/provider ctx/motion-mode?)
+                                               #js {:value motion?
+                                                    :children (mf/element empty-design-options*)})))
+        menu   #(.querySelector % "[data-effects-menu]")]
+    (await
+     (mock/with-mocks*
+       {app.main.ui.workspace.sidebar.options.menus.audio/audio-effects-menu* effects-menu-stub}
+       (await
+        (thd/with-dom
+          (fn [{:keys [root document]}]
+            (render root true)
+            (t/is (some? (.querySelector document (str "section[aria-label=\""
+                                                       (tr "workspace.options.canvas-background-section") "\"]")))
+                  "the options of the page")
+            (t/is (some? (menu document)) "and in motion mode the effects of the clips selected in the dock")
+            (render root false)
+            (t/is (nil? (menu document)) "out of motion mode, none")
+            (thd/settle))))))))
