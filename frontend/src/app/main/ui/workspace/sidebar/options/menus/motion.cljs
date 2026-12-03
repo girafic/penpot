@@ -1749,10 +1749,10 @@
 (defn- wiggle-summary
   "What the `wiggle` shakes, for its closed head: how often and how much,
   and when unless all the time."
-  [{:keys [property frequency amplitude start end]}]
+  [{:keys [property frequency amplitude start end] :as wiggle}]
   (cond-> (dm/str (mth/precision frequency 2) "/s · ±"
                   (mth/precision (amplitude->display property amplitude) 2) (wiggle-unit property))
-    (or (pos? start) (some? end))
+    (cta/limited-wiggle? wiggle)
     (dm/str " · " start "–" (or end "…") " ms")))
 
 (mf/defc wiggle-item*

@@ -972,8 +972,7 @@
     (t/is (= [[:position 7]] (mapv (juxt :property :seed) (:wiggles (track :merge)))) "a merge too")))
 
 (t/deftest a-wiggle-that-shakes-a-span-follows-a-paste
-  (let [span  #(:start (first (:wiggles %)))
-        ends  #(mapv (juxt :property :start :end) (:wiggles %))
+  (let [ends  #(mapv (juxt :property :start :end) (:wiggles %))
         file  (with-timeline (paste-file) :board-a
                 #(-> %
                      (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10 :end 500})
@@ -987,8 +986,16 @@
     (t/is (= [[:rotation nil nil]]
              (ends (track-in (paste file clip [:rect-a] {:mode :replace :time -600}) :board-a :rect-a)))
           "a span that falls wholly before 0 shakes nothing: it goes")
-    (t/is (nil? (span (track-in (paste file clip [:rect-a] {:mode :replace}) :board-a :rect-a)))
+    (t/is (= [[:position nil 500] [:rotation nil nil]]
+             (ends (track-in (paste file clip [:rect-a] {:mode :replace}) :board-a :rect-a)))
           "a paste that keeps the timing moves nothing")
+    (t/is (= [[:position nil 300] [:rotation nil nil]]
+             (ends (track-in (paste file clip [:rect-a] {:mode :replace :time -200}) :board-a :rect-a)))
+          "a start before 0 clamps there, the end kept")
+    (let [result (paste file clip [:rect-a :rect-b] {:mode :replace :time 2000 :stagger 100})]
+      (t/is (= [[:position 2000 2500] [:rotation nil nil]] (ends (track-in result :board-a :rect-a))))
+      (t/is (= [[:position 2100 2600] [:rotation nil nil]] (ends (track-in result :board-b :rect-b)))
+            "staggered, the second one later"))
     (t/testing "a layer that only shakes a span lands with its start at the time"
       (let [file (with-timeline (paste-file) :board-a
                    #(-> %
@@ -999,6 +1006,39 @@
         (t/is (= 300 (cltl/paste-start clip)) "where the dock pastes it from")
         (t/is (= [[:x 1000 1500]]
                  (ends (track-in (paste file clip [:rect-a] {:mode :replace :time 1000}) :board-a :rect-a))))))))
+
+(t/deftest a-pasted-wiggle-span-grows-the-timeline
+  (let [only (fn [wiggle]
+               (with-timeline (paste-file) :board-a
+                 #(-> %
+                      (cta/remove-track (thi/id :rect))
+                      (cta/set-wiggle (thi/id :rect) (merge {:property :x :frequency 2 :amplitude 10} wiggle)))))
+        file   (only {:start 300 :end 800})
+        result (paste file (clip-of file [:rect] :whole-layer? true) [:rect-a] {:mode :replace :time 1400})]
+    (t/is (= [[1400 1900]] (mapv (juxt :start :end) (:wiggles (track-in result :board-a :rect-a)))))
+    (t/is (= 1900 (get-in result [:timelines (thi/id :board-a) :duration])) "it grows to fit the span")
+    (t/is (contains? (:grown result) (thi/id :board-a)) "and says so")
+    (t/testing "a wiggle with a start alone shakes to the end: it grows nothing"
+      (let [file   (only {:start 300})
+            result (paste file (clip-of file [:rect] :whole-layer? true) [:rect-a] {:mode :replace :time 1600})]
+        (t/is (= 1500 (get-in result [:timelines (thi/id :board-a) :duration])))
+        (t/is (empty? (:grown result)))))))
+
+(t/deftest a-paste-lands-its-first-keyframe-at-the-time
+  ;; a wiggle that starts earlier, copied with the keyframes, moves along
+  (let [file   (with-timeline (paste-file) :board-a
+                 #(-> %
+                      (cta/remove-track (thi/id :rect))
+                      (cta/add-keyframe (thi/id :rect) {:time 1000 :property :x :value 50})
+                      (cta/add-keyframe (thi/id :rect) {:time 1500 :property :x :value 150})
+                      (cta/set-wiggle (thi/id :rect) {:property :position :frequency 2 :amplitude 10 :end 3000})))
+        clip   (clip-of file [:rect] :whole-layer? true)
+        result (paste file clip [:rect-a] {:mode :replace :time 4000})
+        track  (track-in result :board-a :rect-a)]
+    (t/is (= 1000 (cltl/paste-start clip)) "where the dock pastes it from: the first keyframe")
+    (t/is (= [4000 4500] (mapv first (row track :x))) "the keyframes at the time")
+    (t/is (= [[3000 6000]] (mapv (juxt :start :end) (:wiggles track))) "the wiggle at the same distance")
+    (t/is (= 6000 (get-in result [:timelines (thi/id :board-a) :duration])))))
 
 (t/deftest paste-keeps-what-is-locked
   (let [file  (with-timeline (paste-file) :board-a

@@ -1554,6 +1554,12 @@
   [track]
   (into #{} (mapcat (comp wiggle-slots :property)) (:wiggles track)))
 
+(defn limited-wiggle?
+  "Whether `wiggle` shakes a span of the timeline, not all of it (see
+  `schema:wiggle`): it starts after 0 or ends."
+  [{:keys [start end]}]
+  (boolean (or (pos? (or start 0)) (some? end))))
+
 (defn wiggle-unit-kind
   "What the amount of a wiggle of `property` measures: `:angle`
   (degrees), `:share` (a scale or the opacity, a fraction) or `:length`
@@ -5228,8 +5234,8 @@
   presets stay, and take nothing. The rows of `track` loop as they did.
   Its pivot goes on when it scales, resizes or turns and `shape-id` does
   not anymore; otherwise `shape-id` keeps its own, so its own motion
-  plays as before. The duration grows to fit it.
-  `{:timeline :pivot-kept?}`."
+  plays as before. The duration grows to fit it, the ends of its
+  wiggles too. `{:timeline :pivot-kept?}`."
   [timeline shape-id track mode]
   (let [slots   (into #{} (map keyframe-slot) (:keyframes track))
 
@@ -5250,7 +5256,7 @@
         locked      (get own :locked #{})
         pivot?      (pivot-motion? track)
         pivot-kept? (and pivot? (pivot-motion? own))
-        end         (reduce max 0 (track-times track))
+        end         (reduce max 0 (concat (track-times track) (keep :end (:wiggles track))))
 
         ;; outlines go into the box of the row they join (see
         ;; `ctao/outline->content`), a new row taking theirs

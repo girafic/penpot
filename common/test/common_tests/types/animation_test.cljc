@@ -7570,6 +7570,13 @@
           "the position shakes x and y, the scale both scales")
     (t/is (= #{} (cta/wiggled-slots nil)) "no track: none")))
 
+(t/deftest a-wiggle-may-shake-a-span-of-the-timeline
+  (t/is (not (cta/limited-wiggle? {:property :x})) "all of it")
+  (t/is (not (cta/limited-wiggle? {:property :x :start 0})))
+  (t/is (cta/limited-wiggle? {:property :x :start 300}) "from a start")
+  (t/is (cta/limited-wiggle? {:property :x :end 800}) "to an end")
+  (t/is (cta/limited-wiggle? {:property :x :start 0 :end 800})))
+
 (t/deftest a-new-wiggle-takes-the-place-of-those-that-shake-its-rows
   (let [{:keys [wheel timeline]} (car-and-wheel)
         with  (fn [tl & wiggles]
