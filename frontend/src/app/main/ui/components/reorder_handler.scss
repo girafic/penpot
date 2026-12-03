@@ -6,6 +6,7 @@
 
 .reorder {
   cursor: grab;
+  pointer-events: var(--reorder-pointer-events, auto);
   display: flex;
   flex-direction: column;
   block-size: calc(100% + var(--sp-m));

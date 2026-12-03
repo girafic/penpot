@@ -257,10 +257,7 @@
   // locked: it stays where it is, no grip to drag it by
   &.locked {
     --reorder-icon-visibility: hidden;
-
-    > :first-child {
-      pointer-events: none;
-    }
+    --reorder-pointer-events: none;
   }
 }
 
