@@ -19975,7 +19975,9 @@ Timeline:
         wiggle that shakes a span of the timeline moves with `start` and
         `stagger`. A layer whose only animation is a wiggle copies too. The
         timeline of a target grows to fit what it gets, the spans of its
-        wiggles too.
+        wiggles too; a wiggle without an `end` shakes to the end of the
+        timeline, which does not grow for it, so one that starts past the end
+        shakes nothing.
         Keyframes of a fill, stroke, shadow, blur or corner radius a target does
         not have are left out. So are targets outside any board, and `shape`
         itself. One undo step undoes it all.

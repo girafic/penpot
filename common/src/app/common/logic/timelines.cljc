@@ -1531,32 +1531,24 @@
         (sort-by (fn [id] (dm/get-in timeline [:audio-clips id :start] 0))
                  (set clip-ids))))
 
-(defn- clip-anchors
-  "The times a paste of the tracks `tracks` lands by: their keyframes and
-  presets, and `extra` (the audio clips of a clip); with none of those,
-  the starts of their wiggles that shake a span (see
-  `cta/limited-wiggle?`), so that a copy of wiggles alone lands too. A
-  wiggle that starts before the first keyframe of a copy moves with it,
-  at the same distance."
-  [tracks extra]
-  (let [times (concat (mapcat (fn [track]
-                                (concat (map :time (:keyframes track))
-                                        (map :start (:animations track))))
-                              tracks)
-                      extra)]
-    (if (seq times)
-      times
-      (keep #(when (cta/limited-wiggle? %) (or (:start %) 0))
-            (mapcat :wiggles tracks)))))
-
 (defn paste-start
   "The earliest start of what the animation clip `clip` holds: the
-  keyframes and presets of its layers and its audio clips, or the
-  wiggles shaking a span of a clip of wiggles alone (see
-  `clip-anchors`). A paste lands it at the playhead, the rest at the
-  same distance from it."
+  keyframes and presets of its layers and its audio clips; with none of
+  those, the starts of its wiggles that shake a span (see
+  `cta/limited-wiggle?`), so that a copy of wiggles alone lands too. A
+  paste lands it at the playhead, the rest at the same distance from it:
+  a wiggle that starts before the first keyframe of a copy moves along."
   [clip]
-  (let [times (clip-anchors (map :track (:layers clip)) (map :start (:audio clip)))]
+  (let [tracks (map :track (:layers clip))
+        times  (concat (mapcat (fn [track]
+                                 (concat (map :time (:keyframes track))
+                                         (map :start (:animations track))))
+                               tracks)
+                       (map :start (:audio clip)))
+        times  (if (seq times)
+                 times
+                 (keep #(when (cta/limited-wiggle? %) (or (:start %) 0))
+                       (mapcat :wiggles tracks)))]
     (if (seq times) (reduce min times) 0)))
 
 (defn paste-audio
@@ -1600,10 +1592,10 @@
     (filterv #(contains? ids %) (layer-order objects))))
 
 (defn- clip-start
-  "The earliest start of the tracks of `layers` (see `clip-anchors`)."
+  "The earliest start of the tracks of `layers`, as a paste of them
+  without audio lands it (see `paste-start`)."
   [layers]
-  (let [times (clip-anchors (map :track layers) nil)]
-    (if (seq times) (reduce min times) 0)))
+  (paste-start {:layers layers}))
 
 (defn- shift-wiggle
   "`wiggle` `dt` ms later when it shakes a span of the timeline (see
@@ -1638,12 +1630,12 @@
   in the timeline of its board (see `cta/paste-track` for `mode`,
   `:replace` or `:merge`). With `time` nil the clip keeps its timing;
   otherwise its earliest keyframe or preset, or the earliest wiggle
-  shaking a span of a clip of wiggles alone (see `clip-anchors`), lands
+  shaking a span of a clip of wiggles alone (see `paste-start`), lands
   at `time`, the spans of the wiggles moving along (see
-  `shift-wiggle`). The n-th target starts n × `stagger` ms later. A target out of any board is
-  left out, and so is the layer the clip was taken from (same file,
-  page and id) with `skip-source?`. A board without a timeline gets one,
-  named after it.
+  `shift-wiggle`). The n-th target starts n × `stagger` ms later. A
+  target out of any board is left out, and so is the layer the clip was
+  taken from (same file, page and id) with `skip-source?`. A board
+  without a timeline gets one, named after it.
 
   `{:timelines :skipped :outlines-left-out :pivot-kept :targets :grown}`:
   the timelines of the page after it, how many keyframes and split

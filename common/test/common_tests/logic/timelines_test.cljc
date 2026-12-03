@@ -1040,6 +1040,20 @@
     (t/is (= [[3000 6000]] (mapv (juxt :start :end) (:wiggles track))) "the wiggle at the same distance")
     (t/is (= 6000 (get-in result [:timelines (thi/id :board-a) :duration])))))
 
+(t/deftest the-audio-anchors-a-clip-of-wiggles
+  ;; wiggle starts count only for a copy of wiggles alone
+  (let [file (with-timeline (paste-file) :board-a
+               #(-> %
+                    (cta/remove-track (thi/id :rect))
+                    (cta/set-wiggle (thi/id :rect) {:property :x :frequency 2 :amplitude 10
+                                                    :start 500 :end 900})))
+        clip (assoc (clip-of file [:rect] :whole-layer? true)
+                    :audio [(ctau/make-audio-clip {:audio-id (uuid/next) :name "x"
+                                                   :source-duration 1000
+                                                   :start 600 :duration 500})])]
+    (t/is (= 600 (cltl/paste-start clip)) "the audio, not the earlier wiggle")
+    (t/is (= 500 (cltl/paste-start (dissoc clip :audio))) "a copy of wiggles alone")))
+
 (t/deftest paste-keeps-what-is-locked
   (let [file  (with-timeline (paste-file) :board-a
                 #(let [id (thi/id :rect-a)
