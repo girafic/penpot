@@ -254,6 +254,23 @@
                [(aget (.getChannelData other 0) 0) (aget (.getChannelData other 1) 0)])
             "from the same noise each time it is made"))))
 
+(t/deftest a-reverb-impulse-falls-by-a-step-each-sample
+  (let [^js ctx     ((fx-context (atom []) 44100) 2 1 44100)
+        ^js impulse (audio/reverb-impulse ctx 2.5)
+        noise       @#'audio/noise
+        frames      (.-length impulse)
+        fall        (/ (js/Math.log 0.001) frames)]
+    (doseq [channel [0 1]]
+      (let [^js data (.getChannelData impulse channel)
+            next     (noise (+ 0x9e3779b9 channel))
+            ;; as it was made before, an exponential of each sample
+            worst    (loop [i 0 worst 0]
+                       (if (< i frames)
+                         (recur (inc i) (max worst (js/Math.abs (- (aget data i)
+                                                                   (js/Math.fround (* (next) (js/Math.exp (* fall i))))))))
+                         worst))]
+        (t/is (< worst 1e-6) (str "channel " channel ": " worst))))))
+
 (t/deftest the-parts-of-a-clip-share-its-chain-in-the-mix
   (t/async
     done
@@ -636,6 +653,20 @@
     (audio/stop-all!)
     (audio/use-context! nil)))
 
+(t/deftest the-same-clips-give-the-same-keys
+  (let [song   (decoded "song" 4000)
+        tl     (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                   (with-clip song :duration 2000 :reverb {:decay 1 :mix 0.3}))
+        by     @#'audio/effects-by-clip
+        key    @#'audio/sound-key
+        longer (assoc tl :duration 4000)]
+    (t/is (identical? (by tl) (by longer)) "the effects, for the same clips")
+    (t/is (identical? (first (key tl)) (first (key longer))) "the clips the sound depends on")
+    (t/is (= [(:duration longer)] [(second (key longer))]))
+    (let [other (ctau/set-audio-clip-effects tl (-> tl :audio-clips keys first) {:reverb {:mix 0.5}})]
+      (t/is (not (identical? (by tl) (by other))))
+      (t/is (= {:decay 1 :mix 0.5} (:reverb (first (vals (by other)))))))))
+
 (defn- glides [log] (filterv #(= :glide (first %)) @log))
 
 (defn- chain-nodes
@@ -760,6 +791,8 @@
         (t/is (= [0 0.5] [(count (starts log)) (value (chain-nodes id) :reverb-mix "gain")]) "its mix glides")
         (reset! log [])
         (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.2 200)
+        (t/is (= 0 (made log "convolver")) "once it has stayed put")
+        (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.4 400)
         (t/is (= [1 1 1] [(count (starts log)) (off log "convolver") (made log "convolver")]))))
     (t/testing "other edits of a clip start the sound again"
       (audio/stop-all!)
@@ -767,6 +800,48 @@
       (reset! log [])
       (play (ctau/set-audio-clip-volume tl id 0.5) 12.1 100)
       (t/is (= 2 (count (stops log))) "both clips"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest a-decay-dragged-while-it-plays-makes-one-chain-at-its-end
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                  (with-clip song :duration 2000 :reverb {:decay 1 :mix 0.3}))
+        id    (-> tl :audio-clips keys first)
+        at    (fn [s decay mix]
+                (reset! clock s)
+                (audio/follow! (ctau/set-audio-clip-effects tl id {:reverb {:decay decay :mix mix}})
+                               (js/Math.round (* 1000 (- s 10))) 1 true))]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl 0 1 true)
+    (reset! log [])
+    ;; ten values in 100 ms, the mix with the last ones
+    (doseq [i (range 1 11)]
+      (at (+ 10 (* i 0.01)) (+ 1 (* i 0.1)) (if (> i 5) 0.6 0.3)))
+    (t/is (= [0 0 0] [(made log "convolver") (off log "convolver") (count (starts log))])
+          "no chain while it moves")
+    (t/is (= 0.6 (value (chain-nodes id) :reverb-mix "gain")) "its mix glides at once")
+    (at 10.2 2 0.6)
+    (t/is (= 0 (made log "convolver")) "100 ms after the last move")
+    (at 10.3 2 0.6)
+    (t/is (= [1 1 1] [(made log "convolver") (off log "convolver") (count (starts log))])
+          "once it has stayed put: one chain")
+    (t/is (= [2 48000 96000]
+             (let [^js impulse (.-buffer ^js (:reverb (chain-nodes id)))]
+               [(.-numberOfChannels impulse) (.-sampleRate impulse) (.-length impulse)]))
+          "with the decay it stayed at")
+    (reset! log [])
+    (at 10.4 2 0.6)
+    (t/is (empty? @log) "and then nothing")
+    (t/testing "a decay moved back before it waited out makes none"
+      (at 10.45 3 0.6)
+      (at 10.5 2 0.6)
+      (at 10.8 2 0.6)
+      (t/is (= 0 (made log "convolver")))
+      (at 10.9 3 0.6)
+      (t/is (= 0 (made log "convolver")) "and it waits again from the start"))
     (audio/stop-all!)
     (audio/use-context! nil)))
 

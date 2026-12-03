@@ -352,12 +352,15 @@
     (or (some (fn [[k buffer]] (when (= key k) buffer)) @impulses)
         (let [frames     (max 1 (js/Math.round (* rate decay)))
               ^js buffer (.createBuffer ctx 2 frames rate)
-              fall       (/ minus-60-db frames)]
+              ;; the fall from one sample to the next
+              step       (js/Math.exp (/ minus-60-db frames))]
           (dotimes [channel 2]
             (let [^js data (.getChannelData buffer channel)
                   next     (noise (+ 0x9e3779b9 channel))]
-              (dotimes [i frames]
-                (aset data i (* (next) (js/Math.exp (* fall i)))))))
+              (loop [i 0 gain 1]
+                (when (< i frames)
+                  (aset data i (* (next) gain))
+                  (recur (inc i) (* gain step))))))
           (swap! impulses #(into [[key buffer]] (take (dec max-impulses)) %))
           buffer))))
 
@@ -547,13 +550,13 @@
   (atom nil))
 
 (defonce ^:private playing
-  ;; what each voice plays: voice -> `{:sources :chains :effects :origin
-  ;; :elapsed :until :key}`, the parts of the clips heard from the
+  ;; what each voice plays: voice -> `{:sources :chains :effects :waiting
+  ;; :origin :elapsed :until :key}`, the parts of the clips heard from the
   ;; audible time `:origin` (ms) on, when playback was `:elapsed` ms from
   ;; its start, scheduled until `:until` ms of it, the effect chains of
   ;; their clips by clip id (see `schedule!`), the effects these were
-  ;; brought to (see `follow-effects`) and what the sound depends on (see
-  ;; `sound-key`)
+  ;; brought to and the reverbs whose decay waits (see `follow-effects`),
+  ;; and what the sound depends on (see `sound-key`)
   (atom {}))
 
 (def ^:private tolerance
@@ -742,25 +745,47 @@
     (- (* 2 (:duration timeline)) time)
     time))
 
+(defn- of-the-last
+  "`f` of the clips of a timeline, kept for the last clips it was given:
+  the same clips again (as each frame of playback gives them) give the
+  same value, so comparing it takes no time."
+  [f]
+  (let [last (volatile! nil)]
+    (fn [clips]
+      (let [[seen value] @last]
+        (if (and (some? seen) (identical? seen clips))
+          value
+          (let [value (f clips)]
+            (vreset! last [clips value])
+            value))))))
+
+(def ^:private clips-without-effects
+  (of-the-last (fn [clips] (d/update-vals clips #(apply dissoc % ctau/effect-keys)))))
+
 (defn- sound-key
   "What of `timeline` the scheduled sound depends on: a change of it
   schedules it again. The effects of its clips are not in it: a change
   of them changes their chains (see `follow!`)."
   [timeline]
   (let [clips (:audio-clips timeline)]
-    [(d/update-vals clips #(apply dissoc % ctau/effect-keys))
+    [(clips-without-effects clips)
      (:duration timeline)
      (cta/playback-mode timeline)
      (into #{} (comp (map :audio-id) (filter #(contains? @buffers %))) (vals clips))]))
 
+(def ^:private clip-effects-by-id
+  (of-the-last
+   (fn [clips]
+     (into {}
+           (keep (fn [[id clip]]
+                   (when-let [effects (ctau/clip-effects clip)]
+                     [id effects])))
+           clips))))
+
 (defn- effects-by-clip
   "The effects of the clips of `timeline` that have some, by clip id."
   [timeline]
-  (into {}
-        (keep (fn [[id clip]]
-                (when-let [effects (ctau/clip-effects clip)]
-                  [id effects])))
-        (:audio-clips timeline)))
+  (clip-effects-by-id (:audio-clips timeline)))
 
 (defn- chain-shape
   "What the chain of `effects` is made of (see `make-effect-chain`): the
@@ -769,6 +794,18 @@
   in place (see `tune-chain`)."
   [effects]
   [(disj (set (keys effects)) :pan) (get-in effects [:reverb :decay])])
+
+(defn- without-decay
+  "`effects` but the decay of their reverb."
+  [effects]
+  (cond-> effects
+    (contains? effects :reverb) (update :reverb dissoc :decay)))
+
+(def ^:private decay-wait-s
+  "How long, in s, another decay of a reverb stays put while it plays
+  before its chain is made again with it: a drag through its values
+  makes one chain, at its end."
+  0.15)
 
 (def ^:private glide-s
   "How fast, in s (the time constant), an effect glides to a new value
@@ -917,33 +954,60 @@
   so a slider can be turned while it plays, the pan through the middle
   too (its last effect gone, the chain plays on with none); one whose
   chain takes other nodes (an effect on or off, another decay of its
-  reverb), or that gets effects without a chain, plays again from there
-  through a new one, the other clips as they were."
+  reverb, once it has stayed put for `decay-wait-s`), or that gets
+  effects without a chain, plays again from there through a new one,
+  the other clips as they were."
   [^js ctx voice timeline expected]
-  (let [{:keys [effects chains sources origin elapsed until]} (get @playing voice)
+  (let [{:keys [effects chains sources origin elapsed until waiting]} (get @playing voice)
         now-effects (effects-by-clip timeline)]
-    (when (not= effects now-effects)
-      (let [ids   (into (set (keys effects)) (keys now-effects))
-            again (into #{}
-                        (filter (fn [id]
-                                  (if (contains? chains id)
-                                    (not= (chain-shape (get effects id)) (chain-shape (get now-effects id)))
-                                    (some? (get now-effects id)))))
-                        ids)
-            tuned (filterv (fn [id]
-                             (and (contains? chains id)
-                                  (not (contains? again id))
-                                  (not= (get effects id) (get now-effects id))))
-                           ids)
+    (if (= effects now-effects)
+      ;; a decay moved back to the one of its chain waits no more
+      (when (seq waiting)
+        (swap! playing assoc-in [voice :waiting] {}))
+      (let [current  (.-currentTime ctx)
+            ids      (into (set (keys effects)) (keys now-effects))
+            changed  (filterv (fn [id]
+                                (if (contains? chains id)
+                                  (not= (chain-shape (get effects id)) (chain-shape (get now-effects id)))
+                                  (some? (get now-effects id))))
+                              ids)
+            ;; the clips whose chains differ only by the decay: since
+            ;; when (s of the context) each has had the decay it has now
+            waiting  (into {}
+                           (keep (fn [id]
+                                   (when (and (contains? chains id)
+                                              (= (first (chain-shape (get effects id)))
+                                                 (first (chain-shape (get now-effects id)))))
+                                     (let [decay        (get-in now-effects [id :reverb :decay])
+                                           [seen since] (get waiting id)]
+                                       [id [decay (if (= seen decay) since current)]]))))
+                           changed)
+            again    (into #{}
+                           (remove (fn [id]
+                                     (when-let [[_ since] (get waiting id)]
+                                       (< (- current since) decay-wait-s))))
+                           changed)
+            waiting  (apply dissoc waiting again)
+            tuned    (filterv (fn [id]
+                                (and (contains? chains id)
+                                     (not (contains? again id))
+                                     (not= (without-decay (get effects id)) (without-decay (get now-effects id)))))
+                              ids)
             ;; a tuned echo rings on as long as it does now
-            chains (reduce (fn [chains id]
-                             (let [tuned-to (get now-effects id)]
-                               (tune-chain ctx (get chains id) tuned-to)
-                               (assoc-in chains [id :tail-ms] (ctau/effect-tail-ms tuned-to))))
-                           chains
-                           tuned)]
+            chains   (reduce (fn [chains id]
+                               (let [tuned-to (get now-effects id)]
+                                 (tune-chain ctx (get chains id) tuned-to)
+                                 (assoc-in chains [id :tail-ms] (ctau/effect-tail-ms tuned-to))))
+                             chains
+                             tuned)
+            ;; what the chains are brought to: a waiting one still has its
+            ;; decay, so the next frame looks at it again
+            brought  (reduce (fn [brought id]
+                               (assoc-in brought [id :reverb :decay] (get-in effects [id :reverb :decay])))
+                             now-effects
+                             (keys waiting))]
         (if (empty? again)
-          (swap! playing update voice assoc :effects now-effects :chains chains)
+          (swap! playing update voice assoc :effects brought :chains chains :waiting waiting)
           (let [[gone kept] ((juxt filter remove) #(contains? again (nth % 3)) sources)]
             (run! stop! gone)
             (run! disconnect-chain (keep #(get chains %) again))
@@ -953,7 +1017,8 @@
               (swap! playing update voice assoc
                      :sources (into (vec kept) more)
                      :chains chains
-                     :effects now-effects))))))))
+                     :effects brought
+                     :waiting waiting))))))))
 
 (defn follow!
   "Keep the sound of `timeline` with its picture, which shows `time` going
