@@ -22,6 +22,7 @@
    [app.common.types.tokens-lib :as ctob]
    [app.common.types.tokens-status :as ctos]
    [app.common.uuid :as uuid]
+   [app.main.data.changes :as dch]
    [app.main.data.workspace.tokens.propagation :as dwtp]
    [app.main.repo :as rp]
    [app.main.store :as st]
@@ -40,7 +41,8 @@
    [frontend-tests.helpers.state :as ths]
    [frontend-tests.helpers.wasm :as thw]
    [frontend-tests.tokens.helpers.state :as tohs]
-   [potok.v2.core :as ptk]))
+   [potok.v2.core :as ptk]
+   [promesa.core :as p]))
 
 (def ^:private plugin-id "00000000-0000-0000-0000-000000000000")
 
@@ -1518,25 +1520,85 @@
           stored              #(get-in (stored-timelines store context) [(cthi/id :board-a) :audio-clips clip-id])
           ^js clip            (first (.-audioClips timeline))
           ;; 4 s of a file: 0.25 at most in the 2 s the clip plays from 1 s, louder elsewhere
-          data                (js/Float32Array. (* 4 48000))]
+          data                (js/Float32Array. (* 4 48000))
+          emit                st/emit!
+          commits             (atom 0)]
       (dotimes [i (.-length data)]
         (aset data i (if (<= 48000 i (dec (* 3 48000))) 0.25 0.9)))
       (audio/remember! (:audio-id (stored)) #js {:duration 4 :length (.-length data) :sampleRate 48000
                                                  :numberOfChannels 1 :getChannelData (fn [_] data)})
       (thw/setup-wasm-mocks!)
-      (-> (.normalize clip)
-          (.then (fn [volume]
-                   (t/is (= 3.564 volume (:volume (stored))) "the part it plays peaks at 0.25: 0.891 / 0.25")))
-          (.then (fn []
-                   (set! (.-locked clip) true)
-                   (.normalize clip)))
-          (.then (fn [_] (t/is false "a locked clip is refused"))
-                 (fn [cause] (t/is (some? cause) "a locked clip is refused")))
-          (.catch (fn [cause] (t/is (nil? cause) (str cause))))
-          (.finally (fn []
-                      (audio/forget-all!)
-                      (thw/teardown-wasm-mocks!)
-                      (done)))))))
+      (mock/with-mocks
+        {st/emit! (fn [& events]
+                    (swap! commits + (count (filter dch/commit? events)))
+                    (apply emit events))}
+        (fn [done']
+          (-> (.normalize clip)
+              (.then (fn [volume]
+                       (t/is (= 3.564 volume (:volume (stored))) "the part it plays peaks at 0.25: 0.891 / 0.25")
+                       (t/is (= 1 @commits) "in one change: one undo step")))
+              (.then (fn []
+                       (set! (.-locked clip) true)
+                       (.normalize clip)))
+              (.then (fn [_] (t/is false "a locked clip is refused"))
+                     (fn [cause] (t/is (some? cause) "a locked clip is refused")))
+              (.catch (fn [cause] (t/is (nil? cause) (str cause))))
+              (.finally (fn []
+                          (audio/forget-all!)
+                          (thw/teardown-wasm-mocks!)
+                          (done')
+                          nil))))
+        done))))
+
+(t/deftest a-plugin-normalize-refuses-what-it-may-not-change
+  (t/async
+    done
+    (let [[file clip-id]      (audio-file-of)
+          [store ^js context] (setup file true)
+          ^js timeline        (motion/timeline-proxy plugin-id (:id file) (cthf/current-page-id file)
+                                                     (cthi/id :board-a))
+          stored              #(get-in (stored-timelines store context) [(cthi/id :board-a) :audio-clips clip-id])
+          ^js clip            (first (.-audioClips timeline))
+          before              (stored)
+          check               r/check-permission
+          ;; what the peak of its file is, once decoded (see `audio/clip-peak`)
+          peak*               (atom (fn [_] (p/resolved nil)))
+          ;; a peak of 0.5 once `meanwhile` has run, as its file decodes
+          decoding            (fn [meanwhile] (fn [_] (meanwhile) (p/resolved 0.5)))
+          refused             (fn [label pattern promise]
+                                (-> promise
+                                    (.then (fn [_] (t/is false label)))
+                                    (.catch (fn [cause] (t/is (re-find pattern (str cause)) label)))))]
+      (thw/setup-wasm-mocks!)
+      (mock/with-mocks
+        {audio/clip-peak (fn [clip] (@peak* clip))}
+        (fn [done']
+          (-> (refused "a file that does not load" #"could not be loaded" (.normalize clip))
+              (.then (fn []
+                       (reset! peak* (decoding #(set! (.-locked clip) true)))
+                       (refused "locked meanwhile" #"locked" (.normalize clip))))
+              (.then (fn []
+                       (set! (.-locked clip) false)
+                       (refused "without content:write" #"content:write"
+                                (with-redefs [r/check-permission (constantly false)]
+                                  (.normalize clip)))))
+              (.then (fn []
+                       (reset! peak* (decoding #(set! r/check-permission (constantly false))))
+                       (refused "content:write gone meanwhile" #"content:write" (.normalize clip))))
+              (.then (fn []
+                       (set! r/check-permission check)
+                       (t/is (= before (stored)) "its volume stays")
+                       (reset! peak* (decoding #(.remove clip)))
+                       (refused "deleted meanwhile" #"gone" (.normalize clip))))
+              (.then (fn []
+                       (t/is (nil? (stored)) "deleted")))
+              (.catch (fn [cause] (t/is (nil? cause) (str cause))))
+              (.finally (fn []
+                          (set! r/check-permission check)
+                          (thw/teardown-wasm-mocks!)
+                          (done')
+                          nil))))
+        done))))
 
 (t/deftest a-clip-plays-faster-or-slower
   (thw/with-wasm-mocks*

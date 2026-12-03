@@ -730,7 +730,17 @@
         (fn [code f]
           (if (:locked (locate))
             (u/not-valid plugin-id code "The clip is locked")
-            (write-timeline! plugin-id file-id page-id board-id code f)))]
+            (write-timeline! plugin-id file-id page-id board-id code f)))
+
+        ;; Why the clip takes no normalize now: gone, locked or on a page
+        ;; the plugin may not change; nil when it takes it.
+        normalize-refusal
+        (fn []
+          (let [clip (locate)]
+            (cond
+              (nil? clip)    "The clip is gone"
+              (:locked clip) "The clip is locked"
+              :else          (write-error plugin-id page-id))))]
 
     (obj/reify {:name "AudioClipProxy" :on-error (u/handle-error plugin-id)}
       :$plugin {:enumerable false :get (constantly plugin-id)}
@@ -906,27 +916,38 @@
              (update! :reverb #(-> (ctau/set-audio-clip-effects % id {:reverb nil})
                                    (ctau/set-audio-clip-effects id {:reverb reverb}))))))}
 
-      ;; As Normalize in the design tab: a promise of the volume it sets.
+      ;; As Normalize in the design tab: a promise of the volume it sets,
+      ;; refused before its file is decoded and after (the clip may have
+      ;; gone or been locked meanwhile), and when its file does not load.
       :normalize
       (fn []
         (js/Promise.
          (fn [resolve reject]
-           (let [clip (locate)]
-             (cond
-               (nil? clip)
-               (u/reject-not-valid reject :normalize "The clip is gone")
+           (let [clip   (locate)
+                 part   (juxt :audio-id :offset :duration :speed)
+                 refuse #(u/reject-not-valid reject :normalize %)]
+             (if-let [refusal (normalize-refusal)]
+               (refuse refusal)
+               (-> (audio/clip-peak clip)
+                   (p/then
+                    (fn [peak]
+                      (let [now (locate)]
+                        (cond
+                          (some? (normalize-refusal))
+                          (refuse (normalize-refusal))
 
-               (:locked clip)
-               (u/reject-not-valid reject :normalize "The clip is locked")
+                          (nil? peak)
+                          (refuse "The audio file could not be loaded")
 
-               :else
-               (-> (audio/load! clip)
-                   (p/then (fn [buffer]
-                             (let [peak   (audio/peak-in buffer (:offset clip) (* (:duration clip) (ctau/clip-speed clip)))
-                                   volume (ctau/normalized-volume peak)]
-                               (when (some? volume)
-                                 (update! :normalize #(ctau/set-audio-clip-volume % id volume)))
-                               (resolve (or (:volume (locate)) 1)))))
+                          :else
+                          ;; the part it plays now, when it changed meanwhile
+                          (p/then (if (= (part clip) (part now)) (p/resolved peak) (audio/clip-peak now))
+                                  (fn [peak]
+                                    (if (nil? peak)
+                                      (refuse "The audio file could not be loaded")
+                                      (do (when-let [volume (ctau/normalized-volume peak)]
+                                            (update! :normalize #(ctau/set-audio-clip-volume % id volume)))
+                                          (resolve (or (:volume (locate)) 1))))))))))
                    (p/catch reject)))))))
 
       :locked

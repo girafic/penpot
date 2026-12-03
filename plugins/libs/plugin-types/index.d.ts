@@ -6408,34 +6408,41 @@ export interface AudioClip {
   /**
    * Its echo, or null (the default) for none. Setting one takes the place
    * of the echo it had; values not given start from time 300, feedback
-   * 0.4 and mix 0.35, as turning it on in the design tab does.
+   * 0.4 and mix 0.35, as turning it on in the design tab does, so a part
+   * of one is enough.
    *
    * @example
    * ```js
    * clip.echo = { time: 350, feedback: 0.4, mix: 0.3 };
    * clip.echo = { ...clip.echo, mix: 0.5 };
+   * clip.echo = { mix: 0.5 };
    * clip.echo = null;
    * ```
    */
-  echo: AudioEcho | null;
+  get echo(): AudioEcho | null;
+  set echo(value: Partial<AudioEcho> | null);
 
   /**
    * Its reverb, or null (the default) for none. Setting one takes the
    * place of the reverb it had; values not given start from decay 1.5 and
-   * mix 0.3.
+   * mix 0.3, so a part of one is enough.
    *
    * @example
    * ```js
    * clip.reverb = { decay: 2.5, mix: 0.35 };
+   * clip.reverb = { decay: 4 };
    * ```
    */
-  reverb: AudioReverb | null;
+  get reverb(): AudioReverb | null;
+  set reverb(value: Partial<AudioReverb> | null);
 
   /**
    * Sets its volume so the loudest sample of the part of its file it plays
    * sounds at -1 dB (at most 4, see `volume`), as Normalize in the design
    * tab does; its fades and effects do not count. The file is loaded
-   * first. A silent clip keeps its volume. Rejects for a locked clip.
+   * first. A silent clip keeps its volume. Rejects when the clip is gone
+   * or locked, or the plugin may not change the page, before the file is
+   * loaded and after, and when the file does not load.
    * @return A promise of its volume afterwards.
    *
    * @example
