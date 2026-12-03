@@ -4729,7 +4729,9 @@ export interface Timeline {
    * wiggles it has that shake the same rows (the wiggle of the position
    * shakes x and y); with `properties`, only the wiggles of those rows. A
    * wiggle that shakes a span of the timeline moves with `start` and
-   * `stagger`. A layer whose only animation is a wiggle copies too.
+   * `stagger`. A layer whose only animation is a wiggle copies too. The
+   * timeline of a target grows to fit what it gets, the spans of its
+   * wiggles too.
    * Keyframes of a fill, stroke, shadow, blur or corner radius a target does
    * not have are left out. So are targets outside any board, and `shape`
    * itself. One undo step undoes it all.
@@ -5032,8 +5034,9 @@ export interface Timeline {
    * unless given another `seed`. A wiggle takes the place of those that
    * shake one of its rows, so no row shakes twice: the position shakes `x`
    * and `y`, so wiggling `position` replaces a wiggle of `x`, and wiggling
-   * `x` replaces a wiggle of the position (`y` then shakes no more). On a layer riding a path (see
-   * `setPathFollow`), a wiggle of its position shakes it around the path.
+   * `x` replaces a wiggle of the position (`y` then shakes no more). On a
+   * layer riding a path (see `setPathFollow`), a wiggle of its position
+   * shakes it around the path.
    * @param shape The board or a layer inside it.
    * @param wiggle The property, how often and how much it shakes.
    *
@@ -6048,8 +6051,11 @@ export interface CopyAnimationOptions {
 
   /**
    * When the copy starts on the targets, in milliseconds: its first
-   * keyframe or preset animation lands there. By default it keeps the
-   * timing of the shape.
+   * keyframe or preset animation lands there, or, for a copy of wiggles
+   * alone, the start of its first wiggle that shakes a span of the
+   * timeline. The rest keeps its distance. A wiggle never shakes before
+   * 0: a span that would start earlier starts at 0, and one that would
+   * end by then is left out. By default it keeps the timing of the shape.
    */
   start?: number;
 
