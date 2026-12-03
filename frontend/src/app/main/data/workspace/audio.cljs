@@ -25,7 +25,7 @@
    [app.main.data.workspace.modifiers :as dwmo]
    [app.util.audio :as audio]
    [app.util.clipboard :as clipboard]
-   [app.util.i18n :refer [tr]]
+   [app.util.i18n :as i18n :refer [tr]]
    [beicon.v2.core :as rx]
    [cuerdas.core :as str]
    [potok.v2.core :as ptk]
@@ -694,22 +694,13 @@
   (edit-clips (fn [timeline]
                 (reduce #(ctau/apply-effect-preset %1 %2 preset-id) timeline ids))))
 
-(defn- clip-peak
-  "A promise of `[clip-id peak]`, the loudest sample of the part of its
-  file `clip` plays, once decoded; of nil when its file does not load."
-  [clip]
-  (-> (audio/load! clip)
-      (p/then (fn [buffer]
-                [(:id clip)
-                 (audio/peak-in buffer (:offset clip) (* (:duration clip) (ctau/clip-speed clip)))]))
-      (p/catch (constantly nil))))
-
 (defn normalize-clips
   "Set the volume of each of the clips `ids` of the timeline in the dock
   so the loudest sample of the part of its file it plays sounds at -1
   dBFS (see `ctau/normalized-volume`), once their files are decoded, in
-  one undo step. Its fades and effects do not count. A locked clip, a
-  silent one and one whose file does not load keep their volume."
+  one undo step. Its fades and effects do not count. A locked clip and a
+  silent one keep their volume, and so does one whose file does not
+  load, which a notice tells."
   [ids]
   (ptk/reify ::normalize-clips
     ptk/WatchEvent
@@ -718,16 +709,22 @@
             clips    (into [] (comp (keep #(ctau/get-audio-clip timeline %)) (remove :locked)) ids)]
         (if (empty? clips)
           (rx/empty)
-          (->> (rx/from (p/all (map clip-peak clips)))
-               (rx/map (fn [peaks]
-                         (edit-clips
-                          (fn [timeline]
-                            (reduce (fn [timeline [id peak]]
-                                      (if-let [volume (ctau/normalized-volume peak)]
-                                        (ctau/set-audio-clip-volume timeline id volume)
-                                        timeline))
-                                    timeline
-                                    (remove nil? peaks))))))))))))
+          (->> (rx/from (p/all (map audio/clip-peak clips)))
+               (rx/mapcat
+                (fn [peaks]
+                  (let [volumes (into {}
+                                      (keep (fn [[clip peak]]
+                                              (when-let [volume (some-> peak ctau/normalized-volume)]
+                                                [(:id clip) volume])))
+                                      (map vector clips peaks))
+                        failed  (count (filter nil? peaks))]
+                    (rx/concat
+                     (if (seq volumes)
+                       (rx/of (edit-clips #(reduce-kv ctau/set-audio-clip-volume % volumes)))
+                       (rx/empty))
+                     (if (pos? failed)
+                       (rx/of (ntf/warn (tr "workspace.animation.audio-normalize-failed" (i18n/c failed))))
+                       (rx/empty))))))))))))
 
 (defn toggle-clip-locked
   "Lock the clip `clip-id` or unlock it: the one change a locked clip

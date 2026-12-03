@@ -96,6 +96,83 @@
         (t/is (.-checked (checkbox document :reverb)) "all locked: theirs show")
         (t/is (.-disabled (checkbox document :reverb)) "and take no change"))))))
 
+(defn- accessible-name
+  "The name of the number field `input`: the label of the tooltip it is
+  labelled by (see `input-field*`)."
+  [^js input]
+  (some-> (.getAttribute input "aria-labelledby")
+          (as-> id (.getElementById (.-ownerDocument input) id))
+          (.getAttribute "aria-label")))
+
+(defn- field
+  "The number field named `label`."
+  [document label]
+  (some #(when (= label (accessible-name %)) %)
+        (array-seq (.querySelectorAll document "input[inputmode=decimal]"))))
+
+(defn- unit
+  "The unit the number field `input` shows its value in."
+  [input]
+  (.-textContent (.closest input "[class*=effect-value]")))
+
+(t/deftest ^:async the-fields-show-the-values-in-their-units
+  (let [a     (clip :pan 0.25 :low-cut 120 :compressor 0.5
+                    :echo {:time 200 :feedback 0.4 :mix 0.35} :reverb {:decay 1 :mix 0.3})
+        calls (atom [])]
+    (await
+     (render-with
+      [a] calls
+      (fn [document window]
+        (let [names (mapv accessible-name (array-seq (.querySelectorAll document "input[inputmode=decimal]")))]
+          (t/is (= (count names) (count (set names))) (str "each field a name of its own: " names)))
+        (doseq [[label value in] [[(tr "workspace.animation.audio-pan-hint") "25" ""]
+                                  [(tr "workspace.animation.audio-low-cut") "120" "Hz"]
+                                  [(tr "workspace.animation.audio-compressor") "50" "%"]
+                                  [(tr "workspace.animation.audio-echo-time") "200" "ms"]
+                                  [(tr "workspace.animation.audio-echo-feedback") "40" "%"]
+                                  [(tr "workspace.animation.audio-echo-amount") "35" "%"]
+                                  [(tr "workspace.animation.audio-reverb-decay") "1" "s"]
+                                  [(tr "workspace.animation.audio-reverb-amount") "30" "%"]]]
+          (let [input (field document label)]
+            (t/is (some? input) label)
+            (when input
+              (t/is (= [value in] [(.-value input) (unit input)]) label)
+              ;; focused first, as a key reaches it: React's input
+              ;; events in jsdom follow the focused field, through the
+              ;; old `attachEvent` of a browser without input events
+              (set! (.-attachEvent input) (fn [_ _]))
+              (set! (.-detachEvent input) (fn [_ _]))
+              (thd/act #(.focus input))
+              (thd/key-down! window input "ArrowUp")))))))
+    (t/is (= [[:effects #{(:id a)} {:pan 0.3}]
+              [:effects #{(:id a)} {:low-cut 130}]
+              [:effects #{(:id a)} {:compressor 0.55}]
+              [:effects #{(:id a)} {:echo {:time 210}}]
+              [:effects #{(:id a)} {:echo {:feedback 0.45}}]
+              [:effects #{(:id a)} {:echo {:mix 0.4}}]
+              [:effects #{(:id a)} {:reverb {:decay 1.1}}]
+              [:effects #{(:id a)} {:reverb {:mix 0.35}}]]
+             @calls)
+          "a step up of each, as the effect it gives")))
+
+(t/deftest ^:async a-preset-applies-and-keeps-the-focus
+  (let [a     (clip :echo {:time 200})
+        calls (atom [])]
+    (await
+     (render-with
+      [a] calls
+      (fn [document window]
+        (let [select #(.querySelector document "[class*=effect-preset] [role=combobox]")]
+          (thd/click! window (select))
+          (let [hall (some #(when (= (tr "workspace.animation.audio-preset-hall") (.-textContent %)) %)
+                           (array-seq (.querySelectorAll document "[role=option]")))]
+            (t/is (some? hall) "the presets offered")
+            (thd/click! window hall))
+          (t/is (identical? (select) (.-activeElement document)) "the focus on the select again")
+          (t/is (= (tr "workspace.animation.audio-preset-choose") (.-textContent (select)))
+                "which shows the prompt again")))))
+    (t/is (= [[:preset #{(:id a)} :hall]] @calls))))
+
 (def ^:private empty-design-options*
   @#'app.main.ui.workspace.sidebar.options/empty-design-options*)
 

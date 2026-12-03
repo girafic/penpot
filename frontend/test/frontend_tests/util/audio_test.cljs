@@ -304,6 +304,19 @@
     (t/is (= 0.5 (audio/peak-in buffer 0 100)) "only the part")
     (t/is (= 0 (audio/peak-in buffer 600 300)) "a silent part")))
 
+(t/deftest ^:async the-peak-of-a-clip
+  (let [audio-id (uuid/next)
+        ^js file (fake-buffer 1 96000 48000)]
+    (aset (.getChannelData file 0) 100 0.9)
+    (aset (.getChannelData file 0) 60000 -0.5)
+    (audio/remember! audio-id file)
+    (t/is (= 0.5 (await (audio/clip-peak {:audio-id audio-id :offset 1000 :duration 500 :speed 2})))
+          "of the part it plays, at its speed: 1 s of the file from 1 s")
+    (t/is (nil? (await (audio/clip-peak {:audio-id (uuid/next) :offset 0 :duration 1000
+                                         :source-duration (inc ctau/max-audio-duration)})))
+          "none when its file does not load")
+    (audio/forget-all!)))
+
 (t/deftest decoding-takes-no-audio-context
   (t/async
     done

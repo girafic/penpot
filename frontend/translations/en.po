@@ -8306,6 +8306,12 @@ msgstr "Repeats: how loud each echo comes back"
 msgid "workspace.animation.audio-amount"
 msgstr "Amount"
 
+msgid "workspace.animation.audio-echo-amount"
+msgstr "Echo amount"
+
+msgid "workspace.animation.audio-reverb-amount"
+msgstr "Reverb amount"
+
 msgid "workspace.animation.audio-echo-time-short"
 msgstr "Time"
 
@@ -8326,6 +8332,11 @@ msgstr "Normalize"
 
 msgid "workspace.animation.audio-normalize-hint"
 msgstr "Set the volume so the loudest moment of each clip plays at -1 dB"
+
+msgid "workspace.animation.audio-normalize-failed"
+msgid_plural "workspace.animation.audio-normalize-failed"
+msgstr[0] "The audio file of 1 clip could not be loaded: it keeps its volume"
+msgstr[1] "The audio files of %s clips could not be loaded: they keep their volume"
 
 msgid "workspace.animation.add-audio"
 msgstr "Add audio"

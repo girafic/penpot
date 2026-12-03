@@ -25,13 +25,14 @@
    [app.main.repo :as rp]
    [app.util.audio :as audio]
    [app.util.clipboard :as clipboard]
-   [app.util.i18n :refer [tr]]
+   [app.util.i18n :as i18n :refer [tr]]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.mock :as mock]
    [frontend-tests.helpers.pages :as thp]
    [frontend-tests.helpers.state :as ths]
-   [potok.v2.core :as ptk]))
+   [potok.v2.core :as ptk]
+   [promesa.core :as p]))
 
 (t/use-fixtures :each
   {:before (fn []
@@ -955,6 +956,46 @@
          (t/is (= [3.564 0.5 nil] (volumes state))
                "the part it plays peaks at 0.25: 0.891 / 0.25; a silent clip and a locked one stay"))
        (after commit-of-clips?)))))
+
+(t/deftest normalizing-says-when-a-file-did-not-load
+  (t/async
+    done
+    (let [[[a b] file] (with-clips {:lane 0} {:lane 1 :volume 0.5})
+          store        (store-of file)
+          volumes      #(mapv :volume (ctau/audio-clips (timeline-of % :board-a)))]
+      (mock/with-mocks
+        ;; the file of b does not load
+        {audio/clip-peak (fn [clip] (p/resolved (when (= (:id a) (:id clip)) 0.5)))}
+        (fn [done']
+          (ths/run-store
+           store done'
+           [(dwa/set-active-board (cthi/id :board-a))
+            (dwaa/normalize-clips (map :id [a b]))]
+           (fn [state]
+             (t/is (= [1.782 0.5] (volumes state)) "the clip whose file loaded; the other keeps its volume")
+             (t/is (= (tr "workspace.animation.audio-normalize-failed" (i18n/c 1)) (toast state))))
+           (after #(= :app.main.data.notifications/show (ptk/type %)))))
+        done))))
+
+(t/deftest a-drag-on-an-effect-is-one-undo
+  (t/async
+    done
+    (let [[[a] file] (with-clips {:lane 0 :echo {:time 200}})
+          undo       (js/Symbol)
+          mix        #(:mix (:echo (first (ctau/audio-clips (timeline-of % :board-a)))))]
+      ;; the number fields start and commit a transaction of their own
+      ;; around a drag (see `numeric-input*`)
+      (run-clip-edits
+       done file
+       [(dwu/start-undo-transaction undo)
+        (dwaa/set-clips-effects [(:id a)] {:echo {:mix 0.4}})
+        (dwaa/set-clips-effects [(:id a)] {:echo {:mix 0.45}})
+        (dwaa/set-clips-effects [(:id a)] {:echo {:mix 0.5}})
+        (dwu/commit-undo-transaction undo)]
+       (fn [state]
+         (t/is (= 0.5 (mix state))))
+       (fn [state]
+         (t/is (= 0.35 (mix state)) "one undo"))))))
 
 (t/deftest a-clip-is-deleted
   (t/async

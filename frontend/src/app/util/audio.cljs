@@ -295,6 +295,15 @@
                                         @stage)))))
        loading))))
 
+(defn clip-peak
+  "A promise of the loudest sample (0 to 1) of the part of its file `clip`
+  plays (see `peak-in`), once decoded (see `load!`); of nil when its file
+  does not load."
+  [clip]
+  (-> (load! clip)
+      (p/then #(peak-in % (:offset clip) (* (:duration clip) (ctau/clip-speed clip))))
+      (p/catch (constantly nil))))
+
 ;; EFFECTS
 ;;
 ;; The effects of a clip (see `ctau/effect-keys`) are a chain of nodes

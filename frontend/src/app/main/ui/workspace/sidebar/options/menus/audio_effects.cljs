@@ -18,7 +18,6 @@
    [app.common.math :as mth]
    [app.common.types.audio-clip :as ctau]
    [app.main.data.workspace.audio :as dwaa]
-   [app.main.data.workspace.undo :as dwu]
    [app.main.store :as st]
    [app.main.ui.components.title-bar :refer [title-bar*]]
    [app.main.ui.ds.buttons.button :refer [button*]]
@@ -50,29 +49,12 @@
       (first values)
       :multiple)))
 
-(defn- use-drag-undo
-  "`[on-start on-end]` of a drag on a number field: one undo step for all
-  the changes it makes."
-  []
-  (let [undo-ref (mf/use-ref nil)
-        on-start (mf/use-fn
-                  (fn []
-                    (let [undo-id (js/Symbol)]
-                      (mf/set-ref-val! undo-ref undo-id)
-                      (st/emit! (dwu/start-undo-transaction undo-id)))))
-        on-end   (mf/use-fn
-                  (fn []
-                    (when-let [undo-id (mf/ref-val undo-ref)]
-                      (mf/set-ref-val! undo-ref nil)
-                      (st/emit! (dwu/commit-undo-transaction undo-id)))))]
-    [on-start on-end]))
-
 (mf/defc effect-field*
   "A number field of the `effect` of the clips `with` (the ones that have
   it): its value shown by `display` (mixed when it differs), a change
   `parse`d into the effect given to them."
   {::mf/private true}
-  [{:keys [with effect display parse property text-icon min max step disabled on-change-start on-change-end]}]
+  [{:keys [with effect display parse property text-icon min max step disabled]}]
   (let [ids (mf/with-memo [with] (mapv :id with))
 
         on-change
@@ -89,8 +71,6 @@
                         :step step
                         :value (shared with display)
                         :disabled disabled
-                        :on-change-start on-change-start
-                        :on-change-end on-change-end
                         :on-change on-change}]))
 
 (mf/defc effect-toggle*
@@ -144,11 +124,12 @@
         shown     (if locked? clips editable)
         ids       (mf/with-memo [editable] (mapv :id editable))
         with      (fn [key] (filterv #(some? (get % key)) shown))
-        [on-change-start on-change-end] (use-drag-undo)
 
-        ;; a preset picked applies at once: the field shows the prompt again
+        ;; a preset picked applies at once: the field shows the prompt
+        ;; again, a new one, which takes the focus of the one before
         preset-key* (mf/use-state 0)
         preset-key  (deref preset-key*)
+        preset-ref  (mf/use-ref nil)
         presets     (mf/with-memo []
                       (into [{:id "choose" :label (tr "workspace.animation.audio-preset-choose")}]
                             (map (fn [{:keys [id]}] {:id (name id) :label (preset-label id)}))
@@ -174,11 +155,16 @@
          (mf/deps ids)
          #(st/emit! (dwaa/normalize-clips ids)))
 
-        field-props (mf/props {:disabled locked?
-                               :on-change-start on-change-start
-                               :on-change-end on-change-end})
+        ;; a drag on a field is one undo step: the field's own
+        field-props (mf/props {:disabled locked?})
         echoes      (with :echo)
         reverbs     (with :reverb)]
+
+    (mf/with-effect [preset-key]
+      (when (pos? preset-key)
+        (some-> (mf/ref-val preset-ref)
+                (.querySelector "[role=combobox]")
+                (.focus))))
 
     [:div {:class (stl/css :audio-effects)}
      [:div {:class (stl/css :effects-title)}
@@ -189,7 +175,7 @@
      (when open?
        [:*
         [:div {:class (stl/css :effect-row)}
-         [:div {:class (stl/css :effect-preset)}
+         [:div {:class (stl/css :effect-preset) :ref preset-ref}
           [:> select* {:key preset-key
                        :options presets
                        :default-selected "choose"
@@ -258,7 +244,7 @@
             [:> effect-field* (mf/spread-props field-props
                                                {:with echoes :effect :echo :display (comp effect-mix :echo)
                                                 :parse #(hash-map :mix (fraction %))
-                                                :property (tr "workspace.animation.audio-amount")
+                                                :property (tr "workspace.animation.audio-echo-amount")
                                                 :text-icon "%" :min 0 :max 100 :step 5})]]])
 
         [:div {:class (stl/css :effect-row)}
@@ -276,7 +262,7 @@
             [:> effect-field* (mf/spread-props field-props
                                                {:with reverbs :effect :reverb :display (comp effect-mix :reverb)
                                                 :parse #(hash-map :mix (fraction %))
-                                                :property (tr "workspace.animation.audio-amount")
+                                                :property (tr "workspace.animation.audio-reverb-amount")
                                                 :text-icon "%" :min 0 :max 100 :step 5})]]])
 
         [:div {:class (stl/css :effect-row)}
