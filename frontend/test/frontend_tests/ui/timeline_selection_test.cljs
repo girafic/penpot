@@ -419,7 +419,10 @@
           "a later press it does not take clears it: a release that never came (Cmd held on macOS)")
     (t/is (tlk/swallow-release? (tlk/note-press #{} (press "P" "KeyP") true) (press "p" "KeyP"))
           "by the physical key: Shift let go first")
-    (t/is (not (tlk/swallow-release? taken (press "ArrowLeft" "ArrowLeft"))) "another key's release")))
+    (t/is (not (tlk/swallow-release? taken (press "ArrowLeft" "ArrowLeft"))) "another key's release")
+    (t/is (= #{} (tlk/note-release taken right)) "its release forgets it")
+    (t/is (= taken (tlk/note-press taken (press "Meta" "MetaLeft") false))
+          "a press of another key it does not take keeps it: a chord held")))
 
 (t/deftest leaving-the-dock-lets-go-of-its-focus-but-in-a-text-field
   (thd/with-dom

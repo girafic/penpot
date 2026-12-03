@@ -3739,24 +3739,24 @@
       (when (some? timeline)
         (let [taken (volatile! #{})]
           (letfn [(on-key [^js event]
-                    (let [native (.getBrowserEvent event)]
-                      ;; every press decides again whether its release
-                      ;; is the dock's
-                      (vswap! taken tlk/note-press native
-                              (case (tlk/window-key-route native {:menu-open? (mf/ref-val menu-open-ref)
-                                                                  :focus-in-dock? (focus-in? (mf/ref-val dock-ref))
-                                                                  :over? (mf/ref-val pointer-over-ref)
-                                                                  :modal? (modal-open? @st/state)})
-                                :swallow (do (dom/prevent-default native)
-                                             (dom/stop-propagation native)
-                                             false)
-                                :dock    (do ((mf/ref-val on-key-down-ref) native)
-                                             (.-defaultPrevented native))
-                                false))))
+                    (let [native (.getBrowserEvent event)
+                          took?  (case (tlk/window-key-route native {:menu-open? (mf/ref-val menu-open-ref)
+                                                                     :focus-in-dock? (focus-in? (mf/ref-val dock-ref))
+                                                                     :over? (mf/ref-val pointer-over-ref)
+                                                                     :modal? (modal-open? @st/state)})
+                                   :swallow (do (dom/prevent-default native)
+                                                (dom/stop-propagation native)
+                                                false)
+                                   :dock    (do ((mf/ref-val on-key-down-ref) native)
+                                                (.-defaultPrevented native))
+                                   false)]
+                      ;; every press decides again whether its release is
+                      ;; the dock's
+                      (vswap! taken tlk/note-press native took?)))
                   (on-key-up [^js event]
                     (let [native (.getBrowserEvent event)]
                       (when (tlk/swallow-release? @taken native)
-                        (vswap! taken disj (.-code native))
+                        (vswap! taken tlk/note-release native)
                         (dom/prevent-default native)
                         (dom/stop-propagation native))))
                   ;; a release missed while the window had no focus

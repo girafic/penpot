@@ -134,6 +134,12 @@
   [taken ^js event]
   (contains? taken (.-code event)))
 
+(defn note-release
+  "The keys the dock took (see `note-press`) after the release `event` of
+  one of them."
+  [taken ^js event]
+  (disj taken (.-code event)))
+
 (defn paste-to-dock?
   "Whether a paste `event` goes to the timeline dock (see `window-key?`):
   the pointer over it or the focus in it, no modal open, the target not

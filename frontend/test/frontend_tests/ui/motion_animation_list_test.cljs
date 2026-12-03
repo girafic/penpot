@@ -5,9 +5,11 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns frontend-tests.ui.motion-animation-list-test
-  "An item of the Animations list of the Design tab stays the same
-  element when its lock is toggled, so an open item stays open; locked,
-  its grip takes no drag."
+  "An item of the Animations list of the Design tab (`sortable-animation*`)
+  stays the same element when its lock is toggled, so an open item stays
+  open; locked, its grip takes no drag. That the list renders every item
+  through it, locked or not, the probe `menus.mjs` checks in the
+  workspace (unlocking an open item keeps it open)."
   (:require
    [app.common.uuid :as uuid]
    [app.main.ui.workspace.sidebar.options.menus.motion]
@@ -32,7 +34,8 @@
                                                            :children (mf/element counter*)})
             item     #(.querySelector document "[class*=sortable-animation]")
             counter  #(.querySelector document "[data-counter]")
-            grip     #(.-firstElementChild (item))]
+            ;; what `use-sortable` marks, whatever the markup of the grip
+            grip     #(.querySelector (item) "[draggable]")]
         (thd/render! root (el false))
         (thd/click! window (counter))
         (let [before (item)]
@@ -45,4 +48,6 @@
           (t/is (= "false" (.getAttribute (grip) "draggable")) "its grip takes no drag")
           (thd/render! root (el false))
           (t/is (identical? before (item)) "unlocked again, still the same")
-          (t/is (= "1" (.-textContent (counter)))))))))
+          (t/is (= "1" (.-textContent (counter))))
+          (t/is (not (re-find #"locked" (.-className (item)))))
+          (t/is (= "true" (.getAttribute (grip) "draggable")) "its grip drags again"))))))
