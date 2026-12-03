@@ -253,11 +253,11 @@
 ;; KEYS OF THE DOCK
 
 (defn- key-event
-  "A key event of `key`, with Cmd and Ctrl (whichever the platform takes)
-  when `mod?`, Ctrl alone when `ctrl?`, Shift or Alt when given, on
-  `target` when given."
-  [key & {:keys [mod? ctrl? shift? alt? target]}]
-  #js {:key key :metaKey (boolean mod?) :ctrlKey (boolean (or mod? ctrl?))
+  "A key event of `key` (of the physical key `code` when given), with Cmd
+  and Ctrl (whichever the platform takes) when `mod?`, Ctrl alone when
+  `ctrl?`, Shift or Alt when given, on `target` when given."
+  [key & {:keys [code mod? ctrl? shift? alt? target]}]
+  #js {:key key :code code :metaKey (boolean mod?) :ctrlKey (boolean (or mod? ctrl?))
        :shiftKey (boolean shift?) :altKey (boolean alt?) :target target})
 
 (t/deftest the-keys-of-a-selected-clip-come-first
@@ -408,6 +408,18 @@
           (t/is (not (tlk/paste-to-dock? #js {:target plain} (assoc over :modal? true))))
           (t/is (not (tlk/paste-to-dock? #js {:target in-modal} over)) "into a dialog")
           (t/is (tlk/paste-to-dock? #js {:target closed} over) "a closed select keeps no paste"))))))
+
+(t/deftest the-dock-keeps-the-release-of-the-keys-it-took
+  (let [press   #(key-event %1 :code %2)
+        right   (press "ArrowRight" "ArrowRight")
+        taken   (tlk/note-press #{} right true)]
+    (t/is (tlk/swallow-release? taken right) "a press the dock took: its release too")
+    (t/is (not (tlk/swallow-release? #{} right)) "one it did not take: the page has it")
+    (t/is (= #{} (tlk/note-press taken right false))
+          "a later press it does not take clears it: a release that never came (Cmd held on macOS)")
+    (t/is (tlk/swallow-release? (tlk/note-press #{} (press "P" "KeyP") true) (press "p" "KeyP"))
+          "by the physical key: Shift let go first")
+    (t/is (not (tlk/swallow-release? taken (press "ArrowLeft" "ArrowLeft"))) "another key's release")))
 
 (t/deftest leaving-the-dock-lets-go-of-its-focus-but-in-a-text-field
   (thd/with-dom

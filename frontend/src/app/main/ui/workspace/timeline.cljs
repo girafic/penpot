@@ -3728,8 +3728,8 @@
     ;; with no click into it first, as in Blender; Home and End wherever it
     ;; is. Capture runs before the workspace shortcuts, which then hear
     ;; nothing of the keys the dock takes (see `dock-key-action`). With
-    ;; the focus in the dock its own handler has them; menus, selects,
-    ;; open selects, dialogs and the easing popover keep theirs (see
+    ;; the focus in the dock its own handler has them; menus, open
+    ;; selects, dialogs and the easing popover keep theirs (see
     ;; `tlk/window-key-route`), but Delete in the dock's own menu deletes
     ;; nothing. One listener while a timeline shows, reading the handler of
     ;; the dock as it is now. A key the dock took keeps its release from
@@ -3740,20 +3740,23 @@
         (let [taken (volatile! #{})]
           (letfn [(on-key [^js event]
                     (let [native (.getBrowserEvent event)]
-                      (case (tlk/window-key-route native {:menu-open? (mf/ref-val menu-open-ref)
-                                                          :focus-in-dock? (focus-in? (mf/ref-val dock-ref))
-                                                          :over? (mf/ref-val pointer-over-ref)
-                                                          :modal? (modal-open? @st/state)})
-                        :swallow (do (dom/prevent-default native)
-                                     (dom/stop-propagation native))
-                        :dock    (do ((mf/ref-val on-key-down-ref) native)
-                                     (when (.-defaultPrevented native)
-                                       (vswap! taken conj (.-key native))))
-                        nil)))
+                      ;; every press decides again whether its release
+                      ;; is the dock's
+                      (vswap! taken tlk/note-press native
+                              (case (tlk/window-key-route native {:menu-open? (mf/ref-val menu-open-ref)
+                                                                  :focus-in-dock? (focus-in? (mf/ref-val dock-ref))
+                                                                  :over? (mf/ref-val pointer-over-ref)
+                                                                  :modal? (modal-open? @st/state)})
+                                :swallow (do (dom/prevent-default native)
+                                             (dom/stop-propagation native)
+                                             false)
+                                :dock    (do ((mf/ref-val on-key-down-ref) native)
+                                             (.-defaultPrevented native))
+                                false))))
                   (on-key-up [^js event]
                     (let [native (.getBrowserEvent event)]
-                      (when (contains? @taken (.-key native))
-                        (vswap! taken disj (.-key native))
+                      (when (tlk/swallow-release? @taken native)
+                        (vswap! taken disj (.-code native))
                         (dom/prevent-default native)
                         (dom/stop-propagation native))))
                   ;; a release missed while the window had no focus

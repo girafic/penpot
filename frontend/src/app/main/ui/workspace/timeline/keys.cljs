@@ -116,8 +116,23 @@
   [^js event {:keys [modal?]}]
   (and (plain-space? event)
        (not modal?)
-       (not (target-within? (if (fn? (.-getBrowserEvent event)) (.getBrowserEvent event) event)
-                            own-widgets))))
+       (not (target-within? event own-widgets))))
+
+(defn note-press
+  "The keys the dock took (`taken`, by `KeyboardEvent.code`, the physical
+  key, the same on its release whatever Shift does) after the press
+  `event`: with it when the dock took it (`took?`), else without it, so
+  that a release that never came (one with Cmd held on macOS) swallows
+  no later one (see `swallow-release?`)."
+  [taken ^js event took?]
+  ((if took? conj disj) taken (.-code event)))
+
+(defn swallow-release?
+  "Whether the release `event` is of a key the dock took (see
+  `note-press`), which the page then hears nothing of: a select that kept
+  the focus changes on the release of an arrow."
+  [taken ^js event]
+  (contains? taken (.-code event)))
 
 (defn paste-to-dock?
   "Whether a paste `event` goes to the timeline dock (see `window-key?`):
