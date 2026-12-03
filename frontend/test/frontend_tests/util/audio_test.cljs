@@ -600,6 +600,42 @@
     (t/is (= 1 (off log "delay")) "and not again")
     (audio/use-context! nil)))
 
+(t/deftest a-tuned-echo-rings-out-for-its-new-tail
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        ;; a long loop: the sound goes on being scheduled, the clip plays once
+        tl    (fn [feedback]
+                (-> (cta/make-timeline {:board-id (uuid/next) :duration 30000 :playback :loop})
+                    (with-clip song :duration 500 :echo {:time 300 :feedback feedback :mix 0.5})))
+        tune  (fn [tl feedback]
+                (ctau/set-audio-clip-effects tl (-> tl :audio-clips keys first) {:echo {:feedback feedback}}))
+        play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (t/testing "a longer tail"
+      ;; 1.8 s at a feedback of 0.2, 9.6 s at 0.8, after the end at 10.5 s
+      (let [tl    (tl 0.2)
+            tuned (tune tl 0.8)]
+        (play tl 10.0 0)
+        (play tuned 10.6 600)
+        (play tuned 12.6 2600)
+        (t/is (= 0 (off log "delay")) "it rings on past its old tail")
+        (play tuned 16.6 6600)
+        (t/is (= 0 (off log "delay")))
+        (play tuned 20.6 10600)
+        (t/is (= 1 (off log "delay")) "let go once its new tail has died away")))
+    (t/testing "a shorter tail"
+      (audio/stop-all!)
+      (reset! log [])
+      (let [tl    (tl 0.8)
+            tuned (tune tl 0)]
+        (play tl 10.0 0)
+        (play tuned 10.6 600)
+        (play tuned 12.6 2600)
+        (t/is (= 1 (off log "delay")) "let go once its single echo has died away")))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
 (defn- glides [log] (filterv #(= :glide (first %)) @log))
 
 (defn- chain-nodes

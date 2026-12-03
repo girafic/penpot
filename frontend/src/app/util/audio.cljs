@@ -819,11 +819,11 @@
   the time of the context, never before it (the audible time is behind
   it, before 0 as the context starts). A part of a clip with effects
   goes into the chain of its clip among `chains` (clip id -> chain, see
-  `make-effect-chain`), made with its first part and kept `:until` the
-  last one has ended and rung out (s of the context). `{:sources
-  :chains}`: the `[source gain end clip-id]` of each part, its end in
-  seconds of the context (a part that fails is left out), and `chains`
-  with those of these parts."
+  `make-effect-chain`), made with its first part, which holds the
+  `:end` of the last one (s of the context) and is kept until that has
+  rung out (see `rung-out?`). `{:sources :chains}`: the `[source gain
+  end clip-id]` of each part, its end in seconds of the context (a part
+  that fails is left out), and `chains` with those of these parts."
   [^js ctx timeline origin elapsed from to chains]
   (let [current (.-currentTime ctx)
         clips   (:audio-clips timeline)
@@ -835,9 +835,8 @@
                   (if-let [chain (or (get @chains clip-id)
                                      (when (some? effects)
                                        (make-effect-chain ctx effects (.-destination ctx))))]
-                    (let [until (+ end (/ (:tail-ms chain) 1000))]
-                      (vswap! chains assoc clip-id (update chain :until #(max (or % 0) until)))
-                      (:input chain))
+                    (do (vswap! chains assoc clip-id (update chain :end #(max (or % 0) end)))
+                        (:input chain))
                     (.-destination ctx)))
         sources
         (into []
@@ -870,6 +869,13 @@
                                 nil)))))))
               (cta/audio-plan timeline from (- to from)))]
     {:sources sources :chains @chains}))
+
+(defn- rung-out?
+  "Whether `chain` (see `schedule!`) has nothing more to sound at `current`
+  s of the context: its last part has ended and its effects have rung
+  out, for as long as they ring now (see `follow-effects`)."
+  [{:keys [end tail-ms]} current]
+  (< (+ end (/ tail-ms 1000)) current))
 
 (defn- start!
   "Play with `voice` the sound of `timeline` from the audible time `now`,
@@ -923,15 +929,21 @@
                                   (if (contains? chains id)
                                     (not= (chain-shape (get effects id)) (chain-shape (get now-effects id)))
                                     (some? (get now-effects id)))))
-                        ids)]
-        (doseq [id    ids
-                :let  [chain (get chains id)]
-                :when (and (some? chain)
-                           (not (contains? again id))
-                           (not= (get effects id) (get now-effects id)))]
-          (tune-chain ctx chain (get now-effects id)))
+                        ids)
+            tuned (filterv (fn [id]
+                             (and (contains? chains id)
+                                  (not (contains? again id))
+                                  (not= (get effects id) (get now-effects id))))
+                           ids)
+            ;; a tuned echo rings on as long as it does now
+            chains (reduce (fn [chains id]
+                             (let [tuned-to (get now-effects id)]
+                               (tune-chain ctx (get chains id) tuned-to)
+                               (assoc-in chains [id :tail-ms] (ctau/effect-tail-ms tuned-to))))
+                           chains
+                           tuned)]
         (if (empty? again)
-          (swap! playing assoc-in [voice :effects] now-effects)
+          (swap! playing update voice assoc :effects now-effects :chains chains)
           (let [[gone kept] ((juxt filter remove) #(contains? again (nth % 3)) sources)]
             (run! stop! gone)
             (run! disconnect-chain (keep #(get chains %) again))
@@ -983,7 +995,7 @@
                      {more :sources chains :chains} (schedule! ctx timeline origin elapsed until (+ until window) chains)
                      ;; the chains rung out with no part to come, once the
                      ;; next parts are in theirs
-                     [rung kept]  ((juxt filter remove) #(< (:until (val %)) current) chains)]
+                     [rung kept]  ((juxt filter remove) #(rung-out? (val %) current) chains)]
                  ;; the parts heard to their end are let go
                  (run! release! done)
                  (run! (comp disconnect-chain val) rung)
