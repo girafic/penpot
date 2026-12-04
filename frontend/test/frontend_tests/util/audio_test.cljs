@@ -894,6 +894,30 @@
     (audio/stop-all!)
     (audio/use-context! nil)))
 
+(t/deftest the-end-of-a-loop-or-a-turn-is-no-jump
+  (doseq [[what playback tl-time direction s] [["the picture before the end of a loop, the sound past it"
+                                                :loop 995 1 11.005]
+                                               ["the picture past it, the sound before"
+                                                :loop 5 1 10.995]
+                                               ["the picture before a turn, the sound past it"
+                                                :ping-pong 995 1 11.005]
+                                               ["the picture past the turn back at the start, the sound before it"
+                                                :ping-pong 5 1 11.995]]]
+    (t/testing what
+      (let [clock (atom 10.0)
+            log   (atom [])
+            beat  (decoded "beat" 4000)
+            tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback playback})
+                      (with-clip beat :duration 1000))]
+        (audio/use-context! (live-context clock log))
+        (audio/follow! tl 0 1 true)
+        (reset! log [])
+        (reset! clock s)
+        (audio/follow! tl tl-time direction true)
+        (t/is (empty? (stops log)) "10 ms apart: it plays on")
+        (audio/stop-all!)
+        (audio/use-context! nil)))))
+
 (t/deftest the-audible-time-lags-behind-the-output-latency
   (let [ctx (live-context (atom 10.0) (atom []) :output-latency 0.2)]
     (audio/use-context! ctx)

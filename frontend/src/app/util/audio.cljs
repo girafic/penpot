@@ -1029,15 +1029,29 @@
                      :effects brought
                      :waiting waiting))))))))
 
+(defn- off-by
+  "How far apart, in ms of playback, the picture, which shows `time`
+  going in `direction`, and the sound, `expected` ms after the start of
+  playback, are: around the cycle of a loop or of ping-pong, so the two
+  sides of its end or of a turn are close."
+  [timeline expected time direction]
+  (let [mode        (cta/playback-mode timeline)
+        [shown dir] (shown-at timeline expected)
+        apart       (mth/abs (- (elapsed-at timeline shown dir) (elapsed-at timeline time direction)))]
+    (if (= :once mode)
+      apart
+      (let [period (cond-> (max 1 (:duration timeline)) (= :ping-pong mode) (* 2))]
+        (min apart (- period apart))))))
+
 (defn follow!
   "Keep the sound of `timeline` with its picture, which shows `time` going
   in `direction` (1, or -1 on the way back of ping-pong), playing or not
   (`playing?`): call it at each frame shown and at each move of the
   playhead. Sound starts again where the picture is when it is off it by
-  more than `tolerance`, when the direction changes, or when the clips
-  (but their effects, see `follow-effects`) or the files loaded of them
-  change; steady playback, loops and the turns of ping-pong included,
-  only schedule more of it (see `lookahead`). Silent without a running
+  more than `tolerance` (see `off-by`), or when the clips (but their
+  effects, see `follow-effects`) or the files loaded of them change;
+  steady playback, loops and the turns of ping-pong included, only
+  schedule more of it (see `lookahead`). Silent without a running
   context (see `unlock!`). Each `voice` follows its own timeline;
   without one, the main voice."
   ([timeline time direction playing?]
@@ -1049,14 +1063,12 @@
        (when (contains? @playing voice)
          (stop-voice! voice))
        (let [{:keys [origin elapsed until key] :as current} (get @playing voice)
-             expected (when current (+ elapsed (- now origin)))
-             [shown dir] (when expected (shown-at timeline expected))]
+             expected (when current (+ elapsed (- now origin)))]
          (load-clips! timeline)
          (cond
            (or (nil? current)
                (not= key (sound-key timeline))
-               (not= dir direction)
-               (> (mth/abs (- shown time)) tolerance))
+               (> (off-by timeline expected time direction) tolerance))
            (start! ctx voice timeline time direction now)
 
            :else
