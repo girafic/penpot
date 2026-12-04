@@ -556,6 +556,9 @@
     (t/is (= [[:set 5 0] [:ramp 1000 995] [:ramp 1000 1995] [:set 0 0] [:ramp 1000 15]]
              (mapv (fn [[k value at]] [k (ms value) (ms at)]) (gains log)))
           "its fade from there, and in over 15 ms as it starts late")
+    (t/is (= [5 0] (let [{:keys [gain fader]} (first (parts))]
+                     [(ms (.-value (.-gain gain))) (.-value (.-gain fader))]))
+          "each gain at its first value before it")
     (audio/stop-all!)
     (audio/use-context! nil)))
 
@@ -951,6 +954,8 @@
     (reset! clock 10.5)
     (audio/follow! reverb 500 1 true)
     (let [[old new] (parts)]
+      (t/is (= [1 0] [(.-value (.-gain (:fader old))) (.-value (.-gain (:fader new)))])
+            "the new one silent before its fade, should its source start a frame early")
       (t/is (= [[:cancel 10530] [:set 1000 10530] [:ramp 0 10545]] (fader-events old))
             "the old sound fades out a little ahead")
       (t/is (= [true 10545] [(:fading? old) (ms (.-stopped (:source old)))]) "and stops once silent")

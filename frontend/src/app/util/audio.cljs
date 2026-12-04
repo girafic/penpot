@@ -484,6 +484,19 @@
   (doseq [^js node (vals nodes)]
     (.disconnect node)))
 
+(defn- start-gains!
+  "Set the gain `param` to `points` (`[[s gain] ...]`, s of the context):
+  the first one from there on, a line to each next one, and the first
+  one before it too. A source the gain is the way out of may play a
+  frame before the first point takes effect (the two round its time
+  apart), which at the gain a node starts with (1) is a click."
+  [^js param points]
+  (doseq [[i [at value]] (map-indexed vector points)]
+    (if (zero? i)
+      (do (set! (.-value param) value)
+          (.setValueAtTime param value at))
+      (.linearRampToValueAtTime param value at))))
+
 (defn- schedule-part!
   "Plays `buffer` in the offline context `ctx` as `part` of a plan says
   (see `mix!`), into `out`: from `:offset` ms of it, at its `:speed` (so
@@ -497,10 +510,7 @@
         time       #(/ (+ at %) 1000)]
     (set! (.-buffer source) buffer)
     (set! (.. source -playbackRate -value) speed)
-    (doseq [[i [ms value]] (map-indexed vector points)]
-      (if (zero? i)
-        (.setValueAtTime param value (time ms))
-        (.linearRampToValueAtTime param value (time ms))))
+    (start-gains! param (map (fn [[ms value]] [(time ms) value]) points))
     (.connect source gain)
     (.connect gain out)
     ;; the offset and the length of `start` are in seconds of the file
@@ -1050,15 +1060,12 @@
                                       chain      (get @chains clip-id)]
                                   (set! (.-buffer source) buffer)
                                   (set! (.. source -playbackRate -value) speed)
-                                  ;; the gain from where the part is heard
-                                  (doseq [[i [ms value]] (map-indexed vector (points-from points (* late 1000)))]
-                                    (let [at (max begin (+ start (/ ms 1000)))]
-                                      (if (zero? i)
-                                        (.setValueAtTime param value at)
-                                        (.linearRampToValueAtTime param value at))))
+                                  ;; the gain from where the part is heard, at its
+                                  ;; first value until then too (see `start-gains!`)
+                                  (start-gains! param (map (fn [[ms value]] [(max begin (+ start (/ ms 1000))) value])
+                                                           (points-from points (* late 1000))))
                                   (when (some? fade)
-                                    (.setValueAtTime (.-gain fader) 0 fade)
-                                    (.linearRampToValueAtTime (.-gain fader) 1 (+ fade fade-s)))
+                                    (start-gains! (.-gain fader) [[fade 0] [(+ fade fade-s) 1]]))
                                   (.connect source gain)
                                   (.connect gain fader)
                                   (if (some? chain)
