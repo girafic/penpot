@@ -431,9 +431,11 @@
 
 (defn- live-context
   "A fake running `AudioContext` whose current time (s) is `clock`, an
-  atom: the sources started and stopped in it go to `log`, and the gains
-  set (`:set`, `:ramp`), which take no time before 0 (as browsers), and
-  the nodes of effects made and disconnected (see `effect-node`)."
+  atom: the sources started and stopped in it go to `log` (the time each
+  stops at in its `stopped`), and the gains set (`:set`, `:ramp`), which
+  take no time before 0 (as browsers), also in the `events` of each gain
+  (with `:cancel`), and the nodes of effects made and disconnected (see
+  `effect-node`)."
   [clock log & {:keys [output-latency] :or {output-latency 0}}]
   (let [ctx #js {:state "running"
                  :outputLatency output-latency
@@ -447,16 +449,22 @@
                                                 (when (not= 1 rate)
                                                   (swap! log conj [:rate (.-name (.-buffer source)) rate])))
                                               (swap! log conj [:start (.-name (.-buffer source)) at offset length])))
-                     (set! (.-stop source) (fn [] (swap! log conj [:stop (.-name (.-buffer source))])))
+                     (set! (.-stop source) (fn [at]
+                                             (set! (.-stopped source) at)
+                                             (swap! log conj [:stop (.-name (.-buffer source))])))
                      source))
                  :createGain
                  (fn []
-                   (let [call (fn [kind]
-                                (fn [value time]
-                                  (when (neg? time)
-                                    (throw (js/RangeError. "The time must be non-negative")))
-                                  (swap! log conj [kind value time])))
-                         gain #js {:value 1 :setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)}]
+                   (let [events #js []
+                         call   (fn [kind]
+                                  (fn [value time]
+                                    (when (neg? time)
+                                      (throw (js/RangeError. "The time must be non-negative")))
+                                    (.push events [kind value time])
+                                    (swap! log conj [kind value time])))
+                         gain   #js {:value 1 :events events
+                                     :setValueAtTime (call :set) :linearRampToValueAtTime (call :ramp)
+                                     :cancelScheduledValues (fn [time] (.push events [:cancel time]))}]
                      (set! (.-setTargetAtTime gain) (fn [value _ _]
                                                       (set! (.-value gain) value)
                                                       (swap! log conj [:glide "gain" "gain" value])))
@@ -494,6 +502,31 @@
 (defn- gains [log] (filterv #(contains? #{:set :ramp} (first %)) @log))
 (defn- stops [log] (filterv #(= :stop (first %)) @log))
 
+(defn- ms
+  "`s` seconds in whole ms."
+  [s]
+  (js/Math.round (* 1000 s)))
+
+(defn- starts-ms
+  "The starts in `log`, their times (when, offset, length) in whole ms."
+  [log]
+  (mapv (fn [[k n at offset length]] [k n (ms at) (ms offset) (ms length)]) (starts log)))
+
+(defn- parts
+  "The parts the main voice plays (see `audio/schedule!`)."
+  []
+  (get-in @@#'audio/playing [::audio/main :sources]))
+
+(defn- gain-events
+  "What was set on the gain `node`, values and times in whole ms."
+  [node]
+  (mapv (fn [[k v t]] (if (= :cancel k) [k (ms v)] [k (ms v) (ms t)]))
+        (.-events (.-gain node))))
+
+(defn- fader-events
+  [part]
+  (gain-events (:fader part)))
+
 (t/deftest playback-from-within-a-clip-starts-it-part-way
   (let [clock (atom 10.0)
         log   (atom [])
@@ -502,6 +535,8 @@
     (audio/use-context! (live-context clock log))
     (audio/follow! tl 500 1 true)
     (t/is (= [[:start "song" 10 0.5 1.5]] (starts log)) "one source, 500 ms into the file")
+    (t/is (= [[:set 0 10000] [:ramp 1000 10015]] (fader-events (first (parts))))
+          "fading in, as it starts part way into its clip")
     (audio/follow! tl 500 1 false)
     (t/is (= [[:stop "song"]] (stops log)) "paused, silent")
     (audio/use-context! nil)))
@@ -518,9 +553,9 @@
     (t/is (= [[:start "song" 0 5 1995]]
              (mapv (fn [[k n at offset length]] [k n (ms at) (ms offset) (ms length)]) (starts log)))
           "from now, 5 ms into it")
-    (t/is (= [[:set 5 0] [:ramp 1000 995] [:ramp 1000 1995]]
+    (t/is (= [[:set 5 0] [:ramp 1000 995] [:ramp 1000 1995] [:set 0 0] [:ramp 1000 15]]
              (mapv (fn [[k value at]] [k (ms value) (ms at)]) (gains log)))
-          "its fade from there")
+          "its fade from there, and in over 15 ms as it starts late")
     (audio/stop-all!)
     (audio/use-context! nil)))
 
@@ -552,12 +587,12 @@
     (t/is (= [4 0] [(count (starts log)) (count (stops log))]) "the loop wraps as scheduled")
     (play 12.6 600)
     (t/is (= [8 0] [(count (starts log)) (count (stops log))]) "the next ones, once these run low")
-    (t/testing "a seek starts it again"
+    (t/testing "a seek plays it again from there"
       (reset! log [])
       (play 12.7 100)
       (t/is (= 5 (count (stops log))) "the ones not heard to their end yet")
-      (t/is (= [:start "beat" 12.7 0.1 0.4] (first (starts log)))))
-    (t/testing "an edit of the clips starts it again"
+      (t/is (= [:start "beat" 12730 130 370] (first (starts-ms log))) "where these fade out"))
+    (t/testing "an edit of the clips plays it again"
       (reset! log [])
       (audio/follow! (with-clip tl beat :start 300) 100 1 true)
       (t/is (seq (stops log)))
@@ -602,14 +637,19 @@
     (t/is (= [8 1 0] [(count (starts log)) (made log "splitter") (off log "splitter")])
           "the next loops go into the same chain")
     (audio/follow! tl 600 1 false)
-    (t/is (= 1 (off log "splitter")) "a stop takes it out")
-    (t/testing "an edit of the clips makes it again"
+    (t/is (= 0 (off log "splitter")) "a stop fades it out")
+    (reset! clock 12.7)
+    (audio/stop-all!)
+    (t/is (= 1 (off log "splitter")) "and then takes it out")
+    (t/testing "an edit of the clips keeps it"
       (reset! log [])
       (play 13.0 0)
       (audio/follow! (with-clip tl beat :start 300) 0 1 true)
-      (t/is (= [2 1] [(made log "splitter") (off log "splitter")])))
+      (t/is (= [1 0] [(made log "splitter") (off log "splitter")])))
     (audio/stop-all!)
-    (t/is (= 2 (off log "splitter")) "all of them")
+    (reset! clock 13.1)
+    (audio/stop-all!)
+    (t/is (= 1 (off log "splitter")) "all of them")
     (audio/use-context! nil)))
 
 (t/deftest a-chain-goes-once-its-clip-has-rung-out
@@ -704,13 +744,13 @@
     (audio/use-context! (live-context clock log))
     (play tl 10.0 0)
     (reset! log [])
-    (let [tuned (ctau/set-audio-clip-effects tl id {:pan -0.5 :echo {:mix 0.6 :time 500}
+    (let [tuned (ctau/set-audio-clip-effects tl id {:pan -0.5 :echo {:mix 0.6}
                                                     :low-cut 200 :high-cut 4000 :compressor 1})
           nodes (chain-nodes id)]
       (play tuned 10.1 100)
       (t/is (= [[] [] []] [(starts log) (stops log) (filterv #(= :make (first %)) @log)])
             "nothing starts again, no chain is made")
-      (t/is (= [[1 0.5] 0.5 0.6 0.4]
+      (t/is (= [[1 0.5] 0.3 0.6 0.4]
                [(balance nodes)
                 (value nodes :echo-delay "delayTime")
                 (value nodes :echo-mix "gain")
@@ -785,14 +825,15 @@
     (let [echoed (ctau/set-audio-clip-effects tl id {:echo {:mix 0.5}})]
       (play echoed 10.5 500)
       (t/is (= [[:stop "a"]] (stops log)) "only the clip whose chain changes")
-      (t/is (= [[:start "a" 10.5 0.5 1.5]] (starts log)) "from where it is")
-      (t/is (= [1 1 1] [(off log "splitter") (made log "splitter") (made log "delay")]) "through a new chain")
+      (t/is (= [[:start "a" 10530 530 1470]] (starts-ms log)) "from where it is, a little ahead")
+      (t/is (= [0 1 1] [(off log "splitter") (made log "splitter") (made log "delay")])
+            "through a new chain, the old one ringing out")
       (reset! log [])
       (let [plain (ctau/set-audio-clip-effects echoed id {:pan nil :echo nil})]
         (play plain 10.6 600)
-        (t/is (= [[[:stop "a"]] [[:start "a" 10.6 0.6 1.4]]] [(stops log) (starts log)]))
-        (t/is (= [1 1 0] [(off log "splitter") (off log "delay") (made log "splitter")])
-              "without effects, straight to the speakers again")))
+        (t/is (= [[[:stop "a"]] [[:start "a" 10630 630 1370]]] [(stops log) (starts-ms log)]))
+        (t/is (= [0 0 0] [(off log "splitter") (off log "delay") (made log "splitter")])
+              "without effects, straight to the speakers again, the echo ringing out")))
     (t/testing "another reverb decay is another chain"
       (let [tl  (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
                     (with-clip a :duration 2000 :reverb {:decay 1 :mix 0.3}))
@@ -806,13 +847,13 @@
         (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.2 200)
         (t/is (= 0 (made log "convolver")) "once it has stayed put")
         (play (ctau/set-audio-clip-effects tl id {:reverb {:decay 2 :mix 0.5}}) 11.4 400)
-        (t/is (= [1 1 1] [(count (starts log)) (off log "convolver") (made log "convolver")]))))
-    (t/testing "other edits of a clip start the sound again"
+        (t/is (= [1 0 1] [(count (starts log)) (off log "convolver") (made log "convolver")]))))
+    (t/testing "other edits of a clip play the sound again"
       (audio/stop-all!)
       (play tl 12.0 0)
       (reset! log [])
       (play (ctau/set-audio-clip-volume tl id 0.5) 12.1 100)
-      (t/is (= 2 (count (stops log))) "both clips"))
+      (t/is (= [2 2] [(count (stops log)) (count (starts log))]) "both clips"))
     (audio/stop-all!)
     (audio/use-context! nil)))
 
@@ -839,8 +880,8 @@
     (at 10.2 2 0.6)
     (t/is (= 0 (made log "convolver")) "100 ms after the last move")
     (at 10.3 2 0.6)
-    (t/is (= [1 1 1] [(made log "convolver") (off log "convolver") (count (starts log))])
-          "once it has stayed put: one chain")
+    (t/is (= [1 0 1] [(made log "convolver") (off log "convolver") (count (starts log))])
+          "once it has stayed put: one chain, the old one ringing out")
     (t/is (= [2 48000 96000]
              (let [^js impulse (.-buffer ^js (:reverb (chain-nodes id)))]
                [(.-numberOfChannels impulse) (.-sampleRate impulse) (.-length impulse)]))
@@ -869,6 +910,8 @@
     (audio/follow! :copy copy 0 1 true)
     (t/is (= 2 (made log "splitter")))
     (audio/follow! :copy copy 0 1 false)
+    (reset! clock 10.1)
+    (audio/follow! board 100 1 true)
     (t/is (= 1 (off log "splitter")) "one voice stops, the other one plays on")
     (audio/stop-all!)
     (audio/use-context! nil)))
@@ -891,6 +934,82 @@
     (reset! clock 10.4)
     (audio/follow! tl 700 1 true)
     (t/is (seq (stops log)) "a change of direction starts it again")
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest a-clip-played-again-crossfades-where-it-is
+  (let [clock (atom 10.0)
+        log   (atom [])
+        a     (decoded "a" 4000)
+        tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) a :duration 2000)
+        id    (-> tl :audio-clips keys first)
+        reverb (ctau/set-audio-clip-effects tl id {:reverb {:decay 1 :mix 0.3}})]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl 0 1 true)
+    (t/is (= [nil []] (let [[part] (parts)] [(:fade-in part) (fader-events part)]))
+          "from the start of its clip, no fade")
+    (reset! clock 10.5)
+    (audio/follow! reverb 500 1 true)
+    (let [[old new] (parts)]
+      (t/is (= [[:cancel 10530] [:set 1000 10530] [:ramp 0 10545]] (fader-events old))
+            "the old sound fades out a little ahead")
+      (t/is (= [true 10545] [(:fading? old) (ms (.-stopped (:source old)))]) "and stops once silent")
+      (t/is (= [[:set 0 10530] [:ramp 1000 10545]] (fader-events new)) "the new one fades in meanwhile")
+      (t/is (= [:start "a" 10530 530 1470] (last (starts-ms log)))
+            "from the same place in the file as the old one there")
+      (t/testing "a part still fading in fades out from where it is"
+        (reset! clock 10.51)
+        (audio/follow! reverb 900 1 true)
+        (t/is (= [[:set 0 10530] [:ramp 1000 10545] [:cancel 10540] [:ramp 667 10540] [:ramp 0 10555]]
+                 (fader-events new)))
+        (t/is (= [[:cancel 10530] [:set 1000 10530] [:ramp 0 10545]] (fader-events old))
+              "one faded out already is left as it is")))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest an-echo-time-dragged-while-it-plays-takes-a-new-delay-at-its-end
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                  (with-clip song :duration 2000 :echo {:time 300 :feedback 0.4 :mix 0.5}))
+        id    (-> tl :audio-clips keys first)
+        at    (fn [s time]
+                (reset! clock s)
+                (audio/follow! (ctau/set-audio-clip-effects tl id {:echo {:time time}})
+                               (js/Math.round (* 1000 (- s 10))) 1 true))]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl 0 1 true)
+    (let [old (chain-nodes id)]
+      (reset! log [])
+      ;; ten values in 100 ms
+      (doseq [i (range 1 11)]
+        (at (+ 10 (* i 0.01)) (+ 300 (* i 10))))
+      (t/is (= [0 0] [(made log "delay") (count (starts log))]) "no new delay while it moves")
+      (t/is (empty? (glides log)) "nor does the old one bend")
+      (at 10.3 400)
+      (t/is (= [1 0 1] [(made log "delay") (off log "delay") (count (starts log))])
+            "once it has stayed put: a new one, the old one ringing out")
+      (t/is (= [0.4 0.3] [(value (chain-nodes id) :echo-delay "delayTime") (value old :echo-delay "delayTime")])
+            "each with its own time"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest a-chain-replaced-rings-out-before-it-goes
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 3000})
+                  (with-clip song :duration 3000 :echo {:time 300 :feedback 0 :mix 0.5}))
+        id    (-> tl :audio-clips keys first)
+        plain (ctau/set-audio-clip-effects tl id {:echo nil})
+        play  (fn [tl s time] (reset! clock s) (audio/follow! tl time 1 true))]
+    (audio/use-context! (live-context clock log))
+    (play tl 10.0 0)
+    (play plain 10.5 500)
+    (t/is (= 0 (off log "delay")) "it rings on as the clip plays on without it")
+    (play plain 12.6 2600)
+    (t/is (= 1 (off log "delay")) "let go once its echo has died away")
     (audio/stop-all!)
     (audio/use-context! nil)))
 
@@ -917,6 +1036,27 @@
         (t/is (empty? (stops log)) "10 ms apart: it plays on")
         (audio/stop-all!)
         (audio/use-context! nil)))))
+
+(t/deftest a-stop-fades-out
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song
+                :reverb {:decay 1 :mix 0.3})]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl 0 1 true)
+    (let [{:keys [bus sources]} (get @@#'audio/playing ::audio/main)]
+      (reset! clock 10.5)
+      (audio/follow! tl 500 1 false)
+      (t/is (= [[:set 1000 10530] [:ramp 0 10545]] (gain-events bus))
+            "its sound fades out, what its reverb rings on with it")
+      (t/is (= [10545] (mapv #(ms (.-stopped (:source %))) sources)) "stopped once silent")
+      (t/is (= 0 (off log "convolver")) "kept while it fades")
+      (reset! clock 10.6)
+      (audio/stop-all!)
+      (t/is (= 1 (off log "convolver")) "let go once faded")
+      (t/is (= 1 (count (stops log))) "not stopped again"))
+    (audio/use-context! nil)))
 
 (t/deftest the-audible-time-lags-behind-the-output-latency
   (let [ctx (live-context (atom 10.0) (atom []) :output-latency 0.2)]

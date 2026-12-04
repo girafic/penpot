@@ -54,7 +54,8 @@
                         :stop (fn [] (swap! log conj [:stop]))})
                  :createGain
                  (fn []
-                   #js {:gain #js {:setValueAtTime (fn [_ _]) :linearRampToValueAtTime (fn [_ _])}
+                   #js {:gain #js {:setValueAtTime (fn [_ _]) :linearRampToValueAtTime (fn [_ _])
+                                   :cancelScheduledValues (fn [_])}
                         :connect (fn [_]) :disconnect (fn [])})}]
     (js/Object.defineProperty ctx "currentTime" #js {:get (fn [] @clock)})
     ctx))

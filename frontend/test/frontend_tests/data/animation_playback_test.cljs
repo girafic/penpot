@@ -75,7 +75,8 @@
                                             :start (fn [& _] (swap! log conj :start))
                                             :stop (fn [] (swap! log conj :stop))})
                  :createGain (fn []
-                               #js {:gain #js {:setValueAtTime (fn [_ _]) :linearRampToValueAtTime (fn [_ _])}
+                               #js {:gain #js {:setValueAtTime (fn [_ _]) :linearRampToValueAtTime (fn [_ _])
+                                               :cancelScheduledValues (fn [_])}
                                     :connect (fn [_]) :disconnect (fn [])})}
         id  (uuid/next)
         n   4800]
