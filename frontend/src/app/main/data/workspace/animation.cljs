@@ -1841,27 +1841,50 @@
                    (apply-preview))))
         (rx/empty)))))
 
+(defn- with-easing
+  "`keyframe` with the easing of the segment that starts at it set by
+  hand, no token sets it: `:hold` keeps its value until the next keyframe
+  instead."
+  [keyframe easing]
+  (if (= easing :hold)
+    (-> keyframe
+        (assoc :interpolation :step)
+        (dissoc :applied-tokens))
+    (-> keyframe
+        (assoc :easing easing)
+        (dissoc :interpolation :applied-tokens))))
+
+(defn- update-keyframes
+  "Commit the timeline with `f` applied to the keyframes `refs`
+  (`{:shape-id :keyframe-id}`), as one undo step; a locked one stays as
+  it is (see `cta/update-keyframe`)."
+  [it state refs f]
+  (if-let [tl (current-timeline state)]
+    (let [tl' (reduce (fn [tl {:keys [shape-id keyframe-id]}]
+                        (cta/update-keyframe tl shape-id keyframe-id f))
+                      tl
+                      refs)]
+      (if (= tl tl')
+        (rx/empty)
+        (rx/of (commit-timeline it state (:board-id tl') tl')
+               (apply-preview))))
+    (rx/empty)))
+
+(defn set-keyframes-easing
+  "Set the easing of the segments that start at the keyframes `refs`
+  (`{:shape-id :keyframe-id}`), as the easing popup does for the selected
+  ones (see `with-easing`): one undo step."
+  [refs easing]
+  (ptk/reify ::set-keyframes-easing
+    ptk/WatchEvent
+    (watch [it state _]
+      (update-keyframes it state refs #(with-easing % easing)))))
+
 (defn set-keyframe-easing
   "Set the easing of the segment that starts at a keyframe. `:hold` keeps
   its value until the next keyframe instead."
   [shape-id keyframe-id easing]
-  (ptk/reify ::set-keyframe-easing
-    ptk/WatchEvent
-    (watch [it state _]
-      (if-let [tl (current-timeline state)]
-        (let [tl' (cta/update-keyframe tl shape-id keyframe-id
-                                       (fn [keyframe]
-                                         ;; set by hand, no token sets it
-                                         (if (= easing :hold)
-                                           (-> keyframe
-                                               (assoc :interpolation :step)
-                                               (dissoc :applied-tokens))
-                                           (-> keyframe
-                                               (assoc :easing easing)
-                                               (dissoc :interpolation :applied-tokens)))))]
-          (rx/of (commit-timeline it state (:board-id tl') tl')
-                 (apply-preview)))
-        (rx/empty)))))
+  (set-keyframes-easing #{{:shape-id shape-id :keyframe-id keyframe-id}} easing))
 
 (defn easing-clipboard
   "The easing copied (see `copy-easing`), nil before one is."
@@ -1905,25 +1928,28 @@
                      (apply-preview))))
           (rx/empty))))))
 
-(defn bind-keyframe-easing
-  "Bind the easing of the keyframe `keyframe-id` of `shape-id` to the
-  design token `token-name` (a cubic bezier or a spring token), its
-  `easing` the one the token gives now (see `cta/token-setting`); token
-  changes set it from then on (see `cta/resolve-timeline-tokens`)."
-  [shape-id keyframe-id token-name easing]
-  (ptk/reify ::bind-keyframe-easing
+(defn bind-keyframes-easing
+  "Bind the easing of the keyframes `refs` (`{:shape-id :keyframe-id}`)
+  to the design token `token-name` (a cubic bezier or a spring token),
+  their `easing` the one the token gives now (see `cta/token-setting`);
+  token changes set it from then on (see `cta/resolve-timeline-tokens`).
+  One undo step."
+  [refs token-name easing]
+  (ptk/reify ::bind-keyframes-easing
     ptk/WatchEvent
     (watch [it state _]
-      (if-let [tl (current-timeline state)]
-        (let [tl' (cta/update-keyframe tl shape-id keyframe-id
-                                       (fn [keyframe]
-                                         (cond-> (-> keyframe
-                                                     (assoc :applied-tokens {:easing token-name})
-                                                     (dissoc :interpolation))
-                                           (some? easing) (assoc :easing easing))))]
-          (rx/of (commit-timeline it state (:board-id tl') tl')
-                 (apply-preview)))
-        (rx/empty)))))
+      (update-keyframes it state refs
+                        (fn [keyframe]
+                          (cond-> (-> keyframe
+                                      (assoc :applied-tokens {:easing token-name})
+                                      (dissoc :interpolation))
+                            (some? easing) (assoc :easing easing)))))))
+
+(defn bind-keyframe-easing
+  "Bind the easing of the keyframe `keyframe-id` of `shape-id` to the
+  design token `token-name` (see `bind-keyframes-easing`)."
+  [shape-id keyframe-id token-name easing]
+  (bind-keyframes-easing #{{:shape-id shape-id :keyframe-id keyframe-id}} token-name easing))
 
 (defn delete-keyframe
   [shape-id keyframe-id]

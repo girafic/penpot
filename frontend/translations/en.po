@@ -7149,6 +7149,10 @@ msgstr "Duration"
 msgid "workspace.animation.easing"
 msgstr "Easing"
 
+#: src/app/main/ui/workspace/timeline.cljs
+msgid "workspace.animation.easing-keyframes"
+msgstr "Easing of %s keyframes"
+
 msgid "workspace.animation.export"
 msgstr "Export"
 

@@ -548,6 +548,15 @@
           "its own not selected: it alone")
     (t/is (= #{} (to [a :opacity nil] nil all)) "no keyframe there: none")))
 
+(t/deftest the-easing-popup-edits-the-selected-keyframes
+  (let [a   (uuid/next)
+        own {:shape-id a :keyframe-id (uuid/next)}
+        two #{own {:shape-id (uuid/next) :keyframe-id (uuid/next)}}]
+    (t/is (= two (timeline/easing-targets own two)) "it among them: all of them")
+    (t/is (= #{own} (timeline/easing-targets own #{(first (disj two own))}))
+          "it not selected: it alone")
+    (t/is (= #{own} (timeline/easing-targets own #{own})) "it alone selected")))
+
 (t/deftest the-keys-of-after-effects-show-one-kind-of-property
   ;; P, S, R and T, as in After Effects; with Shift, more than one
   (let [action #(timeline/dock-key-action % #{} nil)

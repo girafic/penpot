@@ -670,12 +670,15 @@
         width    (:width geo)
         segments (partition 2 1 keyframes)
 
+        ;; under the pointer, or edited in the open popup (see
+        ;; `easing-targets`)
         button?
         (fn [from]
           (or (and (contains? #{:segment :easing} (:type hover))
                    (= (:id from) (:id (:from hover))))
               (and (= shape-id (:shape-id easing))
-                   (= (:id from) (:keyframe-id easing)))))]
+                   (= (:id from) (:keyframe-id easing)))
+              (contains? (:targets easing) {:shape-id shape-id :keyframe-id (:id from)})))]
 
     (faded! ctx (* (if hidden? 0.5 1) (if linked? 0.4 1))
             (fn []

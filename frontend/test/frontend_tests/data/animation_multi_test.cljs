@@ -185,3 +185,26 @@
     (t/is (= 1 commits) "one undo step")
     (t/is (= #{[:a 0 0.5] [:a 1000 0.5] [:b 0 1] [:b 1000 0]} (keyframes timeline :opacity))
           "B, locked, keeps its own")))
+
+(t/deftest ^:async several-keyframes-take-an-easing-at-once
+  (let [file      (layers-file #(-> % (fade :a 0 1) (fade :b 1 0)))
+        page      (thf/current-page file)
+        ref       (fn [label time]
+                    {:shape-id (thi/id label)
+                     :keyframe-id (:id (dwa/keyframe-at (get-in page [:timelines (thi/id :board-a)])
+                                                        (thi/id label) :opacity time))})
+        refs      #{(ref :a 0) (ref :b 0)}
+        state     (workspace-state file [:a] 0)
+        at-0      (fn [timeline label] (dwa/keyframe-at timeline (thi/id label) :opacity 0))
+        eased     (await (committed (dwa/set-keyframes-easing refs :ease-in) state file))
+        held      (await (committed (dwa/set-keyframes-easing refs :hold) state file))
+        bound     (await (committed (dwa/bind-keyframes-easing refs "motion.snappy"
+                                                               {:type :bezier :curve [0.2 0 0 1]})
+                                    state file))]
+    (t/is (= 1 (:commits eased)) "one undo step")
+    (t/is (= [:ease-in :ease-in] (mapv #(:easing (at-0 (:timeline eased) %)) [:a :b])))
+    (t/is (= [:step :step] (mapv #(:interpolation (at-0 (:timeline held) %)) [:a :b]))
+          "a hold for both")
+    (t/is (= ["motion.snappy" "motion.snappy"]
+             (mapv #(get-in (at-0 (:timeline bound) %) [:applied-tokens :easing]) [:a :b]))
+          "both bound to the token")))

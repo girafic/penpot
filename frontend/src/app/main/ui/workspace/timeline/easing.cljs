@@ -446,10 +446,11 @@
     (conj {:value bound :label bound})))
 
 (mf/defc token-row*
-  "The design token the easing of `keyframe` of `shape-id` binds: picking
-  one binds it and takes its easing; none keeps the easing as it is."
+  "The design token the easing of `keyframe` binds: picking one binds it
+  for the keyframes `targets` (`{:shape-id :keyframe-id}`) and takes its
+  easing; none keeps the easing of `keyframe` as it is, on all of them."
   {::mf/private true}
-  [{:keys [shape-id keyframe]}]
+  [{:keys [targets keyframe]}]
   (let [tokens  (motion-tokens/use-active-tokens-by-type)
         tokens  (mf/with-memo [tokens]
                   (->> [:cubic-bezier :spring]
@@ -461,17 +462,16 @@
 
         on-change
         (mf/use-fn
-         (mf/deps shape-id keyframe tokens)
+         (mf/deps targets keyframe tokens)
          (fn [value]
-           (let [keyframe-id (:id keyframe)]
-             (if (= value no-token)
-               (st/emit! (dwa/set-keyframe-easing shape-id keyframe-id
-                                                  (if (= :step (:interpolation keyframe))
-                                                    :hold
-                                                    (or (:easing keyframe) :ease))))
-               (let [token (d/seek #(= value (:name %)) tokens)]
-                 (st/emit! (dwa/bind-keyframe-easing shape-id keyframe-id value
-                                                     (cta/token-setting :easing (:resolved-value token)))))))))]
+           (if (= value no-token)
+             (st/emit! (dwa/set-keyframes-easing targets
+                                                 (if (= :step (:interpolation keyframe))
+                                                   :hold
+                                                   (or (:easing keyframe) :ease))))
+             (let [token (d/seek #(= value (:name %)) tokens)]
+               (st/emit! (dwa/bind-keyframes-easing targets value
+                                                    (cta/token-setting :easing (:resolved-value token))))))))]
     (when (or (seq tokens) (some? bound))
       [:div {:class (stl/css :token-row)}
        [:span {:class (stl/css :token-label)} (tr "workspace.animation.easing-token")]
@@ -480,9 +480,11 @@
                    :on-change on-change}]])))
 
 (mf/defc easing-editor*
-  "Edit the easing of the segment that starts at `keyframe` of `shape-id`;
-  copy it, or paste one copied (see `dwa/copy-easing`)."
-  [{:keys [shape-id keyframe]}]
+  "Edit the easing of the segment that starts at `keyframe` of `shape-id`,
+  and of those that start at the keyframes `targets` (`{:shape-id
+  :keyframe-id}`, it alone when not given) with it; copy it, or paste one
+  copied on all of them (see `dwa/copy-easing`)."
+  [{:keys [shape-id keyframe targets]}]
   (let [keyframe-id (:id keyframe)
         easing      (:easing keyframe)
         hold?       (= :step (:interpolation keyframe))
@@ -490,6 +492,8 @@
         selected    (keyframe-preset keyframe)
         undo-ref    (mf/use-ref nil)
         copied      (mf/deref ref:easing-clipboard)
+        targets     (mf/with-memo [targets shape-id keyframe-id]
+                      (or (not-empty targets) #{{:shape-id shape-id :keyframe-id keyframe-id}}))
 
         on-copy
         (mf/use-fn
@@ -498,14 +502,14 @@
 
         on-paste
         (mf/use-fn
-         (mf/deps shape-id keyframe-id)
-         #(st/emit! (dwa/paste-easing #{{:shape-id shape-id :keyframe-id keyframe-id}})))
+         (mf/deps targets)
+         #(st/emit! (dwa/paste-easing targets)))
 
         set-easing
         (mf/use-fn
-         (mf/deps shape-id keyframe-id)
+         (mf/deps targets)
          (fn [easing]
-           (st/emit! (dwa/set-keyframe-easing shape-id keyframe-id easing))))
+           (st/emit! (dwa/set-keyframes-easing targets easing))))
 
         on-mode
         (mf/use-fn
@@ -602,7 +606,7 @@
                            :aria-label (tr "workspace.animation.easing-reverse")
                            :on-click on-reverse}]])
 
-      [:> token-row* {:shape-id shape-id :keyframe keyframe}]
+      [:> token-row* {:targets targets :keyframe keyframe}]
 
       [:div {:class (stl/css :clipboard-row)}
        [:> button* {:variant "secondary"

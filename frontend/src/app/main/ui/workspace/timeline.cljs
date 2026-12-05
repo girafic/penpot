@@ -417,6 +417,16 @@
       :else
       #{own})))
 
+(defn easing-targets
+  "The keyframes (`{:shape-id :keyframe-id}`) the easing popup opened on
+  the segment that starts at `own` edits: all of `selected-kfs` when it
+  is among them (as Paste easing does, see `paste-easing-targets`), else
+  it alone."
+  [own selected-kfs]
+  (if (contains? selected-kfs own)
+    selected-kfs
+    #{own}))
+
 (defn- focus-in?
   "Whether the focus is in `node`."
   [node]
@@ -2192,6 +2202,11 @@
         easing-kf   (when (some? easing)
                       (d/seek #(= (:id %) (:keyframe-id easing))
                               (dm/get-in timeline [:tracks (:shape-id easing) :keyframes])))
+        ;; the keyframes it edits: the selected ones when it is one of
+        ;; them (see `easing-targets`)
+        easing-refs (mf/with-memo [easing selected-kfs]
+                      (when (some? easing)
+                        (easing-targets (select-keys easing [:shape-id :keyframe-id]) selected-kfs)))
         popover-ref (mf/use-ref nil)
 
         on-edit-easing
@@ -2940,7 +2955,7 @@
                                               :animation-label motion/animation-label
                                               :markers (:markers timeline)
                                               :snap-line snap-line
-                                              :easing easing
+                                              :easing (some-> easing (assoc :targets easing-refs))
                                               :selected-clips selected-clips
                                               :selected-anims selected-anims
                                               :selection selection
@@ -4202,9 +4217,13 @@
                :style #js {"top" (dm/str (:top easing) "px")
                            "left" (dm/str (:left easing) "px")}
                :on-key-down on-easing-key-down}
-         [:span {:class (stl/css :easing-title)} (tr "workspace.animation.easing")]
+         [:span {:class (stl/css :easing-title)}
+          (if (> (count easing-refs) 1)
+            (tr "workspace.animation.easing-keyframes" (count easing-refs))
+            (tr "workspace.animation.easing"))]
          [:> easing-editor* {:shape-id (:shape-id easing)
-                             :keyframe easing-kf}]]])
+                             :keyframe easing-kf
+                             :targets easing-refs}]]])
      [:> context-menu* {:show (some? menu)
                         :on-close on-close-menu
                         :fixed true
