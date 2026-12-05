@@ -55,8 +55,15 @@
   (mf/create-context nil))
 
 (def motion-shape-id
-  "Shape whose design rows show a keyframe diamond. Nil outside motion
+  "The one shape the design rows of motion mode edit at the playhead
+  where they are its own (its outline, trim, pivot). Nil outside motion
   mode, or when more than one shape is selected."
+  (mf/create-context nil))
+
+(def motion-shape-ids
+  "The shapes whose design rows show a keyframe diamond, which keys them
+  all (see `keyframe-diamond*`): the selected ones in motion mode, nil
+  outside it."
   (mf/create-context nil))
 
 (def motion-mode?

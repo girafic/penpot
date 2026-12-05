@@ -95,7 +95,8 @@
         lb-disabled? (and (= 2 (count blur-values))
                           (not= blur-key :blur))
         label-ref (mf/use-ref nil)
-        motion-id (mf/use-ctx ctx/motion-shape-id)
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed? (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
 
         type-options
         [{:value "layer-blur"  :disabled lb-disabled? :id "layer-blur" :label (tr "workspace.options.blur-options.layer-blur")}
@@ -158,7 +159,7 @@
                                       label]
                                      :else
                                      label)])]
-         (if (some? motion-id)
+         (if keyed?
            [:div {:class (stl/css :blur-type)}
             kind
             [:> keyframe-diamond* {:properties [(if (= blur-key :background-blur)

@@ -7164,6 +7164,18 @@ msgstr "Add keyframe"
 msgid "workspace.animation.animated"
 msgstr "Animated, no keyframe at the playhead"
 
+#: src/app/main/ui/workspace/sidebar/options/menus/motion.cljs
+msgid "workspace.animation.add-keyframes-layers"
+msgstr "Add keyframes to %s layers"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/motion.cljs
+msgid "workspace.animation.remove-keyframes-layers"
+msgstr "Remove keyframes from %s layers"
+
+#: src/app/main/ui/workspace/sidebar/options/menus/motion.cljs
+msgid "workspace.animation.keyed-some"
+msgstr "Some of the layers have a keyframe at the playhead"
+
 msgid "workspace.animation.select-shape"
 msgstr "Select a shape to add a keyframe"
 

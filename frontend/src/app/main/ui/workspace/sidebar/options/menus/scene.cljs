@@ -42,6 +42,8 @@
   with its fields under it while it is on, two by two."
   [{:keys [ids values]}]
   (let [motion-id (mf/use-ctx ctx/motion-shape-id)
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed?    (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
         light  (:light values)
         lit?   (some? light)
         shared (when (map? light) light)
@@ -130,21 +132,21 @@
          [:> labelled-number* {:label (tr "workspace.options.scene.angle")
                                :hint (tr "workspace.options.scene.angle.hint")
                                :unit "°" :min -360 :max 720
-                               :keyframes (when motion-id :light-angle)
+                               :keyframes (when keyed? :light-angle)
                                :value (light-of :angle)
                                :on-change on-angle}]]
         [:div {:class (stl/css :scene-row :light-height)}
          [:> labelled-number* {:label (tr "workspace.options.scene.height")
                                :hint (tr "workspace.options.scene.height.hint")
                                :unit "°" :min 0 :max 90
-                               :keyframes (when motion-id :light-height)
+                               :keyframes (when keyed? :light-height)
                                :value (light-of :height)
                                :on-change on-height}]]
         [:div {:class (stl/css :scene-row :light-ambient)}
          [:> labelled-number* {:label (tr "workspace.options.scene.ambient")
                                :hint (tr "workspace.options.scene.ambient.hint")
                                :unit "%" :scale 100 :min 0 :max 100
-                               :keyframes (when motion-id :light-ambient)
+                               :keyframes (when keyed? :light-ambient)
                                :value (light-of :ambient)
                                :on-change on-ambient}]]
         [:div {:class (stl/css :scene-check :shadows-check)
@@ -166,20 +168,20 @@
          [:> labelled-number* {:label (tr "workspace.options.scene.focus")
                                :hint (tr "workspace.options.scene.focus.hint")
                                :unit "px" :min -10000 :max 10000
-                               :keyframes (when motion-id :depth-focus)
+                               :keyframes (when keyed? :depth-focus)
                                :value (or (:depth-focus values) 0)
                                :on-change on-focus}]]
         [:div {:class (stl/css :scene-row :depth-fade)}
          [:> labelled-number* {:label (tr "workspace.options.scene.fade")
                                :hint (tr "workspace.options.scene.fade.hint")
                                :unit "%" :scale 100 :min 0 :max 100
-                               :keyframes (when motion-id :depth-fade)
+                               :keyframes (when keyed? :depth-fade)
                                :value (or (:depth-fade values) 0)
                                :on-change on-fade}]]
         [:div {:class (stl/css :scene-row :depth-blur)}
          [:> labelled-number* {:label (tr "workspace.options.scene.blur")
                                :hint (tr "workspace.options.scene.blur.hint")
                                :unit "px" :min 0 :max 100
-                               :keyframes (when motion-id :depth-blur)
+                               :keyframes (when keyed? :depth-blur)
                                :value (or (:depth-blur values) 0)
                                :on-change on-blur}]]])]))

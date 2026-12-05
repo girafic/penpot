@@ -47,6 +47,14 @@
     background: radial-gradient(circle, var(--color-accent-primary) 0 px2rem(1.5), transparent px2rem(2));
   }
 
+  // some of the layers keyed at the playhead: its left half filled (the
+  // square turns a quarter of a right angle, so its corner to corner
+  // gradient runs left to right)
+  &.partial .diamond {
+    border-color: var(--color-accent-primary);
+    background: linear-gradient(45deg, var(--color-accent-primary) 50%, transparent 50%);
+  }
+
   // Locked in the timeline.
   &:disabled {
     cursor: default;

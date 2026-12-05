@@ -428,6 +428,10 @@
         motion-id
         (mf/use-ctx ctx/motion-shape-id)
 
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed?
+        (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
+
         all-types
         (mf/with-memo [type shapes]
           ;; We only need this when multiple type is used
@@ -826,7 +830,7 @@
 
         ;; the diamonds of the camera, but on an orthographic board
         camera-keys?
-        (and (some? motion-id) (not orthographic?))
+        (and keyed? (not orthographic?))
 
 
         holds-tilt?
@@ -950,7 +954,7 @@
            (st/emit! (dwt/selected-fit-content))))]
 
     [:section {:class (stl/css-case :element-set true
-                                    :with-size-keyframe (some? motion-id))
+                                    :with-size-keyframe keyed?)
                :aria-label "shape-measures-section"}
      (when (and (options :presets)
                 (or (nil? all-types) (= (count all-types) 1)))
@@ -1021,7 +1025,7 @@
         (if token-numeric-inputs
           [:*
            [:div {:class (stl/css-case :width true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-width-sizing?)}
             [:> numeric-input-wrapper*
              {:disabled disabled-width-sizing?
@@ -1036,11 +1040,11 @@
                                    (= :multiple (get values :width)))
                              (tr "settings.multiple") "--")
               :value (get values :width)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:width]}])]
 
            [:div {:class (stl/css-case :height true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-height-sizing?)}
             [:> numeric-input-wrapper*
              {:disabled disabled-height-sizing?
@@ -1053,12 +1057,12 @@
               :property (tr "workspace.options.height")
               :applied-token (get applied-tokens :height)
               :value (get values :height)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:height]}])]]
 
           [:*
            [:div {:class (stl/css-case :width true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-width-sizing?)
                   :title (tr "workspace.options.width")}
             [:span {:class (stl/css :icon-text)} "W"]
@@ -1070,10 +1074,10 @@
               :is-disabled disabled-width-sizing?
               :class (stl/css :numeric-input)
               :value (:width values)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:width]}])]
            [:div {:class (stl/css-case :height true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-height-sizing?)
                   :title (tr "workspace.options.height")}
             [:span {:class (stl/css :icon-text)} "H"]
@@ -1084,7 +1088,7 @@
                                                  :is-disabled disabled-height-sizing?
                                                  :class (stl/css :numeric-input)
                                                  :value (:height values)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:height]}])]])
 
         [:> icon-button* {:variant "ghost"
@@ -1103,7 +1107,7 @@
         (if token-numeric-inputs
           [:*
            [:div {:class (stl/css-case :x-position true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-position?)}
             [:> numeric-input-wrapper*
              {:disabled disabled-position?
@@ -1117,10 +1121,10 @@
                                    (= :multiple (get values :x)))
                              (tr "settings.multiple") "--")
               :value (get values :x)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:x]}])]
            [:div {:class (stl/css-case :y-position true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-position?)}
             [:> numeric-input-wrapper*
              {:disabled disabled-position?
@@ -1135,12 +1139,12 @@
                                    (= :multiple (get values :y)))
                              (tr "settings.multiple") "--")
               :value (get values :y)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:y]}])]]
 
           [:*
            [:div {:class (stl/css-case :x-position true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-position?)
                   :title (tr "workspace.options.x")}
             [:span {:class (stl/css :icon-text)} "X"]
@@ -1150,11 +1154,11 @@
                                                  :is-disabled disabled-position?
                                                  :class (stl/css :numeric-input)
                                                  :value (:x values)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:x]}])]
 
            [:div {:class (stl/css-case :y-position true
-                                       :with-keyframe (some? motion-id)
+                                       :with-keyframe keyed?
                                        :disabled disabled-position?)
                   :title (tr "workspace.options.y")}
             [:span {:class (stl/css :icon-text)} "Y"]
@@ -1164,7 +1168,7 @@
                                                  :on-change on-pos-y-change
                                                  :class (stl/css :numeric-input)
                                                  :value (:y values)}]
-            (when motion-id
+            (when keyed?
               [:> keyframe-diamond* {:properties [:y]}])]])])
 
      (when motion-id
@@ -1175,7 +1179,7 @@
         (when (options :rotation)
           (if token-numeric-inputs
             [:div {:class (stl/css-case :rotation true
-                                        :with-keyframe (some? motion-id))}
+                                        :with-keyframe keyed?)}
              [:> numeric-input-wrapper*
               {:on-change on-rotation-change
                :on-detach on-detach-token
@@ -1189,10 +1193,10 @@
                                     (= :multiple (get values :rotation)))
                               (tr "settings.multiple") "--")
                :value (get values :rotation)}]
-             (when motion-id
+             (when keyed?
                [:> keyframe-diamond* {:properties [:rotation]}])]
             [:div {:class (stl/css-case :rotation true
-                                        :with-keyframe (some? motion-id))
+                                        :with-keyframe keyed?)
                    :title (tr "workspace.options.rotation")}
              [:span {:class (stl/css :icon)} deprecated-icon/rotation]
              [:> deprecated-input/numeric-input*
@@ -1204,7 +1208,7 @@
                :on-change on-rotation-change
                :class (stl/css :numeric-input)
                :value (:rotation values)}]
-             (when motion-id
+             (when keyed?
                [:> keyframe-diamond* {:properties [:rotation]}])]))
 
         (when (options :radius)
@@ -1222,9 +1226,9 @@
             (if token-numeric-inputs
               ;; in motion mode a field with its diamond, as the rotation is
               [:div {:key (name attr)
-                     :class (stl/css-case :rotate-axis-tokens (nil? motion-id)
-                                          :rotate-axis (some? motion-id)
-                                          :with-keyframe (some? motion-id)
+                     :class (stl/css-case :rotate-axis-tokens (not keyed?)
+                                          :rotate-axis keyed?
+                                          :with-keyframe keyed?
                                           :kept-3d kept-3d?)}
                [:> numeric-input-wrapper*
                 {:on-change on-change
@@ -1238,11 +1242,11 @@
                  :placeholder (if (or (= :multiple (get applied-tokens attr)) (= :multiple value))
                                 (tr "settings.multiple") "--")
                  :value (if (= :multiple value) value (or value 0))}]
-               (when motion-id
+               (when keyed?
                  [:> keyframe-diamond* {:properties [attr]}])]
               [:div {:key (name attr)
                      :class (stl/css-case :rotate-axis true
-                                          :with-keyframe (some? motion-id)
+                                          :with-keyframe keyed?
                                           :kept-3d kept-3d?)
                      :title label}
                [:span {:class (stl/css :icon-text)} icon]
@@ -1254,7 +1258,7 @@
                  :on-change on-change
                  :class (stl/css :numeric-input)
                  :value (if (= :multiple value) value (or value 0))}]
-               (when motion-id
+               (when keyed?
                  [:> keyframe-diamond* {:properties [attr]}])]))
           [:> tilt-tool* {:rotate-x rx
                           :rotate-y ry
@@ -1279,9 +1283,9 @@
        (let [z (shown-3d :translate-z)]
          [:div {:class (stl/css :depth)}
           (if token-numeric-inputs
-            [:div {:class (stl/css-case :rotate-axis-tokens (nil? motion-id)
-                                        :rotate-axis (some? motion-id)
-                                        :with-keyframe (some? motion-id)
+            [:div {:class (stl/css-case :rotate-axis-tokens (not keyed?)
+                                        :rotate-axis keyed?
+                                        :with-keyframe keyed?
                                         :kept-3d kept-3d?)}
              [:> numeric-input-wrapper*
               {:on-change on-depth-change
@@ -1293,10 +1297,10 @@
                :placeholder (if (or (= :multiple (get applied-tokens :translate-z)) (= :multiple z))
                               (tr "settings.multiple") "--")
                :value (if (= :multiple z) z (or z 0))}]
-             (when motion-id
+             (when keyed?
                [:> keyframe-diamond* {:properties [:translate-z]}])]
             [:div {:class (stl/css-case :rotate-axis true
-                                        :with-keyframe (some? motion-id)
+                                        :with-keyframe keyed?
                                         :kept-3d kept-3d?)
                    :title (tr "workspace.options.depth")}
              [:span {:class (stl/css :icon-text)} "Z"]
@@ -1307,7 +1311,7 @@
                :class (stl/css :numeric-input)
                :value (if (= :multiple z) z (or z 0))}]
              [:span {:class (stl/css :origin-unit)} "px"]
-             (when motion-id
+             (when keyed?
                [:> keyframe-diamond* {:properties [:translate-z]}])])
           (when (seq space-ids)
             [:div {:class (stl/css :preserve-depth)
@@ -1406,7 +1410,7 @@
               (when camera-keys?
                 [:> keyframe-diamond* {:properties [:perspective]}])]
              [:div {:class (stl/css-case :perspective-input true
-                                         :with-keyframe (some? motion-id))
+                                         :with-keyframe keyed?)
                     :title (tr "workspace.options.perspective")}
               [:span {:class (stl/css :icon-text)} (tr "workspace.options.perspective")]
               [:> deprecated-input/numeric-input*
@@ -1438,7 +1442,7 @@
                [:div {:key (name attr)
                       :class (stl/css-case :vanishing-axis true
                                            :vanishing-y (= :perspective-y attr)
-                                           :with-keyframe (some? motion-id))
+                                           :with-keyframe keyed?)
                       :title label}
                 [:span {:class (stl/css :icon-text)} icon]
                 [:> deprecated-input/numeric-input*

@@ -76,53 +76,71 @@
 (def ^:private ref:timeline
   (l/derived dwa/current-timeline st/state))
 
-(defn- use-fits
-  "Whether some of `properties` (optional `index`) fits the layer
-  `shape-id` (see `cta/fits-keyframe?`): the menus of a group show those
-  of its layers, whose keyframes are theirs, not the group's."
-  [shape-id properties index]
-  (let [shape-ref (mf/with-memo [shape-id] (refs/object-by-id shape-id))
-        shape     (mf/deref shape-ref)]
-    (boolean (and (some? shape)
-                  (some #(cta/fits-keyframe? shape {:property % :index index}) properties)))))
+(defn- use-layers
+  "The layers whose design rows show a keyframe diamond (see
+  `ctx/motion-shape-ids`), as shapes; it renders again when they change."
+  []
+  (let [shape-ids (mf/use-ctx ctx/motion-shape-ids)
+        layers    (mf/with-memo [shape-ids] (refs/objects-by-id shape-ids))]
+    (mf/deref layers)))
+
+(defn- fits?
+  "Whether some of `properties` (optional `index`) fits one of `shapes`
+  (see `cta/fits-keyframe?`): the menus of a group show those of its
+  layers, whose keyframes are theirs, not the group's."
+  [shapes properties index]
+  (boolean (some (fn [shape]
+                   (some #(cta/fits-keyframe? shape {:property % :index index}) properties))
+                 shapes)))
 
 (mf/defc keyframe-diamond*
-  "Toggle keyframes of `properties` (optional `index`) at the playhead,
-  unless they are locked. Three looks: filled with a keyframe at the
-  playhead, hollow with a dot when animated without one there (see
-  `cta/animated-property?`), hollow and grey when not animated. Renders
-  nothing outside motion mode, nor when none of them fits the layer (see
-  `use-fits`)."
+  "Toggle the keyframes of `properties` (optional `index`) at the
+  playhead of the layers the design tab shows (see `ctx/motion-shape-ids`
+  and `dwa/toggle-keyframes`), unless they are locked. Its looks (see
+  `dwa/keyframe-state`): filled when each of them has a keyframe there,
+  half filled when some have, hollow with a dot when animated without
+  one there (see `cta/animated-property?`), hollow and grey when not
+  animated. Renders nothing outside motion mode, nor when none of them
+  fits a layer (see `fits?`)."
   [{:keys [properties index]}]
-  (let [shape-id  (mf/use-ctx ctx/motion-shape-id)
-        fits?     (use-fits shape-id properties index)
+  (let [shape-ids (mf/use-ctx ctx/motion-shape-ids)
+        shapes    (use-layers)
         playhead  (mf/deref ref:playhead)
         timeline  (mf/deref ref:timeline)
-        active?   (boolean (and timeline
-                                (some #(dwa/keyframe-at timeline shape-id % playhead index)
-                                      properties)))
-        animated? (and (not active?)
-                       (some? timeline)
-                       (boolean (some #(cta/animated-property? timeline shape-id % index) properties)))
-        locked?   (every? #(cta/slot-flag? timeline shape-id :locked % index) properties)
+        ;; the whole page, for the boards they are in: `shapes` renders
+        ;; it again when they change
+        objects   (deref refs/workspace-page-objects)
+
+        {:keys [ids keyed animated? locked?]}
+        (dwa/keyframe-state timeline objects shape-ids properties index playhead)
+
+        active?   (= :all keyed)
+        partial?  (= :some keyed)
+        animated? (and animated? (= :none keyed))
+        several?  (> (count ids) 1)
+        title     (cond
+                    (and several? active?) (tr "workspace.animation.remove-keyframes-layers" (count ids))
+                    several?               (tr "workspace.animation.add-keyframes-layers" (count ids))
+                    active?                (tr "workspace.animation.remove-keyframe")
+                    :else                  (tr "workspace.animation.add-keyframe"))
+
         on-toggle
         (mf/use-fn
-         (mf/deps shape-id properties index)
-         #(st/emit! (dwa/toggle-keyframes shape-id properties index)))]
-    (when (and shape-id fits?)
+         (mf/deps shape-ids properties index)
+         #(st/emit! (dwa/toggle-keyframes shape-ids properties index)))]
+    (when (fits? shapes properties index)
       [:button {:type "button"
                 :class (stl/css-case :keyframe-toggle true
                                      :active active?
+                                     :partial partial?
                                      :animated animated?)
-                :aria-description (when animated? (tr "workspace.animation.animated"))
-                :title (if active?
-                         (tr "workspace.animation.remove-keyframe")
-                         (tr "workspace.animation.add-keyframe"))
-                :aria-label (if active?
-                              (tr "workspace.animation.remove-keyframe")
-                              (tr "workspace.animation.add-keyframe"))
-                :aria-pressed active?
-                :disabled locked?
+                :aria-description (cond
+                                    partial?  (tr "workspace.animation.keyed-some")
+                                    animated? (tr "workspace.animation.animated"))
+                :title title
+                :aria-label title
+                :aria-pressed (cond active? true partial? "mixed" :else false)
+                :disabled (or locked? (empty? ids))
                 :on-click on-toggle}
        [:span {:class (stl/css :diamond)}]])))
 
@@ -130,11 +148,11 @@
   "`children`, a field, with the keyframe diamond of `properties`
   (optional `index`) beside it in motion mode (see `keyframe-diamond*`),
   the two placed by `class` as the field is in its grid; the field alone
-  outside it, or when the diamond does not fit the layer. Its box is the
-  box of the field: it makes the field it wraps borderless and see-through
-  and narrows the word before its value (`.keyed-field`)."
+  outside it, or when the diamond fits none of the layers. Its box is
+  the box of the field: it makes the field it wraps borderless and
+  see-through and narrows the word before its value (`.keyed-field`)."
   [{:keys [properties index class children]}]
-  (if (use-fits (mf/use-ctx ctx/motion-shape-id) properties index)
+  (if (fits? (use-layers) properties index)
     [:div {:class (dm/str (stl/css :keyed-field) (when (some? class) (dm/str " " class)))}
      children
      [:> keyframe-diamond* {:properties properties :index index}]]

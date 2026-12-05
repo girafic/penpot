@@ -69,8 +69,9 @@
   (let [token-numeric-inputs
         (features/use-feature "tokens/numeric-input")
 
-        motion-id
-        (mf/use-ctx ctx/motion-shape-id)
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed?
+        (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
 
         hidden?             (get values :hidden)
         blocked?            (get values :blocked)
@@ -302,7 +303,7 @@
           :on-pointer-leave-option handle-blend-mode-leave}]]
 
        [:div {:class (stl/css-case :input true
-                                   :with-keyframe (some? motion-id))
+                                   :with-keyframe keyed?)
               :title (tr "workspace.options.opacity")}
         [:span {:class (stl/css :icon)} "%"]
         [:> deprecated-input/numeric-input*
@@ -312,7 +313,7 @@
           :min 0
           :max 100
           :class (stl/css :numeric-input)}]
-        (when motion-id
+        (when keyed?
           [:> keyframe-diamond* {:properties [:opacity]}])]
 
        [:div {:class (stl/css :actions)}

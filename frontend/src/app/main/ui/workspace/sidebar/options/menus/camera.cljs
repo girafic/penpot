@@ -66,6 +66,8 @@
   at the playhead, as the rest of the camera does."
   [{:keys [ids values]}]
   (let [motion-id (mf/use-ctx ctx/motion-shape-id)
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed?    (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
         on-change
         (mf/use-fn
          (mf/deps ids motion-id)
@@ -88,7 +90,7 @@
                           :unit unit
                           :limit limit
                           :value (get values attr)
-                          :keyframes? (some? motion-id)
+                          :keyframes? keyed?
                           :on-change on-change}])]))
 
 (def ^:private slider-steps

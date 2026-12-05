@@ -329,9 +329,15 @@
         (mf/with-memo [selected objects]
           (sequence (keep (d/getf objects)) selected))
 
+        ;; by the selection, not the shapes, so an edit keeps them
+        motion-shape-ids
+        (mf/with-memo [motion? selected]
+          (when (and motion? (seq selected))
+            (vec selected)))
+
         motion-shape-id
-        (when (and motion? (= 1 (count shapes)))
-          (:id (first shapes)))
+        (when (= 1 (count motion-shape-ids))
+          (first motion-shape-ids))
 
         options-tabs
         (generate-options-tabs)]
@@ -371,12 +377,13 @@
 
           :design
           [:& (mf/provider ctx/motion-shape-id) {:value motion-shape-id}
-           [:& (mf/provider ctx/motion-mode?) {:value motion?}
-            [:> design-menu* {:selected selected
-                              :objects objects
-                              :page-id page-id
-                              :file-id file-id
-                              :shapes shapes}]]]
+           [:& (mf/provider ctx/motion-shape-ids) {:value motion-shape-ids}
+            [:& (mf/provider ctx/motion-mode?) {:value motion?}
+             [:> design-menu* {:selected selected
+                               :objects objects
+                               :page-id page-id
+                               :file-id file-id
+                               :shapes shapes}]]]]
 
           :debug
           [:> debug-shape-info*])]

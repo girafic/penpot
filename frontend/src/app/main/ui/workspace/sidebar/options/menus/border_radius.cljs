@@ -53,7 +53,8 @@
   (let [token-numeric-inputs
         (features/use-feature "tokens/numeric-input")
 
-        motion-id (mf/use-ctx ctx/motion-shape-id)
+        ;; in motion mode, with the diamonds of the selected layers
+        keyed? (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
 
         all-values-equal? (all-equal? values)
         all-token-equal? (and (seq applied-tokens) (all-equal? applied-tokens))
@@ -202,7 +203,7 @@
                       0
                       (:r1 values))
                     nil)}]
-         (when motion-id
+         (when keyed?
            [:> keyframe-diamond* {:properties [:r1 :r2 :r3 :r4]}])]
         [:> icon-button* {:class (stl/css-case :selected radius-expanded)
                           :variant "ghost"
@@ -233,7 +234,7 @@
              :class (stl/css :dropdown-offset)
              :inner-class (stl/css :no-icon-input)
              :value  (:r1 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r1]}])]
 
           [:div {:class (stl/css :fused-radius)}
@@ -255,7 +256,7 @@
                             :else
                             "--")
              :value (:r2 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r2]}])]
 
           [:div {:class (stl/css :fused-radius)}
@@ -277,7 +278,7 @@
                             "--")
              :align :right
              :value (:r4 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r4]}])]
 
           [:div {:class (stl/css :fused-radius)}
@@ -300,7 +301,7 @@
              :tooltip-placement "top-left"
              :inner-class (stl/css :no-icon-input)
              :value (:r3 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r3]}])]])]
       [:section {:class (dm/str class " " (stl/css :radius))
                  :aria-label (tr "workspace.options.radius.radius-section")}
@@ -326,7 +327,7 @@
                        0
                        (:r1 values))
                      nil)}]
-          (when motion-id
+          (when keyed?
             [:> keyframe-diamond* {:properties [:r1 :r2 :r3 :r4]}])]
          [:div {:class (stl/css :radius-4)}
           [:div {:class (stl/css :small-input)}
@@ -336,7 +337,7 @@
              :min 0
              :on-change on-radius-r1-change
              :value (:r1 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r1]}])]
 
           [:div {:class (stl/css :small-input)}
@@ -346,7 +347,7 @@
              :min 0
              :on-change on-radius-r2-change
              :value (:r2 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r2]}])]
 
           [:div {:class (stl/css :small-input)}
@@ -356,7 +357,7 @@
              :min 0
              :on-change on-radius-r4-change
              :value (:r4 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r4]}])]
 
           [:div {:class (stl/css :small-input)}
@@ -366,7 +367,7 @@
              :min 0
              :on-change on-radius-r3-change
              :value (:r3 values)}]
-           (when motion-id
+           (when keyed?
              [:> keyframe-diamond* {:properties [:r3]}])]])
        [:> icon-button* {:class (stl/css-case :selected radius-expanded)
                          :variant "ghost"
