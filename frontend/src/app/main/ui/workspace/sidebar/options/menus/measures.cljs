@@ -374,48 +374,62 @@
                              :value (* 100.0 (:y origin))}]
          [:span {:class (stl/css :origin-unit)} "%"]]]]]]))
 
+(defn- shown-scale
+  "The scale `property` of the layers `shape-ids` in `values` (see
+  `cta/values-at`; 1 where not animated): `:multiple` where they differ."
+  [values shape-ids property]
+  (let [scales (into #{} (map #(get-in values [% property] 1)) shape-ids)]
+    (if (> (count scales) 1) :multiple (first scales))))
+
 (mf/defc scale-fields*
-  "Scale is an animation value, drawn with the same inputs as position."
+  "Scale is an animation value, drawn with the same inputs as position:
+  that of the layers `shape-ids` at the playhead, Mixed where they
+  differ. A value typed sets the keyframe of those with one there (see
+  `dwa/set-values-at-playhead`); with none the field is off, and its
+  diamond adds them."
   {::mf/private true}
-  [{:keys [shape-id]}]
+  [{:keys [shape-ids]}]
   (let [playhead (mf/deref ref:playhead)
         timeline (mf/deref ref:timeline)
         objects  (mf/deref ref:objects)
-        shape    (get objects shape-id)
-        values   (when (and timeline shape)
-                   (dwa/shape-values-at timeline objects shape playhead))
-        sx       (or (:scale-x values) 1)
-        sy       (or (:scale-y values) 1)
-        kf-x     (when timeline (dwa/keyframe-at timeline shape-id :scale-x playhead))
-        kf-y     (when timeline (dwa/keyframe-at timeline shape-id :scale-y playhead))
+        values   (mf/with-memo [timeline objects playhead]
+                   (when (some? timeline)
+                     (-> (cta/resolve-animations timeline objects)
+                         (cta/values-at playhead))))
+        keyed    (fn [property]
+                   (when (some? timeline)
+                     (filterv #(some? (dwa/keyframe-at timeline % property playhead)) shape-ids)))
+        keyed-x  (keyed :scale-x)
+        keyed-y  (keyed :scale-y)
+        display  (fn [property]
+                   (let [scale (shown-scale values shape-ids property)]
+                     (if (= :multiple scale) scale (dwa/value->display property scale))))
 
         on-scale
         (mf/use-fn
-         (mf/deps shape-id kf-x kf-y)
-         (fn [property keyframe display]
-           (when keyframe
-             (st/emit! (dwa/set-keyframe-value shape-id (:id keyframe)
-                                               (dwa/display->value property display))))))]
+         (fn [property ids display]
+           (when (and (seq ids) (number? display))
+             (st/emit! (dwa/set-values-at-playhead ids property (dwa/display->value property display))))))]
     [:div {:class (stl/css :position)}
      [:div {:class (stl/css-case :x-position true
                                  :scale-field true
                                  :with-keyframe true
-                                 :disabled (nil? kf-x))
+                                 :disabled (empty? keyed-x))
             :title (tr "workspace.animation.scale")}
       [:> numeric-input* {:text-icon "↔"
-                          :disabled (nil? kf-x)
-                          :on-change #(on-scale :scale-x kf-x %)
-                          :value (dwa/value->display :scale-x sx)}]
+                          :disabled (empty? keyed-x)
+                          :on-change #(on-scale :scale-x keyed-x %)
+                          :value (display :scale-x)}]
       [:> keyframe-diamond* {:properties [:scale-x]}]]
      [:div {:class (stl/css-case :y-position true
                                  :scale-field true
                                  :with-keyframe true
-                                 :disabled (nil? kf-y))
+                                 :disabled (empty? keyed-y))
             :title (tr "workspace.animation.scale")}
       [:> numeric-input* {:text-icon "↕"
-                          :disabled (nil? kf-y)
-                          :on-change #(on-scale :scale-y kf-y %)
-                          :value (dwa/value->display :scale-y sy)}]
+                          :disabled (empty? keyed-y)
+                          :on-change #(on-scale :scale-y keyed-y %)
+                          :value (display :scale-y)}]
       [:> keyframe-diamond* {:properties [:scale-y]}]]]))
 
 (mf/defc measures-section*
@@ -428,9 +442,13 @@
         motion-id
         (mf/use-ctx ctx/motion-shape-id)
 
-        ;; in motion mode, with the diamonds of the selected layers
+        ;; the layers motion mode shows, nil outside it; with their
+        ;; diamonds
+        motion-ids
+        (mf/use-ctx ctx/motion-shape-ids)
+
         keyed?
-        (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
+        (boolean (seq motion-ids))
 
         all-types
         (mf/with-memo [type shapes]
@@ -635,54 +653,67 @@
            (let [new-lock (if (= proportion-lock :multiple) true (not proportion-lock))]
              (run! #(st/emit! (udw/set-shape-proportion-lock % new-lock)) ids))))
 
-        ;; In motion mode the fields show the shape at the playhead (see
-        ;; `single-shape-options*`), but an edit changes the shape itself,
-        ;; and that change is added to the animation there as a keyframe
-        ;; (see `dwa/record-canvas-edit`). So a position or rotation typed
-        ;; for the shape at the playhead becomes the same change of the
-        ;; shape itself.
-        motion-target
+        ;; In motion mode the fields show the layers at the playhead (see
+        ;; `single-shape-options*` and `multiple/options*`), but an edit
+        ;; changes the layers themselves, and that change is added to the
+        ;; animation there as a keyframe (see `dwa/record-canvas-edit`).
+        ;; So a position or rotation typed for the layers at the playhead
+        ;; becomes for each the same change of the layer itself: `{id
+        ;; value}`, `value` for all outside motion mode.
+        motion-targets
         (mf/use-fn
-         (mf/deps motion-id values)
+         (mf/deps ids keyed? shapes)
          (fn [attr value]
            (let [objects (deref refs/workspace-page-objects)
-                 base    (get objects motion-id)
                  number  (if (string? value) (d/parse-double value) value)
-                 shown   (get values attr)]
-             (if (and (some? base) (number? number) (number? shown))
-               (let [current (if (= attr :rotation)
-                               (get base :rotation 0)
-                               (-> (gsh/translate-to-frame base (get objects (:frame-id base)))
-                                   (get :points)
-                                   (grc/points->rect)
-                                   (get attr)))]
-                 (+ current (- number shown)))
-               value))))
+                 shown   (d/index-by :id shapes)
+                 at      (fn [shape]
+                           (if (= attr :rotation)
+                             (get shape :rotation 0)
+                             (-> shape (get :points) (grc/points->rect) (get attr))))]
+             (into {}
+                   (map (fn [id]
+                          (let [base  (get objects id)
+                                posed (get shown id)]
+                            [id (if (and keyed? (some? base) (some? posed) (number? number))
+                                  (+ (at (gsh/translate-to-frame base (get objects (:frame-id base))))
+                                     (- number (at posed)))
+                                  value)])))
+                   ids))))
 
         ;; POSITION
         on-position-change
         (mf/use-fn
-         (mf/deps ids motion-target)
+         (mf/deps ids motion-targets)
          (fn [value attr]
            (if (or (string? value) (number? value))
-             (st/emit! (udw/update-positions ids {attr (motion-target attr value)}))
+             (let [targets (motion-targets attr value)]
+               (if (apply = (vals targets))
+                 (st/emit! (udw/update-positions ids {attr (get targets (first ids))}))
+                 ;; one each, which still commit together
+                 (apply st/emit! (map (fn [[id target]] (udw/update-positions [id] {attr target})) targets))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{attr}
                                                      :shape-ids ids})))))
 
+        ;; An animated rotation takes the value at the playhead as it is:
+        ;; going through the rotation of the layer, kept within 0-360,
+        ;; would wrap it. The others turn to theirs (see `motion-targets`),
+        ;; together when it is the same.
         on-rotation-change
         (mf/use-fn
-         (mf/deps ids motion-id motion-target)
+         (mf/deps ids motion-ids motion-targets)
          (fn [value]
            (if (or (string? value) (number? value))
-             (let [value (fixed-decimal-value value)]
-               ;; An animated rotation takes the value at the playhead as it
-               ;; is: going through the rotation of the shape, kept within
-               ;; 0-360, would wrap it.
-               (if (and (some? motion-id)
-                        (seq (cta/property-keyframes (deref ref:timeline) motion-id :rotation)))
-                 (st/emit! (dwa/set-value-at-playhead motion-id :rotation value))
-                 (st/emit! (udw/increase-rotation-coalesced ids (motion-target :rotation value)))))
+             (let [value   (fixed-decimal-value value)
+                   targets (motion-targets :rotation value)]
+               (st/emit! (dwa/set-at-playhead
+                          ids motion-ids :rotation value
+                          (fn [still]
+                            (let [angles (into #{} (map targets) still)]
+                              (if (= 1 (count angles))
+                                [(udw/increase-rotation-coalesced still (first angles))]
+                                (map #(udw/increase-rotation [%] (get targets %)) still)))))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{:rotation}
                                                      :shape-ids ids})))))
@@ -692,14 +723,12 @@
         ;; rotation does; flat is no tilt at all.
         on-tilt-change
         (mf/use-fn
-         (mf/deps ids motion-id)
+         (mf/deps ids motion-ids)
          (fn [attr value]
            (if (or (string? value) (number? value))
              (let [value (fixed-decimal-value value)]
-               (if (and (some? motion-id)
-                        (seq (cta/property-keyframes (deref ref:timeline) motion-id attr)))
-                 (st/emit! (dwa/set-value-at-playhead motion-id attr value))
-                 (st/emit! (dwa/set-tilt-values ids attr value))))
+               (st/emit! (dwa/set-at-playhead ids motion-ids attr value
+                                              #(vector (dwa/set-tilt-values % attr value)))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{attr}
                                                      :shape-ids ids})))))
@@ -806,9 +835,9 @@
 
         on-tilt-drag
         (mf/use-fn
-         (mf/deps ids motion-id)
+         (mf/deps ids motion-ids)
          (fn [tilt]
-           (st/emit! (dwa/tilt-layers ids motion-id tilt))))
+           (st/emit! (dwa/tilt-layers ids motion-ids tilt))))
 
         ;; The camera of the boards (see `cta/camera-properties`), shown
         ;; when one has tilted layers or a camera of its own; an animated
@@ -821,8 +850,8 @@
         (mf/deref ref:timeline)
 
         camera-animated?
-        (and (some? motion-id)
-             (some #(seq (cta/property-keyframes timeline motion-id %)) cta/camera-properties))
+        (boolean (some (fn [id] (some #(seq (cta/property-keyframes timeline id %)) cta/camera-properties))
+                       motion-ids))
 
         ;; an orthographic board sees without perspective: its camera rests
         orthographic?
@@ -861,7 +890,7 @@
 
         on-camera-change
         (mf/use-fn
-         (mf/deps board-ids motion-id)
+         (mf/deps board-ids motion-ids)
          (fn [attr value]
            (if (or (nil? value) (number? value) (string? value))
              (let [value (cond
@@ -872,14 +901,10 @@
                              (mth/clamp value gtl/min-perspective gtl/max-perspective)
                              ;; the vanishing point, shown in percent
                              (mth/clamp (/ value 100) -10 10)))]
-               (if (and (some? motion-id)
-                        (number? value)
-                        (seq (cta/property-keyframes (deref ref:timeline) motion-id attr)))
-                 (st/emit! (dwa/set-value-at-playhead motion-id attr value))
-                 (st/emit! (dwsh/update-shapes board-ids
-                                               #(if (number? value)
-                                                  (assoc % attr value)
-                                                  (dissoc % attr))))))
+               (if (number? value)
+                 (st/emit! (dwa/set-at-playhead board-ids motion-ids attr value
+                                                #(vector (dwsh/update-shapes % (fn [board] (assoc board attr value))))))
+                 (st/emit! (dwsh/update-shapes board-ids #(dissoc % attr)))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{attr}
                                                      :shape-ids board-ids})))))
@@ -1171,8 +1196,8 @@
             (when keyed?
               [:> keyframe-diamond* {:properties [:y]}])]])])
 
-     (when motion-id
-       [:> scale-fields* {:shape-id motion-id}])
+     (when keyed?
+       [:> scale-fields* {:shape-ids motion-ids}])
 
      (when (or (options :rotation) (options :radius))
        [:div {:class (stl/css :rotation-radius)}

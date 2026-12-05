@@ -71,11 +71,11 @@
     (t/is (= [::dwsh/update-shapes]
              (await (emitted (dwa/tilt-layers [(thi/id :card)] nil [10 20]) state)))
           "outside motion mode the layer takes it")
-    (t/is (= [::dwsh/update-shapes ::dwa/set-value-at-playhead]
-             (await (emitted (dwa/tilt-layers [(thi/id :card)] (thi/id :card) [10 20]) state)))
+    (t/is (= [::dwsh/update-shapes ::dwa/set-values-at-playhead]
+             (await (emitted (dwa/tilt-layers [(thi/id :card)] [(thi/id :card)] [10 20]) state)))
           "its animated turn about Y at the playhead, X on the layer")
     (t/is (= [::dwsh/update-shapes]
-             (await (emitted (dwa/tilt-layers [(thi/id :other)] (thi/id :other) [10 20]) state)))
+             (await (emitted (dwa/tilt-layers [(thi/id :other)] [(thi/id :other)] [10 20]) state)))
           "a layer that does not play it takes it")))
 
 (t/deftest ^:async a-vanishing-point-plays-at-the-playhead-where-it-is-animated

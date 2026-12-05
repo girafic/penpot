@@ -13,7 +13,6 @@
    [app.common.data.macros :as dm]
    [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
-   [app.common.types.animation :as cta]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.shapes :as dwsh]
    [app.main.data.workspace.undo :as dwu]
@@ -26,9 +25,6 @@
    [goog.events :as events]
    [okulary.core :as l]
    [rumext.v2 :as mf]))
-
-(def ^:private ref:timeline
-  (l/derived dwa/current-timeline st/state))
 
 (defn- fields
   "The fields, two by two: the attr, its label, its hint, its unit and
@@ -65,19 +61,22 @@
   rests and its turn, two by two. An animated part of it takes the value
   at the playhead, as the rest of the camera does."
   [{:keys [ids values]}]
-  (let [motion-id (mf/use-ctx ctx/motion-shape-id)
-        ;; in motion mode, with the diamonds of the selected layers
-        keyed?    (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
+  (let [;; the layers motion mode shows, nil outside it; with their
+        ;; diamonds
+        motion-ids (mf/use-ctx ctx/motion-shape-ids)
+        keyed?     (boolean (seq motion-ids))
         on-change
         (mf/use-fn
-         (mf/deps ids motion-id)
+         (mf/deps ids motion-ids)
          (fn [attr value]
            (when (number? value)
-             (if (and (some? motion-id)
-                      (seq (cta/property-keyframes (deref ref:timeline) motion-id attr)))
-               (st/emit! (dwa/set-value-at-playhead motion-id attr value))
-               ;; at rest a part of it keeps no value
-               (st/emit! (dwsh/update-shapes ids #(if (zero? value) (dissoc % attr) (assoc % attr value))))))))]
+             (st/emit! (dwa/set-at-playhead
+                        ids motion-ids attr value
+                        ;; at rest a part of it keeps no value
+                        #(vector (dwsh/update-shapes % (fn [board]
+                                                         (if (zero? value)
+                                                           (dissoc board attr)
+                                                           (assoc board attr value))))))))))]
     [:*
      [:div {:class (stl/css :camera-title)
             :title (tr "workspace.options.camera.hint")}

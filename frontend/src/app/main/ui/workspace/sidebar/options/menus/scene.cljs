@@ -12,7 +12,6 @@
   (:require
    [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
-   [app.common.types.animation :as cta]
    [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.shapes :as dwsh]
    [app.main.store :as st]
@@ -21,11 +20,7 @@
    [app.main.ui.workspace.sidebar.options.menus.motion-field :refer [labelled-number*]]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
-   [okulary.core :as l]
    [rumext.v2 :as mf]))
-
-(def ^:private ref:timeline
-  (l/derived dwa/current-timeline st/state))
 
 (def ^:private cue-attrs
   [:depth-fade :depth-blur :depth-focus])
@@ -41,9 +36,10 @@
   values, `:multiple` where they differ) has them: a switch for each,
   with its fields under it while it is on, two by two."
   [{:keys [ids values]}]
-  (let [motion-id (mf/use-ctx ctx/motion-shape-id)
-        ;; in motion mode, with the diamonds of the selected layers
-        keyed?    (boolean (seq (mf/use-ctx ctx/motion-shape-ids)))
+  (let [;; the layers motion mode shows, nil outside it; with their
+        ;; diamonds
+        motion-ids (mf/use-ctx ctx/motion-shape-ids)
+        keyed?     (boolean (seq motion-ids))
         light  (:light values)
         lit?   (some? light)
         shared (when (map? light) light)
@@ -62,7 +58,7 @@
         ;; camera does
         on-light-change
         (mf/use-fn
-         (mf/deps ids motion-id)
+         (mf/deps ids motion-ids)
          (fn [attr value]
            (when (number? value)
              (let [value    (case attr
@@ -70,12 +66,13 @@
                               :height  (mth/clamp value 0 90)
                               :ambient (mth/clamp value 0 1))
                    property (keyword (str "light-" (name attr)))]
-               (if (and (some? motion-id)
-                        (seq (cta/property-keyframes (deref ref:timeline) motion-id property)))
-                 (st/emit! (dwa/set-value-at-playhead motion-id property value))
-                 ;; the shadows it casts turn with it, in the same undo
-                 ;; step (see `dwa/watch-cast-shadows`)
-                 (st/emit! (dwsh/update-shapes ids #(cond-> % (map? (:light %)) (assoc-in [:light attr] value)))))))))
+               ;; the shadows it casts turn with it, in the same undo
+               ;; step (see `dwa/watch-cast-shadows`)
+               (st/emit! (dwa/set-at-playhead
+                          ids motion-ids property value
+                          #(vector (dwsh/update-shapes % (fn [board]
+                                                           (cond-> board
+                                                             (map? (:light board)) (assoc-in [:light attr] value)))))))))))
 
         on-shadows-check
         (mf/use-fn
@@ -99,17 +96,15 @@
         ;; animated one takes the value at the playhead, as the light does
         on-cue-change
         (mf/use-fn
-         (mf/deps ids motion-id)
+         (mf/deps ids motion-ids)
          (fn [attr value]
            (when (number? value)
              (let [value (case attr
                            :depth-fade  (mth/clamp value 0 1)
                            :depth-blur  (mth/clamp value 0 100)
                            :depth-focus value)]
-               (if (and (some? motion-id)
-                        (seq (cta/property-keyframes (deref ref:timeline) motion-id attr)))
-                 (st/emit! (dwa/set-value-at-playhead motion-id attr value))
-                 (st/emit! (dwsh/update-shapes ids #(assoc % attr value))))))))
+               (st/emit! (dwa/set-at-playhead ids motion-ids attr value
+                                              #(vector (dwsh/update-shapes % (fn [board] (assoc board attr value))))))))))
 
         on-angle   (mf/use-fn (mf/deps on-light-change) #(on-light-change :angle %))
         on-height  (mf/use-fn (mf/deps on-light-change) #(on-light-change :height %))

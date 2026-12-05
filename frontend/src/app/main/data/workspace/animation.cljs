@@ -1475,29 +1475,84 @@
                                      (merge {:time time :property property :value value}
                                             (cta/split-timing % shape-id property nil time))))))))))
 
+(defn animated-ids
+  "The layers of `ids` whose `property` `timeline` animates with
+  keyframes, as a set."
+  [timeline ids property]
+  (into #{} (filter #(seq (cta/property-keyframes timeline % property))) ids))
+
+(defn set-values-at-playhead
+  "Set `property` of the layers `ids` to `value` at the playhead: the
+  value of the keyframe each has there, or a new keyframe with the timing
+  of the segment it splits, in one undo step. A locked keyframe keeps
+  its value (see `cta/update-keyframe`)."
+  [ids property value]
+  (ptk/reify ::set-values-at-playhead
+    ptk/WatchEvent
+    (watch [it state _]
+      (if-let [tl (current-or-new-timeline state)]
+        (let [time (playhead state)
+              tl'  (reduce (fn [tl id]
+                             (if-let [keyframe (keyframe-at tl id property time)]
+                               (cta/update-keyframe tl id (:id keyframe) #(assoc % :value value))
+                               (cta/add-keyframe tl id (merge {:time time :property property :value value}
+                                                              (cta/split-timing tl id property nil time)))))
+                           tl
+                           ids)]
+          (if (= tl tl')
+            (rx/empty)
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (apply-preview))))
+        (rx/empty)))))
+
+(defn set-at-playhead
+  "Set `property` of the layers `ids` to `value` as the design tab does:
+  at the playhead for those of `motion-ids` (the layers motion mode
+  shows, nil outside it) whose `property` the timeline animates (see
+  `set-values-at-playhead`), with the events `(others ids)` gives for the
+  others; one undo step."
+  [ids motion-ids property value others]
+  (ptk/reify ::set-at-playhead
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [shown    (set motion-ids)
+            animated (animated-ids (current-timeline state) (filter shown ids) property)
+            still    (into [] (remove animated) ids)
+            events   (cond-> []
+                       (seq animated) (conj (set-values-at-playhead (vec animated) property value))
+                       (seq still)    (into (others still)))
+            undo-id  (js/Symbol)]
+        (if (> (count events) 1)
+          (rx/concat (rx/of (dwu/start-undo-transaction undo-id))
+                     (rx/from events)
+                     (rx/of (dwu/commit-undo-transaction undo-id)))
+          (rx/from events))))))
+
 (defn tilt-layers
   "Tilt the layers `ids` to `[rx ry]` (degrees, see
   `app.common.geom.tilt`), as a drag of the 3D tool or of the handles on
-  the canvas does: an axis the timeline animates for `motion-id` (the
-  layer the motion mode shows, nil outside it) takes the value at the
-  playhead; flat is no tilt at all. A hidden 3D shows again (see
-  `gtl/hide-tilt`)."
-  [ids motion-id [rx ry]]
+  the canvas does: a layer of `motion-ids` (those motion mode shows, nil
+  outside it) whose axis the timeline animates takes the value at the
+  playhead (see `set-values-at-playhead`); flat is no tilt at all. A
+  hidden 3D shows again (see `gtl/hide-tilt`)."
+  [ids motion-ids [rx ry]]
   (ptk/reify ::tilt-layers
     ptk/WatchEvent
     (watch [_ state _]
-      (let [timeline  (current-timeline state)
-            animated? (fn [attr]
-                        (and (some? motion-id)
-                             (seq (cta/property-keyframes timeline motion-id attr))))
-            tilt      (fn [shape attr value]
-                        (if (animated? attr)
-                          shape
-                          (gtl/set-tilt-value shape attr value)))]
+      (let [timeline (current-timeline state)
+            shown    (filterv (set motion-ids) ids)
+            on-x     (animated-ids timeline shown :rotate-x)
+            on-y     (animated-ids timeline shown :rotate-y)
+            tilt     (fn [shape animated attr value]
+                       (if (contains? animated (:id shape))
+                         shape
+                         (gtl/set-tilt-value shape attr value)))]
         (rx/from
-         (cond-> [(dwsh/update-shapes ids #(-> (gtl/show-tilt %) (tilt :rotate-x rx) (tilt :rotate-y ry)))]
-           (animated? :rotate-x) (conj (set-value-at-playhead motion-id :rotate-x rx))
-           (animated? :rotate-y) (conj (set-value-at-playhead motion-id :rotate-y ry))))))))
+         (cond-> [(dwsh/update-shapes ids #(-> (gtl/show-tilt %)
+                                               (tilt on-x :rotate-x rx)
+                                               (tilt on-y :rotate-y ry)))]
+           (seq on-x) (conj (set-values-at-playhead (vec on-x) :rotate-x rx))
+           (seq on-y) (conj (set-values-at-playhead (vec on-y) :rotate-y ry))))))))
 
 (defn set-layer-values
   "Set `attr` (`:rotate-x`, `:rotate-y` or `:translate-z`) of the layers
