@@ -620,6 +620,17 @@
                                  (update :structure-child
                                          (fn [ops] (filterv #(not= :scale-content (:type %)) ops)))))))
 
+(defn shapes-at
+  "`shapes` as the animation shows them at `time`, each on its own (see
+  `shape-at`), as the design tab shows several layers; one with nothing
+  animated as it is."
+  [timeline objects shapes time]
+  (mapv (fn [shape]
+          (if (contains? (:tracks timeline) (:id shape))
+            (shape-at timeline objects shape time)
+            shape))
+        shapes))
+
 (defn value->display
   "The value of `property` as shown to the user: scale and opacity as
   percentages (positions are already relative to the board)."

@@ -20,7 +20,10 @@
    [app.common.types.text :as txt]
    [app.common.types.token :as tt]
    [app.common.weak :as weak]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.refs :as refs]
+   [app.main.store :as st]
+   [app.main.ui.context :as ctx]
    [app.main.ui.workspace.sidebar.options.menus.blur :refer [blur-attrs blur-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.color-selection :refer [color-selection-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.component :refer [component-menu*]]
@@ -34,7 +37,14 @@
    [app.main.ui.workspace.sidebar.options.menus.shadow :refer [shadow-attrs shadow-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.stroke :refer [stroke-attrs stroke-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.text :as ot]
+   [okulary.core :as l]
    [rumext.v2 :as mf]))
+
+(def ^:private ref:motion-timeline
+  (l/derived dwa/current-timeline st/state))
+
+(def ^:private ref:playhead
+  (l/derived dwa/shown-playhead st/state))
 
 ;; Define how to read each kind of attribute depending on the shape type:
 ;;   - shape: read the attribute directly from the shape.
@@ -436,6 +446,23 @@
         (mf/with-memo [shapes]
           (into #{} d/xf:map-id shapes))
 
+        ;; In motion mode the menus show the layers as they are at the
+        ;; playhead, as for one layer (see `single-shape-options*`), but
+        ;; while they are being transformed on the canvas.
+        motion?   (mf/use-ctx ctx/motion-mode?)
+        timeline  (mf/deref ref:motion-timeline)
+        playhead  (mf/deref ref:playhead)
+        transform (mf/deref refs/current-transform)
+
+        at-playhead?
+        (and ^boolean motion? (some? timeline) (nil? transform))
+
+        shown
+        (mf/with-memo [at-playhead? timeline playhead shapes]
+          (if at-playhead?
+            (dwa/shapes-at timeline (deref refs/workspace-page-objects) shapes playhead)
+            shapes))
+
         typographies
         (mf/deref refs/workspace-file-typography)
 
@@ -495,34 +522,34 @@
                        objects)))
 
         [layer-ids layer-values layer-tokens]
-        (get-attrs shapes objects :layer)
+        (get-attrs shown objects :layer)
 
         [text-ids text-values text-tokens]
-        (get-attrs shapes objects :text)
+        (get-attrs shown objects :text)
 
         [constraint-ids constraint-values]
-        (get-attrs shapes objects :constraint)
+        (get-attrs shown objects :constraint)
 
         [fill-ids fill-values fill-tokens]
-        (get-attrs shapes objects :fill)
+        (get-attrs shown objects :fill)
 
         [shadow-ids shadow-values]
-        (get-attrs shapes objects :shadow)
+        (get-attrs shown objects :shadow)
 
         [blur-ids blur-values]
-        (get-attrs shapes objects :blur)
+        (get-attrs shown objects :blur)
 
         [stroke-ids stroke-values stroke-tokens]
-        (get-attrs shapes objects :stroke)
+        (get-attrs shown objects :stroke)
 
         [exports-ids exports-values]
-        (get-attrs shapes objects :exports)
+        (get-attrs shown objects :exports)
 
         [layout-container-ids layout-container-values layout-container-tokens]
-        (get-attrs shapes objects :layout-container)
+        (get-attrs shown objects :layout-container)
 
         [layout-item-ids layout-item-values layout-item-tokens]
-        (get-attrs shapes objects :layout-item)
+        (get-attrs shown objects :layout-item)
 
         components
         (mf/with-memo [shapes]
@@ -532,13 +559,15 @@
         (mf/deref refs/workspace-modifiers)
 
         shapes
-        (mf/with-memo [workspace-modifiers shapes]
-          (into []
-                (map (fn [shape]
-                       (let [shape-id  (dm/get-prop shape :id)
-                             modifiers (dm/get-in workspace-modifiers [shape-id :modifiers])]
-                         (gsh/transform-shape shape modifiers))))
-                shapes))
+        (mf/with-memo [workspace-modifiers shapes at-playhead? shown]
+          (if at-playhead?
+            shown
+            (into []
+                  (map (fn [shape]
+                         (let [shape-id  (dm/get-prop shape :id)
+                               modifiers (dm/get-in workspace-modifiers [shape-id :modifiers])]
+                           (gsh/transform-shape shape modifiers))))
+                  shapes)))
 
         type :multiple
 
