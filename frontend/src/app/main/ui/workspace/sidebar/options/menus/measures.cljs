@@ -525,6 +525,13 @@
         shape
         (first shapes)
 
+        ;; the board all of them are in, nil when in several: the origin
+        ;; of several (`:ox`, `:oy`, of the canvas) shows in it, as the
+        ;; origin of one does
+        one-frame
+        (when (and (seq frames) (apply = (map :id frames)))
+          (first frames))
+
         ;; For rotated or stretched shapes, the origin point we show in the menu
         ;; is not the (:x :y) shape attribute, but the top left coordinate of the
         ;; wrapping rectangle.
@@ -541,11 +548,15 @@
             ;; common/src/app/common/attrs.cljc
             (and (= val-x :multiple)
                  (some? (:ox values)))
-            (assoc :x (:ox values))
+            (assoc :x (cond-> (:ox values)
+                        (and (number? (:ox values)) (some? one-frame))
+                        (- (dm/get-prop one-frame :x))))
 
             (and (= val-y :multiple)
                  (some? (:oy values)))
-            (assoc :y (:oy values))))
+            (assoc :y (cond-> (:oy values)
+                        (and (number? (:oy values)) (some? one-frame))
+                        (- (dm/get-prop one-frame :y))))))
 
         ;; For :height and :width we take those in the :selrect attribute, because
         ;; not all shapes have an own :width and :height (e. g. paths). Here the
