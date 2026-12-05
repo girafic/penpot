@@ -1290,14 +1290,16 @@
   "How far apart, in ms of playback, the picture, which shows `time`
   going in `direction`, and the sound, `expected` ms after the start of
   playback, are: around the cycle of a loop or of ping-pong, so the two
-  sides of its end or of a turn are close."
+  sides of its end or of a turn are close, and a playhead moved past the
+  end of a loop counts from the start of its cycle."
   [timeline expected time direction]
   (let [mode        (cta/playback-mode timeline)
         [shown dir] (shown-at timeline expected)
         apart       (mth/abs (- (elapsed-at timeline shown dir) (elapsed-at timeline time direction)))]
     (if (= :once mode)
       apart
-      (let [period (cond-> (max 1 (:duration timeline)) (= :ping-pong mode) (* 2))]
+      (let [period (cond-> (max 1 (:duration timeline)) (= :ping-pong mode) (* 2))
+            apart  (mod apart period)]
         (min apart (- period apart))))))
 
 (defn follow!

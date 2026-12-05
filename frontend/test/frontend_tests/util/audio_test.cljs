@@ -1018,29 +1018,40 @@
     (audio/stop-all!)
     (audio/use-context! nil)))
 
+(defn- plays-again?
+  "Whether the sound of a timeline of 1000 ms played as `playback`, from
+  `from` at 10 s of the context, plays again when the picture shows
+  `time` going in `direction` at `s` s."
+  [playback from time direction s]
+  (let [clock (atom 10.0)
+        log   (atom [])
+        beat  (decoded "beat" 4000)
+        tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback playback})
+                  (with-clip beat :duration 1000))]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl from 1 true)
+    (reset! log [])
+    (reset! clock s)
+    (audio/follow! tl time direction true)
+    (let [again? (boolean (seq (stops log)))]
+      (audio/stop-all!)
+      (audio/use-context! nil)
+      again?)))
+
 (t/deftest the-end-of-a-loop-or-a-turn-is-no-jump
-  (doseq [[what playback tl-time direction s] [["the picture before the end of a loop, the sound past it"
-                                                :loop 995 1 11.005]
-                                               ["the picture past it, the sound before"
-                                                :loop 5 1 10.995]
-                                               ["the picture before a turn, the sound past it"
-                                                :ping-pong 995 1 11.005]
-                                               ["the picture past the turn back at the start, the sound before it"
-                                                :ping-pong 5 1 11.995]]]
-    (t/testing what
-      (let [clock (atom 10.0)
-            log   (atom [])
-            beat  (decoded "beat" 4000)
-            tl    (-> (cta/make-timeline {:board-id (uuid/next) :duration 1000 :playback playback})
-                      (with-clip beat :duration 1000))]
-        (audio/use-context! (live-context clock log))
-        (audio/follow! tl 0 1 true)
-        (reset! log [])
-        (reset! clock s)
-        (audio/follow! tl tl-time direction true)
-        (t/is (empty? (stops log)) "10 ms apart: it plays on")
-        (audio/stop-all!)
-        (audio/use-context! nil)))))
+  (doseq [[what playback time direction s again?]
+          [["10 ms apart: the picture before the end of a loop, the sound past it" :loop 995 1 11.005 false]
+           ["10 ms apart: the picture past it, the sound before" :loop 5 1 10.995 false]
+           ["10 ms apart: the picture before a turn, the sound past it" :ping-pong 995 1 11.005 false]
+           ["10 ms apart: the picture past the turn back at the start, the sound before it"
+            :ping-pong 5 1 11.995 false]
+           ["50 ms apart across the end of a loop: too far" :loop 975 1 11.025 true]
+           ["50 ms apart across a turn: too far" :ping-pong 975 1 11.025 true]]]
+    (t/is (= again? (plays-again? playback 0 time direction s)) what)))
+
+(t/deftest a-playhead-past-the-end-of-a-loop-counts-from-its-cycle
+  (t/is (plays-again? :loop 300 1800 1 10.0) "at 800 of its next cycle: 500 ms off the sound")
+  (t/is (not (plays-again? :loop 300 1300 1 10.0)) "where the sound is, a cycle on"))
 
 (t/deftest a-stop-fades-out
   (let [clock (atom 10.0)
