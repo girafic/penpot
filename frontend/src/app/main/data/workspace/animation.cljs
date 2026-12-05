@@ -1291,54 +1291,123 @@
                    #(and (= :content (:property %)) (= time (:time %)))
                    value))
 
+(defn- keyable-in?
+  "Whether the timeline `tl` keys the layer `shape-id` of `objects`: the
+  board itself or a layer in it, one with a track there, or one out of
+  every board (see `dwam/selection-board-id`)."
+  [tl objects shape-id]
+  (let [root (cfh/get-shape-id-root-frame objects shape-id)]
+    (or (nil? root)
+        (= root (:board-id tl))
+        (contains? (:tracks tl) shape-id))))
+
+(defn keyframe-state
+  "How the keyframes of `properties` (optional `index`) of the layers
+  `shape-ids` of `objects` stand at `time` in `timeline`, as their
+  diamond shows them: `:ids`, the layers it keys, those in the board of
+  the timeline (see `keyable-in?`) that have one of the properties (see
+  `cta/fits-keyframe?`) and in which not all of them are locked;
+  `:keyed`, whether `:all`, `:some` or `:none` of them have a keyframe
+  at `time` of one of the properties not locked in it; `:animated?`,
+  whether one of them animates them while not all are keyed; `:locked?`,
+  whether all of those that have them are locked in them, which then
+  count for `:keyed` and `:animated?`."
+  [timeline objects shape-ids properties index time]
+  (let [fitting  (filterv (fn [id]
+                            (let [shape (get objects id)]
+                              (and (some? shape)
+                                   (or (nil? timeline) (keyable-in? timeline objects id))
+                                   (some #(cta/fits-keyframe? shape {:property % :index index})
+                                         properties))))
+                          shape-ids)
+        ;; the properties of a layer not locked in it, all when none is
+        open     (fn [id]
+                   (or (seq (remove #(cta/slot-flag? timeline id :locked % index) properties))
+                       properties))
+        locked?  (fn [id] (every? #(cta/slot-flag? timeline id :locked % index) properties))
+        ids      (filterv (complement locked?) fitting)
+        counted  (if (seq ids) ids fitting)
+        keyed?   (fn [id] (some #(keyframe-at timeline id % time index) (open id)))
+        n        (count (filter keyed? counted))
+        keyed    (cond
+                   (and (seq counted) (= n (count counted))) :all
+                   (pos? n)                                  :some
+                   :else                                     :none)]
+    {:ids ids
+     :keyed keyed
+     :animated? (boolean (and (some? timeline)
+                              (not= :all keyed)
+                              (some (fn [id] (some #(cta/animated-property? timeline id % index) properties))
+                                    counted)))
+     :locked? (boolean (and (seq fitting) (empty? ids)))}))
+
 (defn toggle-keyframes
-  "Toggle the keyframes of `properties` of `shape-id` at the playhead:
-  remove the ones placed there or, when there are none, add them with
-  the value each property shows there, so the animation is unchanged.
-  Locked properties keep their keyframes, those the shape does not have
+  "Toggle the keyframes of `properties` of the layers `shape-ids` (or of
+  the one `shape-ids` names) at the playhead, as their diamond does (see
+  `keyframe-state`): when each layer it keys has one there, remove them;
+  otherwise add them to the layers that have none, with the value each
+  property shows there, so the animation is unchanged. One undo step.
+  Locked properties keep their keyframes, those a layer does not have
   (see `cta/fits-keyframe?`) get none, and an outline its row has no room
   for (see `ctao/row-takes?`) stays out, with a warning."
-  ([shape-id properties]
-   (toggle-keyframes shape-id properties nil))
-  ([shape-id properties index]
+  ([shape-ids properties]
+   (toggle-keyframes shape-ids properties nil))
+  ([shape-ids properties index]
    (ptk/reify ::toggle-keyframes
      ptk/WatchEvent
      (watch [it state _]
-       (let [objects    (dsh/lookup-page-objects state)
-             existing   (current-timeline state)
-             tl         (or existing
-                            (when (get objects shape-id)
-                              (current-or-new-timeline state)))
-             properties (remove #(cta/slot-flag? tl shape-id :locked % index) properties)]
-         (if (and (some? tl) (seq properties))
-           (let [time     (playhead state)
-                 shape    (get objects shape-id)
-                 values   (row-values tl objects shape properties index time)
-                 placed   (keep #(keyframe-at tl shape-id % time index) properties)
-                 ;; the properties the shape has, with a value: the menus of
-                 ;; a group show those of its layers
-                 fitting  (filterv #(and (cta/fits-keyframe? shape {:property % :index index})
-                                         (some? (cta/value-of values % index)))
-                                   properties)
-                 ;; an outline its row has no room for stays out
-                 takes?   #(or (not= :content %)
-                               (outline-takes? tl shape-id time (cta/value-of values :content index)))
-                 adding   (when (empty? placed) (filterv takes? fitting))
-                 refused? (and (empty? placed) (< (count adding) (count fitting)))
-                 tl'      (if (seq placed)
-                            (reduce #(cta/remove-keyframe %1 shape-id (:id %2)) tl placed)
-                            (-> (reduce (fn [tl property]
-                                          (cta/add-keyframe tl shape-id
-                                                            (inserted-keyframe tl values shape-id property index time)))
-                                        tl
-                                        adding)
-                                (ctao/ensure-outline-box shape)))
+       (let [shape-ids (if (uuid? shape-ids) [shape-ids] (vec shape-ids))
+             objects   (dsh/lookup-page-objects state)
+             existing  (current-timeline state)
+             tl        (or existing
+                           (when (some #(get objects %) shape-ids)
+                             (current-or-new-timeline state)))
+             time      (playhead state)
+             {:keys [ids keyed]}
+             (when (some? tl)
+               (keyframe-state tl objects shape-ids properties index time))]
+         (if (seq ids)
+           (let [open     #(remove (fn [property] (cta/slot-flag? tl % :locked property index)) properties)
+                 ;; each layer: its keyframes there, removed when all
+                 ;; have one, or the ones it gets when it has none
+                 step
+                 (fn [[tl refused?] shape-id]
+                   (let [shape      (get objects shape-id)
+                         properties (open shape-id)
+                         placed     (keep #(keyframe-at tl shape-id % time index) properties)]
+                     (cond
+                       (= :all keyed)
+                       [(reduce #(cta/remove-keyframe %1 shape-id (:id %2)) tl placed) refused?]
+
+                       (seq placed)
+                       [tl refused?]
+
+                       :else
+                       (let [values  (row-values tl objects shape properties index time)
+                             ;; the properties the shape has, with a value:
+                             ;; the menus of a group show those of its layers
+                             fitting (filterv #(and (cta/fits-keyframe? shape {:property % :index index})
+                                                    (some? (cta/value-of values % index)))
+                                              properties)
+                             ;; an outline its row has no room for stays out
+                             takes?  #(or (not= :content %)
+                                          (outline-takes? tl shape-id time (cta/value-of values :content index)))
+                             adding  (filterv takes? fitting)]
+                         [(-> (reduce (fn [tl property]
+                                        (cta/add-keyframe tl shape-id
+                                                          (inserted-keyframe tl values shape-id property index time)))
+                                      tl
+                                      adding)
+                              (ctao/ensure-outline-box shape))
+                          (or refused? (< (count adding) (count fitting)))]))))
+                 [tl' refused?] (reduce step [tl false] ids)
+                 changed? (not= tl tl')
                  events   (cond-> []
-                            (or (seq placed) (seq adding))
+                            changed?
                             (conj (commit-timeline it state (:board-id tl') tl')
                                   (apply-preview))
 
-                            (and (nil? existing) (or (seq placed) (seq adding)))
+                            (and (nil? existing) changed?)
                             (conj (layout/toggle-layout-flag :animation-timeline :force? true))
 
                             refused?
