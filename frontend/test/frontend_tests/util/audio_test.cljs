@@ -16,8 +16,9 @@
 (defn- fake-offline-context
   "A class like `OfflineAudioContext` that writes down in `calls` how it
   is made and what plays in it (the rate of a source when it is not 1),
-  and renders `rendered`."
-  [calls rendered]
+  and renders `rendered`; the gains it makes go to `gains` (an atom),
+  when given."
+  [calls rendered & {:keys [gains]}]
   (fn [channels frames rate]
     (swap! calls conj [:context channels frames rate])
     (let [destination #js {:name "destination"}]
@@ -34,12 +35,16 @@
                source))
            :createGain
            (fn []
-             #js {:gain #js {:setValueAtTime
-                             (fn [value time] (swap! calls conj [:set value time]))
-                             :linearRampToValueAtTime
-                             (fn [value time] (swap! calls conj [:ramp value time]))}
-                  :connect (fn [node]
-                             (swap! calls conj [:to (if (= node destination) :destination node)]))})
+             ;; at 1 until set, as a node starts
+             (let [param #js {:value 1
+                              :setValueAtTime
+                              (fn [value time] (swap! calls conj [:set value time]))
+                              :linearRampToValueAtTime
+                              (fn [value time] (swap! calls conj [:ramp value time]))}]
+               (some-> gains (swap! conj param))
+               #js {:gain param
+                    :connect (fn [node]
+                               (swap! calls conj [:to (if (= node destination) :destination node)]))}))
            :decodeAudioData
            (fn [bytes]
              (swap! calls conj [:decode bytes])
@@ -59,12 +64,13 @@
   (t/async
     done
     (let [calls    (atom [])
+          gains    (atom [])
           rendered #js {:name "mix"}
           plan     [{:clip-id :a :at 200 :offset 0 :length 300 :points [[0 0.0] [100 0.5] [300 0.5]]}
                     {:clip-id :b :at 0 :offset 1500 :length 1000 :points [[0 1.0] [1000 1.0]]}]]
       (-> (audio/mix! plan 2033.3333333333333
                       {:load #(p/resolved (name (:clip-id %)))
-                       :offline-context (fake-offline-context calls rendered)})
+                       :offline-context (fake-offline-context calls rendered :gains gains)})
           (p/then
            (fn [result]
              (t/is (identical? rendered result))
@@ -76,6 +82,8 @@
                        [:connect "b"] [:to :destination] [:start "b" 0 1.5 1]
                        [:render]]
                       (rest @calls)))
+             (t/is (= [0 1] (mapv #(.-value ^js %) @gains))
+                   "each gain at its first point before it too: a part fading in silent")
              (done)))
           (p/catch (fail done))))))
 
