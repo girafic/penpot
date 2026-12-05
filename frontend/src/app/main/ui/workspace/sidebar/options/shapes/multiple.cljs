@@ -24,6 +24,7 @@
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.context :as ctx]
+   [app.main.ui.hooks :as h]
    [app.main.ui.workspace.sidebar.options.menus.blur :refer [blur-attrs blur-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.color-selection :refer [color-selection-menu*]]
    [app.main.ui.workspace.sidebar.options.menus.component :refer [component-menu*]]
@@ -45,6 +46,13 @@
 
 (def ^:private ref:playhead
   (l/derived dwa/shown-playhead st/state))
+
+(def ^:private many-layers
+  "From how many selected layers the menus follow a moving playhead at
+  most every `pose-throttle-ms` (see `options*`)."
+  20)
+
+(def ^:private pose-throttle-ms 150)
 
 ;; Define how to read each kind of attribute depending on the shape type:
 ;;   - shape: read the attribute directly from the shape.
@@ -448,19 +456,24 @@
 
         ;; In motion mode the menus show the layers as they are at the
         ;; playhead, as for one layer (see `single-shape-options*`), but
-        ;; while they are being transformed on the canvas.
+        ;; while they are being transformed on the canvas. Posing many
+        ;; layers and rendering their menus again takes a while, so with
+        ;; many of them the menus follow a moving playhead at most every
+        ;; `pose-throttle-ms`, its last place too.
         motion?   (mf/use-ctx ctx/motion-mode?)
         timeline  (mf/deref ref:motion-timeline)
         playhead  (mf/deref ref:playhead)
+        throttled (h/use-throttle pose-throttle-ms playhead)
+        pose-at   (if (> (count shapes) many-layers) throttled playhead)
         transform (mf/deref refs/current-transform)
 
         at-playhead?
         (and ^boolean motion? (some? timeline) (nil? transform))
 
         shown
-        (mf/with-memo [at-playhead? timeline playhead shapes]
+        (mf/with-memo [at-playhead? timeline pose-at shapes]
           (if at-playhead?
-            (dwa/shapes-at timeline (deref refs/workspace-page-objects) shapes playhead)
+            (dwa/shapes-at timeline (deref refs/workspace-page-objects) shapes pose-at)
             shapes))
 
         typographies
