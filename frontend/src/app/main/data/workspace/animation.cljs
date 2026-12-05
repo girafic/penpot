@@ -1307,10 +1307,13 @@
   board itself or a layer in it, one with a track there, or one out of
   every board (see `dwam/selection-board-id`)."
   [tl objects shape-id]
-  (let [root (cfh/get-shape-id-root-frame objects shape-id)]
-    (or (nil? root)
-        (= root (:board-id tl))
-        (contains? (:tracks tl) shape-id))))
+  (let [board-id (:board-id tl)]
+    ;; the cheap answers first: a diamond asks for each selected layer
+    (or (contains? (:tracks tl) shape-id)
+        (= shape-id board-id)
+        (= board-id (dm/get-in objects [shape-id :frame-id]))
+        (let [root (cfh/get-shape-id-root-frame objects shape-id)]
+          (or (nil? root) (= root board-id))))))
 
 (defn keyframe-state
   "How the keyframes of `properties` (optional `index`) of the layers
