@@ -762,19 +762,21 @@
   context, from the gain its fader has there (see `fader-at`), and stop
   it where it is silent: a part still fading in fades out from where it
   is, one that starts later does not play. The part, `:fading?`, ending
-  there."
-  [{:keys [source ^js fader fade-in] :as part} at]
-  (let [^js param (.-gain fader)
-        [from to] fade-in
-        until     (+ at fade-s)]
-    (.cancelScheduledValues param at)
-    (if (and (some? from) (< from at to))
-      ;; the fade in up to there, as it was
-      (.linearRampToValueAtTime param (fader-at part at) at)
-      (.setValueAtTime param (fader-at part at) at))
-    (.linearRampToValueAtTime param 0 until)
-    (stop-source! source until)
-    (assoc part :fading? true :end (min (:end part) until))))
+  there; one fading out already as it is."
+  [{:keys [source ^js fader fade-in fading?] :as part} at]
+  (if fading?
+    part
+    (let [^js param (.-gain fader)
+          [from to] fade-in
+          until     (+ at fade-s)]
+      (.cancelScheduledValues param at)
+      (if (and (some? from) (< from at to))
+        ;; the fade in up to there, as it was
+        (.linearRampToValueAtTime param (fader-at part at) at)
+        (.setValueAtTime param (fader-at part at) at))
+      (.linearRampToValueAtTime param 0 until)
+      (stop-source! source until)
+      (assoc part :fading? true :end (min (:end part) until)))))
 
 (defn- let-go!
   "Take what a voice played (see `playing`) out of the context as it is:
@@ -1120,6 +1122,17 @@
   [chain at]
   (update chain :end #(min (or % 0) (+ at fade-s))))
 
+(defn- let-go-heard
+  "`state`, what a voice plays (see `playing`), without its parts heard
+  to their end by `current` s of the context and the chains it replaced
+  that have rung out by then (see `rung-out?`), which are let go of."
+  [{:keys [sources retired] :as state} current]
+  (let [[done going]   ((juxt filter remove) #(< (:end %) current) sources)
+        [gone ringing] ((juxt filter remove) #(rung-out? % current) retired)]
+    (run! release! done)
+    (run! disconnect-chain gone)
+    (assoc state :sources (vec going) :retired (vec ringing))))
+
 (defn- start!
   "Play with `voice`, silent until now, the sound of `timeline` from the
   audible time `now`, at which the picture shows `time` going in
@@ -1149,9 +1162,11 @@
   `direction`: what it played fades out as the new sound fades in (see
   `schedule!`), through the chains of the clips whose effects keep their
   shape (see `chain-shape`), tuned to them; the other chains ring out
-  (see `retire`)."
+  (see `retire`). What it has played to the end goes (see
+  `let-go-heard`): a scrub plays again at each move."
   [^js ctx voice timeline time direction now]
-  (let [{:keys [sources chains retired effects bus]} (get @playing voice)
+  (let [{:keys [sources chains retired effects bus]}
+        (let-go-heard (get @playing voice) (.-currentTime ctx))
         now-effects (effects-by-clip timeline)
         clips       (:audio-clips timeline)
         keep?       (fn [[id _]]
@@ -1170,7 +1185,7 @@
         {more :sources chains :chains at :at}
         (schedule! ctx timeline now elapsed elapsed until kept {:bus bus :lead lead-s :crossfade? true})]
     (swap! playing assoc voice
-           {:sources (into (mapv #(if (:fading? %) % (fade-out! % at)) sources) more)
+           {:sources (into (mapv #(fade-out! % at) sources) more)
             :chains chains
             :retired (into retired (map #(retire (val %) at)) gone)
             :effects now-effects
@@ -1263,10 +1278,7 @@
                 {more :sources new-chains :chains at :at}
                 (schedule! ctx only origin elapsed expected until (apply dissoc chains again)
                            {:bus bus :lead lead-s :crossfade? true})
-                sources (mapv #(if (and (contains? again (:clip-id %)) (not (:fading? %)))
-                                 (fade-out! % at)
-                                 %)
-                              sources)]
+                sources (mapv #(cond-> % (contains? again (:clip-id %)) (fade-out! at)) sources)]
             (swap! playing update voice assoc
                    :sources (into sources more)
                    :chains new-chains
@@ -1324,20 +1336,17 @@
            (do
              (follow-effects ctx voice timeline expected)
              (when (< (- until expected) lookahead)
-               (let [current      (.-currentTime ctx)
-                     {:keys [sources chains retired bus]} (get @playing voice)
-                     [done going] ((juxt filter remove) #(< (:end %) current) sources)
-                     {more :sources chains :chains} (schedule! ctx timeline origin elapsed until (+ until window) chains {:bus bus})
+               (let [current     (.-currentTime ctx)
+                     {:keys [sources chains retired bus]}
+                     (let-go-heard (get @playing voice) current)
+                     {more :sources chains :chains}
+                     (schedule! ctx timeline origin elapsed until (+ until window) chains {:bus bus})
                      ;; the chains rung out with no part to come, once the
-                     ;; next parts are in theirs, and those replaced
-                     [rung kept]  ((juxt filter remove) #(rung-out? (val %) current) chains)
-                     [gone ringing] ((juxt filter remove) #(rung-out? % current) retired)]
-                 ;; the parts heard to their end are let go
-                 (run! release! done)
+                     ;; next parts are in theirs
+                     [rung kept] ((juxt filter remove) #(rung-out? (val %) current) chains)]
                  (run! (comp disconnect-chain val) rung)
-                 (run! disconnect-chain gone)
                  (swap! playing update voice assoc
-                        :sources (into (vec going) more)
+                        :sources (into sources more)
                         :chains (into {} kept)
-                        :retired (vec ringing)
+                        :retired retired
                         :until (+ until window)))))))))))

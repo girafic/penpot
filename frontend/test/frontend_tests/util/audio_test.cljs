@@ -1111,6 +1111,45 @@
         (t/is (= [[:stop "song"]] (stops log)) "its sources stopped, not only let go of")
         (audio/use-context! nil)))))
 
+(t/deftest a-seek-crossfades-where-it-lands
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song :duration 2000)]
+    (audio/use-context! (live-context clock log))
+    (audio/follow! tl 0 1 true)
+    (reset! clock 10.5)
+    (audio/follow! tl 1500 1 true)
+    (let [[old new] (parts)]
+      (t/is (= [[:cancel 10530] [:set 1000 10530] [:ramp 0 10545]] (fader-events old))
+            "the sound before the jump fades out a little ahead")
+      (t/is (= [[:set 0 10530] [:ramp 1000 10545]] (fader-events new))
+            "the sound after it fades in meanwhile")
+      (t/is (= 0 (.-value (.-gain (:fader new)))) "silent before its fade")
+      (t/is (= [:start "song" 10530 1530 470] (last (starts-ms log))) "from where the jump lands"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
+(t/deftest a-scrub-while-it-plays-keeps-few-parts
+  (let [clock (atom 10.0)
+        log   (atom [])
+        song  (decoded "song" 4000)
+        tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song :duration 2000)
+        ;; a move of the playhead at each frame, far off the sound
+        seek  (fn [i]
+                (reset! clock (+ 10 (* i 0.016)))
+                (audio/follow! tl (if (even? i) 200 1200) 1 true))]
+    (audio/use-context! (live-context clock log))
+    (run! seek (range 5))
+    (let [few (count (parts))]
+      (run! seek (range 5 61))
+      (t/is (= 61 (count (starts log))) "each move plays it again")
+      (t/is (<= few 5) "the new sound and those still fading out")
+      (t/is (= few (count (parts))) "no more after many moves")
+      (t/is (every? #(>= (:end %) @clock) (parts)) "those heard to their end let go of"))
+    (audio/stop-all!)
+    (audio/use-context! nil)))
+
 (t/deftest the-audible-time-lags-behind-the-output-latency
   (let [ctx (live-context (atom 10.0) (atom []) :output-latency 0.2)]
     (audio/use-context! ctx)
