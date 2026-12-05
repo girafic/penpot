@@ -616,8 +616,8 @@
 
 (defonce ^:private stopping
   ;; the voices stopped that still fade out (see `stop-voice!`), as they
-  ;; were in `playing`, with the time (s of the context) `:until` which
-  ;; they fade: let go of once faded (see `sweep!`)
+  ;; were in `playing`, with the time (s of the context) `:faded-at` they
+  ;; are silent from: let go of once it has passed (see `sweep!`)
   (atom []))
 
 (defn use-context!
@@ -779,11 +779,11 @@
 (defn- let-go!
   "Take what a voice played (see `playing`) out of the context as it is:
   its parts, stopped unless they were (faded out, see `fade-out!`, or
-  the whole voice, which has its `:until`, see `fade-voice-out!`), its
-  chains, those replaced ringing out and its gain."
-  [{:keys [sources chains retired ^js bus until]}]
+  the whole voice, which has its `:faded-at`, see `fade-voice-out!`),
+  its chains, those replaced ringing out and its gain."
+  [{:keys [sources chains retired ^js bus faded-at]}]
   (doseq [part sources]
-    (if (or (some? until) (:fading? part))
+    (if (or (some? faded-at) (:fading? part))
       (release! part)
       (stop! part)))
   (run! disconnect-chain (vals chains))
@@ -795,14 +795,34 @@
   context (see `stop-voice!`)."
   [current]
   (when (seq @stopping)
-    (let [[gone kept] ((juxt filter remove) #(< (:until %) current) @stopping)]
+    (let [[gone kept] ((juxt filter remove) #(< (:faded-at %) current) @stopping)]
       (run! let-go! gone)
       (reset! stopping (vec kept)))))
+
+(def ^:private sweep-after-ms
+  "How long, in ms, after a stop its voices are let go of (see
+  `sweep-once-faded!`): past their fade, with room for the clock of the
+  context to lag behind."
+  (+ (* 1000 (+ lead-s fade-s)) 100))
+
+(defn- sweep-once-faded!
+  "Let go of the voices stopped once they have faded out (see `sweep!`),
+  `sweep-after-ms` from now, as no other call may come to do it: leaving
+  the workspace or the viewer stops the sound and makes none. One not
+  faded out by then (the clock of the context lags far behind) waits for
+  the next call; without a running context, all go."
+  []
+  (js/setTimeout (fn []
+                   (if-let [^js ctx (running)]
+                     (sweep! (.-currentTime ctx))
+                     (do (run! let-go! @stopping)
+                         (reset! stopping []))))
+                 sweep-after-ms))
 
 (defn- fade-voice-out!
   "Fade `state`, what a voice plays (see `playing`), out over `fade-s`
   from `lead-s` ahead in `ctx`, its parts stopped there, the effects
-  ringing on silenced with them: let go of once faded (see `sweep!`)."
+  ringing on silenced with them: let go of once faded (see `stopping`)."
   [^js ctx {:keys [^js bus sources] :as state}]
   (let [at        (+ (.-currentTime ctx) lead-s)
         until     (+ at fade-s)
@@ -812,25 +832,29 @@
     (doseq [{:keys [source fading?]} sources
             :when (not fading?)]
       (stop-source! source until))
-    (swap! stopping conj (assoc state :until until))))
+    (swap! stopping conj (assoc state :faded-at until))))
 
 (defn- stop-voice!
-  "Stop what `voice` plays: faded out in `ctx` when it runs, else at once."
+  "Stop what `voice` plays: faded out in `ctx` when it runs, and let go
+  of once faded (see `sweep-once-faded!`), else at once."
   [^js ctx voice]
   (when-let [state (get @playing voice)]
     (if (some? ctx)
-      (fade-voice-out! ctx state)
+      (do (fade-voice-out! ctx state)
+          (sweep-once-faded!))
       (let-go! state))
     (swap! playing dissoc voice)))
 
 (defn stop-all!
   "Stop all the sound of live playback, of every voice, and what rings on
   of their effects: faded out at once (see `fade-s`) while the context
-  runs, else cut."
+  runs, and let go of once faded (see `sweep-once-faded!`), else cut."
   []
   (if-let [^js ctx (running)]
     (do (sweep! (.-currentTime ctx))
-        (run! #(fade-voice-out! ctx %) (vals @playing)))
+        (run! #(fade-voice-out! ctx %) (vals @playing))
+        (when (seq @stopping)
+          (sweep-once-faded!)))
     (do (run! let-go! @stopping)
         (reset! stopping [])
         (run! let-go! (vals @playing))))
@@ -844,7 +868,8 @@
 (defn forget-all!
   "Stop the sound and let go of every file decoded, and of what failed,
   as leaving a page, the workspace or the viewer does: the files of the
-  clips shown next load again."
+  clips shown next load again. Those the sound played go once it has
+  faded out, a moment later (see `stop-all!`)."
   []
   (stop-all!)
   (swap! generation inc)

@@ -1063,6 +1063,54 @@
       (t/is (= 1 (count (stops log))) "not stopped again"))
     (audio/use-context! nil)))
 
+(t/deftest a-stopped-sound-is-let-go-once-faded-with-nothing-else-to-play
+  (t/async
+    done
+    (let [clock (atom 10.0)
+          log   (atom [])
+          song  (decoded "song" 4000)
+          tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song
+                  :reverb {:decay 1 :mix 0.3})
+          ;; past the sweep after a stop
+          wait  #(p/delay (+ @#'audio/sweep-after-ms 50))]
+      (audio/use-context! (live-context clock log))
+      (audio/follow! tl 0 1 true)
+      (audio/stop-all!)
+      (t/is (= 0 (off log "convolver")) "kept while it fades")
+      (reset! clock 10.1)
+      (-> (wait)
+          (p/then (fn []
+                    (t/is (= 1 (off log "convolver")) "let go once faded, with no other call")
+                    (t/is (empty? @@#'audio/stopping))
+                    ;; as leaving the workspace or the viewer does
+                    (audio/follow! tl 100 1 true)
+                    (audio/forget-all!)
+                    (reset! clock 10.2)
+                    (wait)))
+          (p/then (fn []
+                    (t/is (= 2 (off log "convolver")) "the same after forgetting all")
+                    (t/is (empty? @@#'audio/stopping))
+                    (audio/use-context! nil)
+                    (done)))
+          (p/catch (fail done))))))
+
+(t/deftest a-stop-without-a-running-context-stops-at-once
+  (doseq [[what stop] [["paused" #(audio/follow! % 500 1 false)]
+                       ["all stopped" (fn [_] (audio/stop-all!))]]]
+    (t/testing what
+      (let [clock (atom 10.0)
+            log   (atom [])
+            song  (decoded "song" 4000)
+            tl    (with-clip (cta/make-timeline {:board-id (uuid/next) :duration 3000}) song)
+            ctx   (live-context clock log)]
+        (audio/use-context! ctx)
+        (audio/follow! tl 0 1 true)
+        ;; as a phone call interrupts it
+        (set! (.-state ctx) "suspended")
+        (stop tl)
+        (t/is (= [[:stop "song"]] (stops log)) "its sources stopped, not only let go of")
+        (audio/use-context! nil)))))
+
 (t/deftest the-audible-time-lags-behind-the-output-latency
   (let [ctx (live-context (atom 10.0) (atom []) :output-latency 0.2)]
     (audio/use-context! ctx)
