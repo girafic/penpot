@@ -395,6 +395,28 @@
           (map (fn [kf] {:shape-id shape-id :keyframe-id (:id kf)}))
           (cta/property-keyframes timeline shape-id property index))))
 
+(defn value-targets
+  "The keyframes (`{:shape-id :keyframe-id}`) a value typed in the row
+  `[shape-id property index]` sets, `keyframe` the one of the row at the
+  playhead: with it among `selected-kfs`, every selected keyframe of that
+  property (and index), of any layer and at any time, which all take the
+  same value; else it alone. None without a keyframe there."
+  [timeline [shape-id property index] keyframe selected-kfs]
+  (let [own {:shape-id shape-id :keyframe-id (:id keyframe)}]
+    (cond
+      (nil? keyframe)
+      #{}
+
+      (contains? selected-kfs own)
+      (into #{}
+            (filter (fn [{:keys [shape-id keyframe-id]}]
+                      (some #(and (= keyframe-id (:id %)) (cta/same-slot? % property index))
+                            (dm/get-in timeline [:tracks shape-id :keyframes]))))
+            selected-kfs)
+
+      :else
+      #{own})))
+
 (defn- focus-in?
   "Whether the focus is in `node`."
   [node]
@@ -851,28 +873,39 @@
 
 (mf/defc property-value*
   "The value of the property at the playhead, editable on a keyframe
-  placed there unless it is locked. A position shows `offset` less (see
-  `position-offsets`)."
+  placed there unless it is locked; with that keyframe selected, the
+  value goes to every selected keyframe of the property (see
+  `value-targets`). A position shows less than its keyframe by the offset
+  of its layer in `offsets` (see `position-offsets`)."
   {::mf/private true}
-  [{:keys [shape-id property value offset keyframe locked?]}]
-  (let [kf-id     (:id keyframe)
-        disabled? (or locked? (nil? keyframe))
-        hint      (when (and (nil? keyframe) (not locked?))
-                    (tr "workspace.animation.value-needs-keyframe"))
-        offset    (or offset 0)
+  [{:keys [timeline shape-id property index value offsets keyframe selected-kfs locked?]}]
+  (let [disabled? (or locked? (nil? keyframe))
+        targets   (mf/with-memo [timeline shape-id property index keyframe selected-kfs]
+                    (value-targets timeline [shape-id property index] keyframe selected-kfs))
+        hint      (cond
+                    (and (nil? keyframe) (not locked?))
+                    (tr "workspace.animation.value-needs-keyframe")
+
+                    (> (count targets) 1)
+                    (tr "workspace.animation.value-selected-keyframes" (count targets)))
+        offset-of #(or (get-in offsets [% property]) 0)
 
         on-number
         (mf/use-fn
-         (mf/deps shape-id kf-id property offset)
+         (mf/deps targets property offsets)
          (fn [display]
-           (st/emit! (dwa/set-keyframe-value shape-id kf-id (+ offset (dwa/display->value property display))))))
+           (let [value (dwa/display->value property display)]
+             (st/emit! (dwa/set-keyframe-values
+                        (into {} (map (fn [{:keys [shape-id] :as ref}]
+                                        [ref (+ (or (get-in offsets [shape-id property]) 0) value)]))
+                              targets))))))
 
         on-color
         (mf/use-fn
-         (mf/deps shape-id kf-id)
+         (mf/deps targets)
          (fn [hex]
-           (when (some? keyframe)
-             (st/emit! (dwa/set-keyframe-value shape-id kf-id hex)))))]
+           (when (seq targets)
+             (st/emit! (dwa/set-keyframe-values (zipmap targets (repeat hex)))))))]
 
     (cond
       ;; an outline, which the canvas edits (see `dwa/outline-edit`)
@@ -904,7 +937,7 @@
       ;; changes it
       :else
       [:div {:class (stl/css :row-number) :title hint :data-field true}
-       [:> numeric-input* {:value (some-> value (- offset) (->> (dwa/value->display property)))
+       [:> numeric-input* {:value (some-> value (- (offset-of shape-id)) (->> (dwa/value->display property)))
                            :disabled disabled?
                            :on-change on-number}]])))
 
@@ -1275,7 +1308,7 @@
   {::mf/private true
    ::mf/wrap [mf/memo]}
   [{:keys [row-index timeline shape-id property index depth looping? hidden? locked? link-name
-           wiggled? value offset playhead hovered? on-context-menu on-select-layer on-hover]}]
+           wiggled? value offsets selected-kfs playhead hovered? on-context-menu on-select-layer on-hover]}]
   (let [[on-pointer-enter on-pointer-leave] (use-row-hover row-index on-hover)
 
         ;; A click on the property picks its keyframes (Shift adds them to
@@ -1337,11 +1370,14 @@
                          :index index
                          :playhead playhead
                          :locked? locked?}]
-      [:> property-value* {:shape-id shape-id
+      [:> property-value* {:timeline timeline
+                           :shape-id shape-id
                            :property property
+                           :index index
                            :value value
-                           :offset offset
+                           :offsets offsets
                            :keyframe (dwa/keyframe-at timeline shape-id property playhead index)
+                           :selected-kfs selected-kfs
                            :locked? locked?}]
       [:> row-toggles* {:hidden? hidden?
                         :locked? locked?
@@ -4133,8 +4169,9 @@
                                          :hidden? (cta/slot-flag? timeline id :hidden property index)
                                          :locked? (cta/slot-flag? timeline id :locked property index)
                                          :value (cta/value-of (get values id) property index)
-                                         :offset (when (nil? index)
-                                                   (get-in position-offsets [id property]))
+                                         ;; a position shows less than its keyframe
+                                         :offsets (when (nil? index) position-offsets)
+                                         :selected-kfs selected-kfs
                                          :playhead playhead
                                          :hovered? hovered?
                                          :on-context-menu on-context-menu

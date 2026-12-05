@@ -7628,6 +7628,10 @@ msgstr "Remove keyframe"
 msgid "workspace.animation.value-needs-keyframe"
 msgstr "Add a keyframe at the playhead to edit this value"
 
+#: src/app/main/ui/workspace/timeline.cljs
+msgid "workspace.animation.value-selected-keyframes"
+msgstr "Sets the %s selected keyframes of this property"
+
 msgid "workspace.animation.loop-track"
 msgstr "Loop track"
 

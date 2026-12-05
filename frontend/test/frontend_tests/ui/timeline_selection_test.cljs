@@ -518,6 +518,36 @@
     (t/is (= #{(ref :x 0) (ref :x 500)} (timeline/paste-easing-targets tl [a :x nil] opac))
           "a row without selected keyframes: all of its own")))
 
+(t/deftest a-value-typed-sets-the-selected-keyframes-of-its-property
+  (let [board (uuid/next)
+        a     (uuid/next)
+        b     (uuid/next)
+        tl    (-> (cta/make-timeline {:board-id board})
+                  (cta/add-keyframe a {:time 0 :property :opacity :value 1})
+                  (cta/add-keyframe a {:time 500 :property :opacity :value 0.8})
+                  (cta/add-keyframe b {:time 500 :property :opacity :value 0.4})
+                  (cta/add-keyframe b {:time 500 :property :x :value 10})
+                  (cta/add-keyframe b {:time 500 :property :fill-color :index 0 :value "#ff0000"})
+                  (cta/add-keyframe b {:time 500 :property :fill-color :index 1 :value "#00ff00"})
+                  (cta/add-keyframe a {:time 500 :property :fill-color :index 0 :value "#0000ff"}))
+        kf    (fn [shape property time & [index]]
+                (some #(when (= time (:time %)) %) (cta/property-keyframes tl shape property index)))
+        ref   (fn [shape property time & [index]]
+                {:shape-id shape :keyframe-id (:id (kf shape property time index))})
+        all   #{(ref a :opacity 0) (ref a :opacity 500) (ref b :opacity 500) (ref b :x 500)
+                (ref b :fill-color 500 0) (ref b :fill-color 500 1) (ref a :fill-color 500 0)}
+        to    #(timeline/value-targets tl %1 %2 %3)]
+    (t/is (= #{(ref a :opacity 0) (ref a :opacity 500) (ref b :opacity 500)}
+             (to [a :opacity nil] (kf a :opacity 500) all))
+          "every selected one of the property, of any layer, at any time")
+    (t/is (= #{(ref a :fill-color 500 0) (ref b :fill-color 500 0)}
+             (to [a :fill-color 0] (kf a :fill-color 500 0) all))
+          "of the same fill")
+    (t/is (= #{(ref a :opacity 500)}
+             (to [a :opacity nil] (kf a :opacity 500) #{(ref b :opacity 500)}))
+          "its own not selected: it alone")
+    (t/is (= #{} (to [a :opacity nil] nil all)) "no keyframe there: none")))
+
 (t/deftest the-keys-of-after-effects-show-one-kind-of-property
   ;; P, S, R and T, as in After Effects; with Shift, more than one
   (let [action #(timeline/dock-key-action % #{} nil)

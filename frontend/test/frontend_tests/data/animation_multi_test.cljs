@@ -168,3 +168,20 @@
              (await (p/->> (emitted (dwa/set-at-playhead [(thi/id :a)] ids :rotation 30 others) state)
                            (mapv ptk/type))))
           "an animated one alone")))
+
+;; SEVERAL KEYFRAMES
+
+(t/deftest ^:async several-keyframes-take-their-values-at-once
+  (let [file  (layers-file #(-> % (fade :a 0 1) (fade :b 1 0)
+                                (cta/toggle-slot-flag (thi/id :b) :locked :opacity nil)))
+        ref   (fn [label time]
+                {:shape-id (thi/id label)
+                 :keyframe-id (:id (dwa/keyframe-at (get-in (thf/current-page file) [:timelines (thi/id :board-a)])
+                                                    (thi/id label) :opacity time))})
+        state (workspace-state file [:a] 0)
+        {:keys [timeline commits]}
+        (await (committed (dwa/set-keyframe-values {(ref :a 0) 0.5 (ref :a 1000) 0.5 (ref :b 1000) 0.5})
+                          state file))]
+    (t/is (= 1 commits) "one undo step")
+    (t/is (= #{[:a 0 0.5] [:a 1000 0.5] [:b 0 1] [:b 1000 0]} (keyframes timeline :opacity))
+          "B, locked, keeps its own")))

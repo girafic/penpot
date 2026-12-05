@@ -1822,6 +1822,25 @@
                  (apply-preview)))
         (rx/empty)))))
 
+(defn set-keyframe-values
+  "Give each keyframe of `values` (`{{:shape-id :keyframe-id} value}`)
+  its value, as one undo step; a locked one keeps its own (see
+  `cta/update-keyframe`)."
+  [values]
+  (ptk/reify ::set-keyframe-values
+    ptk/WatchEvent
+    (watch [it state _]
+      (if-let [tl (current-timeline state)]
+        (let [tl' (reduce-kv (fn [tl {:keys [shape-id keyframe-id]} value]
+                               (cta/update-keyframe tl shape-id keyframe-id #(assoc % :value value)))
+                             tl
+                             values)]
+          (if (= tl tl')
+            (rx/empty)
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (apply-preview))))
+        (rx/empty)))))
+
 (defn set-keyframe-easing
   "Set the easing of the segment that starts at a keyframe. `:hold` keeps
   its value until the next keyframe instead."
