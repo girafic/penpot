@@ -6,6 +6,7 @@
 
 // Page header shared by the dashboard and settings pages.
 
+@use "ds/_borders.scss" as *;
 @use "ds/_sizes.scss" as *;
 @use "ds/_utils.scss" as *;
 @use "ds/typography.scss" as *;
@@ -87,5 +88,71 @@
 
   &.active {
     --dashboard-header-link-color: var(--color-foreground-primary);
+  }
+}
+
+// a phone: the header after the button of the drawer of the sidebar (see
+// `phone-drawer`), its title giving way to its actions, no higher than they
+// need; it stays at the top as the page scrolls, under the notch too, and
+// under the button of the drawer
+:global([data-phone="true"]) .dashboard-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: calc(var(--z-index-panels) - 1);
+  gap: var(--sp-s);
+  block-size: calc(#{$sz-48} + env(safe-area-inset-top));
+  max-block-size: calc(#{$sz-48} + env(safe-area-inset-top));
+  padding-block-start: calc(env(safe-area-inset-top) + var(--sp-xs));
+  padding-inline: $sz-48 var(--sp-s);
+  border-block-end: $b-1 solid var(--color-background-quaternary);
+  background-color: var(--color-background-primary);
+
+  .dashboard-title {
+    flex: 1;
+    min-inline-size: 0;
+    margin-inline-start: 0;
+  }
+
+  .dashboard-title-text {
+    flex-shrink: 1;
+    min-inline-size: 0;
+    font-size: px2rem(18);
+  }
+
+  .dashboard-header-actions {
+    flex-shrink: 0;
+    column-gap: var(--sp-s);
+  }
+}
+
+// the header of the pages of a team on a phone: its title and button in a
+// row beside the button of the drawer, its tabs below, from the start of
+// the screen, scrolling sideways when they are too wide
+:global([data-phone="true"]) .dashboard-header.team {
+  grid-template-columns: minmax(0, 1fr) auto;
+  block-size: auto;
+  max-block-size: none;
+  padding-block: env(safe-area-inset-top) 0;
+
+  .dashboard-title {
+    min-block-size: $sz-48;
+  }
+
+  .dashboard-header-menu {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+    margin-inline-start: calc(-1 * #{$sz-40});
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dashboard-header-options {
+    justify-content: flex-start;
+  }
+
+  .dashboard-header-link {
+    padding: var(--sp-xs) var(--sp-m);
+    white-space: nowrap;
   }
 }
