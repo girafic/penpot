@@ -1,4 +1,4 @@
-FROM dhi.io/debian-base:trixie-debian13-dev@sha256:9e479c64f8d27f8fa368ef62804c2ddb9b3e43a68c13a200b2f668b4771b049e AS base
+FROM dhi.io/debian-base:trixie-debian13-dev@sha256:c0157ccf600227f3f7dd2e58136f4b924f32292773284d13496913ca43fd3258 AS base
 
 ENV LANG='C.UTF-8' \
     LC_ALL='C.UTF-8' \
@@ -20,6 +20,7 @@ RUN set -ex; \
         curl \
         bash \
         git \
+        openssh-client \
         ripgrep \
         \
         curl \
@@ -66,8 +67,8 @@ RUN set -ex; \
 
 FROM base AS setup-node
 
-ENV NODE_VERSION=v24.22.2 \
-    PNPM_VERSION=12.16.1 \
+ENV NODE_VERSION=v24.22.3 \
+    PNPM_VERSION=12.23.0 \
     PATH=/opt/node/bin:$PATH
 
 RUN set -eux; \
@@ -76,16 +77,16 @@ RUN set -eux; \
        aarch64|arm64) \
          OPENSSL_ARCH='linux-aarch64'; \
          BINARY_URL="https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-arm64.tar.gz"; \
-         NODE_SHA256='95c264150aceb7f3437a29fd6984924f5f8d1511ea3cbd6c508b83f6c555dae2'; \
+         NODE_SHA256='261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8'; \
          PNPM_ARCH='arm64'; \
-         PNPM_SHA256='f5847699e5d528f8f8e9bcfb385e58cb9fba7482af1b1aa7b70737be42277f81'; \
+         PNPM_SHA256='dd03f7616625ff8f13d952f641f0864a2300d73d0a751a682737615bd9f9a7a2'; \
          ;; \
        amd64|x86_64) \
          OPENSSL_ARCH='linux-x86_64'; \
          BINARY_URL="https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.gz"; \
-         NODE_SHA256='361718c444e49af2ca5a110c83ba6a8901143f23ab285ebbef0341f391f482a9'; \
+         NODE_SHA256='061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2'; \
          PNPM_ARCH='x64'; \
-         PNPM_SHA256='565ff81174a14f6f7bd5d84c1b17e51031a80230d370a1fe24be5d16bd02a825'; \
+         PNPM_SHA256='b515e29f2ac1adc0fbe63173414a6682827baff24f17e7ad3476821bdef236ac'; \
          ;; \
        *) \
          echo "Unsupported arch: ${ARCH}"; \
@@ -112,7 +113,7 @@ RUN set -eux; \
 
 FROM base AS setup-caddy
 
-ENV CADDY_VERSION=2.11.7
+ENV CADDY_VERSION=2.11.9
 
 RUN set -eux; \
     ARCH="$(dpkg --print-architecture)"; \
@@ -144,18 +145,18 @@ RUN set -eux; \
 FROM base AS setup-jvm
 
 # https://clojure.org/releases/tools
-ENV CLOJURE_VERSION=1.12.5.1664
+ENV CLOJURE_VERSION=1.12.8.1686
 
 RUN set -eux; \
     ARCH="$(dpkg --print-architecture)"; \
     case "${ARCH}" in \
        aarch64|arm64) \
-         ESUM='9fa5bf865783c43840101fcdc3a5222b60daf4fe11f26806247bf807c08aba38'; \
-         BINARY_URL='https://cdn.azul.com/zulu/bin/zulu27.28.101-ca-jdk27.0.0-linux_aarch64.tar.gz'; \
+         ESUM='18875b92ad2535230a13175f718933f7cc0593b4affa2dab442815ec245dacbb'; \
+         BINARY_URL='https://cdn.azul.com/zulu/bin/zulu27.30.201-ca-jdk27.0.1.1-linux_aarch64.tar.gz'; \
          ;; \
        amd64|x86_64) \
-         ESUM='ccbc15c4edbedfdcc03c2d29a2aa2c6daf9e6ffb4cda7dd5ece0fcbb37350267'; \
-         BINARY_URL='https://cdn.azul.com/zulu/bin/zulu27.28.101-ca-jdk27.0.0-linux_x64.tar.gz'; \
+         ESUM='c4d7bf4c80a21e935187ecdcb111e4b2f14e1fdd18364974fe7f7da54b12bea0'; \
+         BINARY_URL='https://cdn.azul.com/zulu/bin/zulu27.30.201-ca-jdk27.0.1.1-linux_x64.tar.gz'; \
          ;; \
        *) \
          echo "Unsupported arch: ${ARCH}"; \
@@ -187,7 +188,7 @@ ENV PATH=/opt/cargo/bin:$PATH \
     RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/cargo \
     RUSTUP_VERSION=1.28.2 \
-    RUST_VERSION=1.91.0 \
+    RUST_VERSION=1.99.0 \
     EMSCRIPTEN_VERSION=4.0.6
 
 WORKDIR /opt
@@ -226,13 +227,13 @@ RUN set -eux; \
 
 FROM base AS setup-utils
 
-ENV CLJKONDO_VERSION=2026.10.20 \
-    BABASHKA_VERSION=1.13.226 \
+ENV CLJKONDO_VERSION=2026.12.01 \
+    BABASHKA_VERSION=1.13.230 \
     CLJFMT_VERSION=0.16.6 \
-    PIXI_VERSION=0.83.0 \
-    GITHUB_CLI_VERSION=2.103.0 \
-    AWS_CLI_VERSION=2.38.5 \
-    UV_VERSION=0.13.5 \
+    PIXI_VERSION=0.86.0 \
+    GITHUB_CLI_VERSION=2.106.1 \
+    AWS_CLI_VERSION=2.43.3 \
+    UV_VERSION=0.13.13 \
     UV_TOOL_DIR=/opt/uv/tools \
     UV_TOOL_BIN_DIR=/opt/utils/bin \
     UV_PYTHON_INSTALL_DIR=/opt/uv/python \
@@ -349,11 +350,11 @@ RUN set -ex; \
     case "${ARCH}" in \
        aarch64|arm64) \
          BINARY_ARCH="aarch64"; \
-         BINARY_SHA256="07711a936e9d271045ab937d2c2c5390c25f419e4ba9e25adb9e996031e3f6be"; \
+         BINARY_SHA256="e73c277e4e1f3e374092915ab9eaff6622578fae64ea4bb27dbdf073acf20ca7"; \
          ;; \
        amd64|x86_64) \
          BINARY_ARCH="x86_64"; \
-         BINARY_SHA256="5def7d1b7e55d892f9a381bb2cb2081a685712464be0d36d5d706af0ac48d0d3"; \
+         BINARY_SHA256="9308a3d27aa5f34985ed59ff79bfd29b5378d407eee9d507f86e8f8da5a17919"; \
          ;; \
        *) \
          echo "Unsupported arch: ${ARCH}"; \
@@ -428,6 +429,7 @@ RUN set -ex; \
       woff-tools \
       woff2 \
       python3-tabulate \
+      python3-yaml \
       fontforge \
       \
       xvfb \
@@ -452,10 +454,13 @@ RUN set -ex; \
       libatk-bridge2.0-0 \
       libatk1.0-0 \
       libatspi2.0-0 \
+      libavcodec61 \
       libcairo2 \
       libcups2 \
       libdbus-1-3 \
+      libdbus-glib-1-2 \
       libdrm2 \
+      libegl1 \
       libgbm1 \
       libglib2.0-0 \
       libnspr4 \
@@ -469,6 +474,7 @@ RUN set -ex; \
       libxfixes3 \
       libxkbcommon0 \
       libxrandr2 \
+      libxtst6 \
       \
       libpng16-16 \
       libjpeg62-turbo \
@@ -497,8 +503,44 @@ RUN set -ex; \
     install -d /usr/share/postgresql-common/pgdg; \
     curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
     echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" >> /etc/apt/sources.list.d/postgresql.list; \
+    printf '%s\n' \
+        'Package: postgresql-16 postgresql-18 postgresql-client-16 postgresql-client-18 postgresql-common postgresql-client-common' \
+        'Pin: release n=trixie-pgdg' \
+        'Pin-Priority: 1001' \
+        > /etc/apt/preferences.d/postgresql-pgdg; \
     apt-get -qq update; \
-    apt-get -qqy install postgresql-client-18; \
+    for package in postgresql-common postgresql-client-common postgresql-16 postgresql-client-16 postgresql-18 postgresql-client-18; do \
+        version="$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null || true)"; \
+        case "$version" in \
+            'installed '*) case "$version" in *.pgdg*) ;; *) echo "Incompatible preinstalled package: $package ($version)" >&2; exit 1 ;; esac ;; \
+        esac; \
+    done; \
+    if [ -e /usr/sbin/policy-rc.d ]; then mv /usr/sbin/policy-rc.d /usr/sbin/policy-rc.d.saved; fi; \
+    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; \
+    chmod +x /usr/sbin/policy-rc.d; \
+    apt-get -qqy --no-install-recommends install postgresql-common; \
+    echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf; \
+    apt-get -qqy --no-install-recommends install postgresql-16 postgresql-client-16 postgresql-18 postgresql-client-18 valkey-server; \
+    for package in postgresql-common postgresql-client-common postgresql-16 postgresql-client-16 postgresql-18 postgresql-client-18; do \
+        case "$(dpkg-query -W -f='${Version}' "$package")" in \
+            *.pgdg*) ;; \
+            *) echo "Expected PGDG package: $package" >&2; exit 1 ;; \
+        esac; \
+    done; \
+    update-rc.d postgresql disable; \
+    update-rc.d valkey-server disable; \
+    install -d /etc/systemd/system; \
+    ln -sf /dev/null /etc/systemd/system/postgresql.service; \
+    ln -sf /dev/null /etc/systemd/system/valkey-server.service; \
+    test -x /usr/bin/valkey-server; \
+    test -z "$(pg_lsclusters --no-header)"; \
+    for version in 16 18; do \
+        for bin in initdb pg_ctl postgres createdb psql; do \
+            test -x "/usr/lib/postgresql/${version}/bin/${bin}"; \
+        done; \
+    done; \
+    rm /usr/sbin/policy-rc.d; \
+    if [ -e /usr/sbin/policy-rc.d.saved ]; then mv /usr/sbin/policy-rc.d.saved /usr/sbin/policy-rc.d; fi; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*;
 

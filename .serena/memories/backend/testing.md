@@ -1,33 +1,36 @@
-# Backend Testing
+# Backend testing
 
-JVM `clojure.test` (kaocha runner) under `backend/test/backend_tests/`.
+- **Read `mem:testing` first** for cross-cutting test design and output discipline. Backend uses Kaocha and discovers namespaces under `backend/test/backend_tests/` automatically.
+- From the repo root, `./scripts/ci backend` runs lint, tests and format; `./scripts/ci --test backend` runs only tests. Local backend test tasks default to isolated services, so pass `--isolated` unless the user explicitly asks for the existing external environment (see below). Both forms append `enable-backend-asserts` to `PENPOT_FLAGS`. From `backend/`, direct and focused runs must append the flag too: `PENPOT_FLAGS="${PENPOT_FLAGS:+$PENPOT_FLAGS }enable-backend-asserts" clojure -M:dev:test`. Assertions are selected when `app.config` loads, before fixtures change flags.
+- Kaocha accepts repeated `--focus` flags for namespaces or vars. An Integrant schema assertion during test-system construction is a load/build error, not a failed test assertion; see `mem:backend/integrant-schemas`.
+- Use the workspace's existing `PENPOT_TEST_*` database and Redis URIs, not CI values copied from logs. `manage.sh` injects them per devenv workspace (`penpot_test` / `penpot_test_wsN` and valkey DB `6+N`, see `mem:devenv/core`); CI sets its own URIs and credentials on its service network (`postgres`, `redis`). When a variable is absent, `backend-tests.helpers` merges its defaults with `app.config` (`postgresql://postgres/penpot_test`, `redis://valkey/1`, user and password `penpot`); those fallbacks do not mean every environment defines the variables or can reach those hosts. Confirm the destination before changing it. Test databases can have newer migrations, but never drop or recreate one without explicit permission; with it, use `scripts/recreate-test-db --yes`, which recreates only the database the current environment selects, under a strict name allowlist, and does not terminate sessions. Stop test runs and review the target first; details in `mem:scripts/psql`.
+- The audit consumer cursor is the pair `(xid, seq)` of PostgreSQL transaction ids, and a consumer only reads rows below `pg_snapshot_xmin(pg_current_snapshot())`, the oldest transaction still in flight in the cluster. Transaction ids are cluster-wide, not per database, so any other transaction open anywhere in the cluster (another workspace's test run included) holds the frontier back and makes the consumer, GC and `rpc-audit` tests fail spuriously. Rerun the namespace alone before blaming a change; do not weaken the assertions.
+- Redirect test output to a file before inspecting or filtering it. For coverage, `clojure -M:dev:test:coverage` instruments all `app.*` namespaces even on focused runs; it is slower and produces reflection warnings. Output in `target/coverage/` includes lcov, HTML and EMMA form counts; use normal tests for routine checks.
 
-- READ `mem:testing` FIRST — it defines the execution discipline (no piping, tee to file, preferred commands) that applies to all JVM test runs.
-- All CLI commands must be executed from the `backend/` subdirectory.
-- Tests are invoked directly via `clojure -M:dev:test` (kaocha) — there is no pnpm wrapper. Kaocha auto-discovers test namespaces, so no runner registration is needed.
-- **Preferred way to run them: `scripts/ci <module> --test`**, which runs lint, tests and format per module and writes a log per task under `.ci-logs/`. It exports `PENPOT_FLAGS` with `enable-backend-asserts` appended, so use it rather than calling `clojure -M:dev:test` by hand.
-- **Why the flag matters:** `clojure.core/assert` is elided at compile time when `*assert*` is false, and `app.config` only sets that var from the flags when it loads. The test fixture redefines the flags after that, so they never reach it: without the flag the suite runs with every assertion compiled out, and a test that depends on an assert only means something with it set. `scripts/ci` and `tests-backend.yml` export the flag (GitHub Actions sets it too). When running the suite directly — including a `--focus` run — the command is `PENPOT_FLAGS="enable-backend-asserts" clojure -M:dev:test`.
-- Coverage: if code is added or modified in `src/`, corresponding tests in `test/backend_tests/` must be added or updated.
-- Isolated run: `clojure -M:dev:test --focus backend-tests.my-ns-test` for a specific test namespace, or `clojure -M:dev:test --focus backend-tests.my-ns-test/my-test-var` for a specific test var.
-- Multiple focus symbols are supported by REPEATING the flag (kaocha accumulates them, last-wins does not apply): `clojure -M:dev:test --focus backend-tests.ns-one --focus backend-tests.ns-two` — preferred over a shell loop of isolated runs.
-- Regression run: `clojure -M:dev:test` to ensure no regressions in related functional areas.
-- If you need to filter output, tee to a temp file first: `clojure -M:dev:test 2>&1 | tee /tmp/penpot-test-output.txt`.
-- RPC test helpers `command!`/`management-command!` split the data map: qualified keys become server params, unqualified keys become request body params. To inject request-level context (headers, `:app.http/auth-key-id`, ip), pass a map under `:app.http/request` metadata; non-map `IRequest` stubs fall back to a dummy request.
-- The test system is `main/system-config` + `main/worker-config` with the
-  components that must not run in the background dropped: HTTP, the srepl,
-  cron, the dispatcher and **every** `[<profile> :app.worker/runner]`
-  (`helpers/remove-job-runners`). A live runner of any queue races the tests
-  that drive the loop by hand (`wdisp/run-batch` + `@#'wrkr/run-worker-loop`):
-  it takes the job the test just dispatched and completes it behind the test's
-  back, so the test's own assertions read a state it did not produce. Do not
-  re-add a runner by editing that list by hand; the removal matches by key
-  shape on purpose.
-- `system-config` and `worker-config` are `def`s: their `(cf/get ...)` calls
-  are evaluated when the namespace loads, against the real environment, while
-  test code calling `cf/get` at run time sees the `penpot-test`-prefixed
-  config. The two can disagree — in the devenv `:tenant` is `devenv-ws0` for
-  the defs and `default` inside a test — so a component built from
-  `worker-config` can talk to a different Redis key prefix than a cfg the test
-  builds itself. The symptom is a component that silently does nothing
-  locally and races in CI (which sets no `PENPOT_TENANT`).
-- `backend-tests.helpers` has `metrics-stub` (a metrics instance with no collectors, where every `run!` is a no-op), `init-climit` (a concurrency limiter built from an inline config map, with an optional second argument for the metrics instance to publish to) and `with-climit`, the macro that builds one, runs the body and halts it. `init-climit` starts the republisher daemon thread, so a test that builds a limiter without halting it leaks that thread for the rest of the JVM run: use `with-climit`. Log lines are capturable with `add-watch` on `app.common.logging/log-record` (it holds the last record; the watcher sees every one, but only of the levels the logger has enabled: a line the app writes at TRACE never gets there).
+## Isolated test services
+
+- Default local backend tests to isolated services: `./scripts/ci --test --isolated backend` for CI-style runs (add `--postgres-version 16` to select 16), and `./scripts/run-isolated run --version 16 -- clojure -M:dev:test --focus backend-tests.my-ns-test` for focused runs. Use an external test database only when the user explicitly asks for it or overrides the rule, and do not silently fall back when isolation is unavailable. This is a workflow rule, not the default behavior of `scripts/ci`.
+- Each run gets private PostgreSQL and Valkey, a unique tenant, a `/tmp/penpot` subdirectory and filesystem storage. The runner overrides the normal and test database and Valkey URIs and credentials, overrides the storage settings and enables assertions. The child command runs from `backend/`. Do not print its credentials.
+- Prerequisites: non-root execution, PostgreSQL server binaries under `/usr/lib/postgresql/<major>/bin`, `valkey-server` on `PATH` and Linux pidfd support. The devenv image installs PostgreSQL 16 and 18 and Valkey; 18 is the default. PostgreSQL 15 stays the production syntax floor.
+- The disposable cluster skips disk synchronization and data checksums, disables `fsync`, `synchronous_commit`, `full_page_writes` and `autovacuum`, and runs with minimal WAL. It cannot validate durability, crash recovery, replication, autovacuum or representative performance, and a long-lived instance can accumulate dead tuples and WAL, so recreate it.
+- Isolated runs share a runtime gate and can overlap; the legacy `test-postgres run` takes the same gate exclusively because it uses shared Valkey and `/tmp/penpot`. Descendants that close inherited lock descriptors must not outlive the command. The gate is not a security boundary between processes of the same user, and CPU, memory and disk limit concurrency.
+- For sequential reuse, use `./scripts/test-postgres start --name my-plan --version 18`, `status --name my-plan`, `run --name my-plan -- clojure -M:dev:test ...` and `stop --name my-plan`. It preserves the configured Redis URI and retains migrations; start fresh after incompatible migration changes.
+- After a crash or failed cleanup: `./scripts/run-isolated list`, `inspect NAME` and `recover NAME`; the legacy manager has `list`, `status --name` and `cleanup --name`. Incomplete metadata, uncertain ownership or a live/busy instance need manual inspection. Never remove lock files or arbitrary paths; state and logs live under `/tmp/penpot-test-postgres-<uid>/`.
+- `scripts/psql --test` and `scripts/recreate-test-db --yes` select external targets from their own configuration, never a managed instance; see `mem:scripts/psql`.
+
+## Warm test JVM
+
+- For the edit-and-rerun loop, run `backend/scripts/test-repl test [ID ...]` inside the devenv container; IDs are namespaces or namespace/var symbols. Without IDs it selects backend test namespaces. From the host, use `docker exec -u penpot -w /home/penpot/penpot/backend penpot-devenv-ws0-main scripts/test-repl test backend-tests.my-ns-test` (use the matching container for other workspaces). MCP exposes `clj_test` and `clj_eval`.
+- The script starts an nREPL JVM on port 6067 by default with `enable-backend-asserts`, reloads changed namespaces and runs `clojure.test` in fixed order. Use `./scripts/ci --test --isolated backend` for a cold Kaocha run and CI parity; use Kaocha's `--seed` to replay an order.
+- `test-repl eval '(form)'` evaluates in the same JVM; `start`, `stop` and `status` manage it. Restart after `deps.edn` changes because the classpath is fixed at startup. Never call `(restart)` or `(restart-all)` in this JVM: they start a dev backend inside it. Reloading a namespace discards manually defined vars in it.
+- Test and eval calls take a lock per port to protect the shared test database. Exit status is 0 on success, 1 on test, evaluation or timeout failure, and 2 if the JVM cannot start. `PENPOT_TEST_REPL_TIMEOUT` sets the timeout in seconds (default 1800); `PENPOT_TEST_NREPL_PORT` overrides the port.
+
+## Test system and helpers
+
+- `backend-tests.helpers` builds the system from `main/system-config` and `main/worker-config`, excluding HTTP, srepl, cron, dispatcher, audit consumer loops and every worker runner. Live runners or consumers race tests that drive jobs or audit passes manually. Keep runner removal by key shape, not a fixed profile list.
+- Those configs are `def`s evaluated at namespace load against the real environment; runtime `cf/get` inside tests can see the test-prefixed config instead. A tenant mismatch can silently send a component and test to different Redis keys.
+- `th/run-task!` runs a job by name, not an audit consumer. For consumers call `(consumers/run-pass cfg consumer)` with pool, metrics and transport dependencies; nil means success, while `::consumers/busy` and `::consumers/disabled` mean no work started.
+- `app.loggers.audit/submit` propagates failures. DB-free tests that reach audit emission need a stub or a cfg with `::db/pool`; the shared fixture stubs it.
+- RPC helpers `command!` and `management-command!` split qualified keys into server params and unqualified keys into the request body. Pass request-level context in `:app.http/request` metadata; non-map request stubs fall back to a dummy request.
+- `metrics-stub` provides no-op collectors. Use `with-climit` or explicitly halt the limiter created by `init-climit`: it starts a republisher thread.
+- Do not assert log lines, hints or props. Logs are not test contracts; assert the returned value, event or metric that must remain stable instead.

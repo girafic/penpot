@@ -2,13 +2,14 @@
 ;; License, v. 2.0. If a copy of the MPL was not distributed with this
 ;; file, You can obtain one at http://mozilla.org/MPL/2.0/.
 ;;
-;; Copyright (c) KALEIDOS INC
+;; Copyright (c) KALEIDOS SUBSIDIARY SL
 
 (ns backend-tests.worker-runner-test
   (:require
    [app.common.json :as json]
    [app.common.schema :as sm]
    [app.common.time :as ct]
+   [app.common.transit :as transit]
    [app.common.uuid :as uuid]
    [app.config :as cf]
    [app.db :as db]
@@ -82,7 +83,7 @@
 (defn- make-metrics []
   (ig/init-key :app.metrics/metrics
                {:default (select-keys main/default-metrics
-                                      [:jobs-queue-wait-timing
+                                      [:jobs-claim-wait-timing
                                        :jobs-execution-timing
                                        :jobs-total-timing
                                        :tasks-timing])}))
@@ -184,6 +185,33 @@
 ;; TESTS
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(t/deftest runner-executes-a-legacy-transit-payload
+  (let [scheduled-at (ct/truncate (ct/now) :millisecond)
+        job-id       (mk-job {:scheduled-at scheduled-at})
+        conn         (rds/connect {::rds/client (get th/*system* :app.redis/client)
+                                   ::mtx/metrics (get th/*system* :app.metrics/metrics)})]
+    (try
+      (rds/rpush conn (queue-key) [(transit/encode-str [job-id scheduled-at])])
+      (finally
+        (rds/close conn)))
+    (run-one (mk-cfg {}))
+    (t/is (= 1 (count @received)))
+    (t/is (= "completed" (:status (get-row job-id))))))
+
+(t/deftest runner-skips-a-stale-legacy-transit-payload
+  (let [stale-at     (ct/truncate (ct/now) :millisecond)
+        scheduled-at (ct/plus stale-at (ct/duration {:minutes 6}))
+        job-id       (mk-job {:scheduled-at scheduled-at})
+        conn         (rds/connect {::rds/client (get th/*system* :app.redis/client)
+                                   ::mtx/metrics (get th/*system* :app.metrics/metrics)})]
+    (try
+      (rds/rpush conn (queue-key) [(transit/encode-str [job-id stale-at])])
+      (finally
+        (rds/close conn)))
+    (run-one (mk-cfg {}))
+    (t/is (empty? @received))
+    (t/is (= "new" (:status (get-row job-id))))))
+
 (t/deftest runner-executes-handler-with-decoded-typed-params
   (let [params       {:object    :snapshot
                       :deleted-at (ct/now)
@@ -241,7 +269,7 @@
           (t/is (not (contains? context :queue))
                 "the tenant-prefixed queue is a routing detail, not context"))))))
 
-(t/deftest runner-records-queue-wait-execution-and-total
+(t/deftest runner-records-claim-wait-execution-and-total
   (let [metrics (make-metrics)
         cfg     (assoc (mk-cfg {}) ::mtx/metrics metrics)
         at      (ct/truncate (ct/now) :millisecond)
@@ -249,14 +277,14 @@
     (push-payload job-id at)
     (run-one cfg)
     (t/is (= 1 (histogram-sample-count metrics
-                                       :jobs-queue-wait-timing
-                                       ["echo-runner" "test"])))
+                                       :jobs-claim-wait-timing
+                                       ["echo-runner"])))
     (t/is (= 1 (histogram-sample-count metrics
                                        :jobs-execution-timing
-                                       ["echo-runner" "test"])))
+                                       ["echo-runner"])))
     (t/is (= 1 (histogram-sample-count metrics
                                        :jobs-total-timing
-                                       ["echo-runner" "test" "completed"])))
+                                       ["echo-runner" "completed"])))
     (t/testing "the legacy histogram is still emitted, with its raw name label"
       (t/is (= 1 (histogram-sample-count metrics
                                          :tasks-timing
@@ -373,6 +401,29 @@
                 :hint    "fatal"
                 :ex-type "ex-info"} (:error row))))))
 
+(t/deftest runner-failure-keeps-the-limit-of-the-error
+  (let [scheduled-at (ct/truncate (ct/now) :millisecond)
+        job-id       (mk-job {:scheduled-at scheduled-at :max-retries 0})
+        defs         {:echo-runner
+                      (assoc (echo-job-def)
+                             ::jobs/handler
+                             (fn [_context _params]
+                               (throw (ex-info "limit"
+                                               {:type :validation
+                                                :code :binfile-text-entry-too-large
+                                                :hint "zip entry exceeds maximum size"
+                                                :path "files/a.json"
+                                                :max  20971520}))))}]
+    (push-payload job-id scheduled-at)
+    (run-one (mk-cfg {:defs defs}))
+    (let [row (get-row job-id)]
+      (t/is (= "failed" (:status row)))
+      (t/is (= {:type    :validation
+                :code    :binfile-text-entry-too-large
+                :hint    "zip entry exceeds maximum size"
+                :max     20971520
+                :ex-type "validation"} (:error row))))))
+
 (t/deftest runner-terminal-write-does-not-overwrite-orphan-failure
   (let [scheduled-at (ct/truncate (ct/now) :millisecond)
         job-id       (mk-job {:scheduled-at scheduled-at})
@@ -408,11 +459,12 @@
       (t/is (= 1 (#'wrkr/claim-job (mk-cfg {}) job-id at)))
       (t/is (= "running" (:status (get-row job-id)))))))
 
-(t/deftest runner-skips-stale-payload-after-reschedule
+(t/deftest runner-skips-a-payload-with-a-stale-timestamp
   (let [stale-at (ct/truncate (ct/now) :millisecond)
         job-id   (mk-job {:scheduled-at stale-at})
         fresh-at (ct/plus stale-at (ct/duration {:minutes 6}))]
-    ;; dispatcher reschedules: new scheduled_at + fresh payload
+    ;; A duplicate payload (or one whose row was edited by hand) carries a
+    ;; timestamp that no longer matches the row.
     (th/db-update! :job {:status "scheduled" :scheduled-at fresh-at} {:id job-id})
 
     (t/testing "stale payload is skipped, handler never invoked"
@@ -481,13 +533,17 @@
                            ::mtx/metrics (get th/*system* :app.metrics/metrics)})]
     (try
       (rds/rpush conn (queue-key) ["not-json"
-                                   (json/encode ["not-a-uuid" "not-an-inst"])])
+                                   (json/encode ["not-a-uuid" "not-an-inst"])
+                                   (transit/encode-str [(uuid/next) "not-an-inst"])])
       (finally
         (rds/close conn))))
   (t/testing "non-JSON payload is skipped, handler never invoked"
     (run-one (mk-cfg {}))
     (t/is (empty? @received)))
   (t/testing "JSON payload with wrong shape is skipped too"
+    (run-one (mk-cfg {}))
+    (t/is (empty? @received)))
+  (t/testing "Transit payload with an invalid timestamp is skipped"
     (run-one (mk-cfg {}))
     (t/is (empty? @received))))
 

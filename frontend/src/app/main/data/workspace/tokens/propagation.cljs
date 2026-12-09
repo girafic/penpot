@@ -16,12 +16,15 @@
    [app.common.types.animation :as cta]
    [app.common.types.animation-style :as ctas]
    [app.common.types.token :as ctt]
+   [app.common.uuid :as uuid]
    [app.config :as cf]
    [app.main.data.changes :as dch]
    [app.main.data.helpers :as dsh]
    [app.main.data.style-dictionary :as sd]
    [app.main.data.tokenscript :as ts]
+   [app.main.data.workspace :as-alias dw]
    [app.main.data.workspace.animation-styles :as dwas]
+   [app.main.data.workspace.reflow :as wrf]
    [app.main.data.workspace.shapes :as dwsh]
    [app.main.data.workspace.thumbnails :as dwt]
    [app.main.data.workspace.tokens.application :as dwta]
@@ -80,30 +83,46 @@
              (update acc resolved-value (fnil conj #{}) k))))
        {} xs)))
 
-(defn- split-attribute-groups [attrs-values-map]
+(defn- split-by-action
+  "Attributes applied by different actions can share a value (a radius
+  and a stroke width of 4): one group per action, or only one of them
+  would be applied (see `actionize-shapes-update-info`)."
+  [attrs-values-map]
   (reduce
    (fn [acc [attrs v]]
-     (cond
-       (some attrs #{:width :height}) (let [[_ a b] (data/diff #{:width :height} attrs)]
-                                        (cond-> (assoc acc b v)
-                                          ;; Exact match in attrs
-                                          a (assoc a v)))
-       (some attrs ctt/spacing-keys) (let [[_ rst gap] (data/diff #{:row-gap :column-gap} attrs)
-                                           [_ position padding] (data/diff #{:p1 :p2 :p3 :p4} rst)]
-                                       (cond-> acc
-                                         (seq gap) (assoc gap v)
-                                         (seq position) (assoc position v)
-                                         (seq padding) (assoc padding v)))
-       attrs (assoc acc attrs v)))
+     (reduce (fn [acc group] (assoc acc (set group) v))
+             acc
+             (vals (group-by attribute-actions-map attrs))))
    {} attrs-values-map))
+
+(defn- split-attribute-groups [attrs-values-map]
+  (-> (reduce
+       (fn [acc [attrs v]]
+         (cond
+           (some attrs #{:width :height}) (let [[_ a b] (data/diff #{:width :height} attrs)]
+                                            (cond-> (assoc acc b v)
+                                              ;; Exact match in attrs
+                                              a (assoc a v)))
+           (some attrs ctt/spacing-keys) (let [[_ rst gap] (data/diff #{:row-gap :column-gap} attrs)
+                                               [_ position padding] (data/diff #{:p1 :p2 :p3 :p4} rst)]
+                                           (cond-> acc
+                                             (seq gap) (assoc gap v)
+                                             (seq position) (assoc position v)
+                                             (seq padding) (assoc padding v)))
+           attrs (assoc acc attrs v)))
+       {} attrs-values-map)
+      (split-by-action)))
 
 (defn- shape-ids-by-values
   [attrs-values-map object-id]
   (->> (map (fn [[value attrs]] [attrs {value #{object-id}}]) attrs-values-map)
        (into {})))
 
-(defn- collect-shapes-update-info [resolved-tokens objects]
-  (loop [items (seq objects)
+(defn- collect-shapes-update-info
+  "Collect the token updates of `shapes`, a seq of [id shape] entries of
+  `objects`."
+  [resolved-tokens objects shapes]
+  (loop [items (seq shapes)
          frame-ids #{}
          text-ids []
          tokens {}]
@@ -139,8 +158,9 @@
 
 (defn- update-canvas-background
   "Set the background of `page-id` to the resolved value of its linked
-  color token, when that value differs from the current background."
-  [page-id resolved-tokens]
+  color token, when that value differs from the current background. The
+  commit has `undo-group` when not nil."
+  [page-id resolved-tokens undo-group]
   (ptk/reify ::update-canvas-background
     ptk/WatchEvent
     (watch [it state _]
@@ -153,29 +173,55 @@
           (rx/of (dch/commit-changes
                   (-> (pcb/empty-changes it)
                       (pcb/with-page page)
-                      (pcb/mod-page {:background color})))))))))
+                      (pcb/mod-page {:background color})
+                      (cond-> (some? undo-group)
+                        (pcb/set-undo-group undo-group))))))))))
+
+(defn- scoped-shapes
+  "Entries of `objects` for the shapes in `root-ids` and all their descendants."
+  [objects root-ids]
+  (into []
+        (comp (mapcat #(cfh/get-children-ids-with-self objects %))
+              (distinct)
+              (keep (fn [id]
+                      (when-let [shape (get objects id)]
+                        [id shape]))))
+        root-ids))
 
 (defn propagate-tokens
   "Propagate tokens values to all shapes and page backgrounds where they
-  are applied"
-  [state resolved-tokens]
+  are applied. A non-nil `scope` of `:page-id` and `:root-ids` limits it
+  to those shapes and their descendants in that page. The commits it
+  makes outside the update-shapes buffer have `undo-group` when given."
+  [state resolved-tokens {scope-page-id :page-id root-ids :root-ids :as scope}
+   & {:keys [undo-group]}]
   (let [file-id         (get state :current-file-id)
         current-page-id (get state :current-page-id)
         fdata           (dsh/lookup-file-data state file-id)
+        scoped?         (some? scope)
         tpoint          (ct/tpoint-ms)]
 
-    (l/inf :status "START" :hint "propagate-tokens")
-    (->> (rx/concat
-          (rx/of current-page-id)
-          (->> (rx/from (:pages fdata))
-               (rx/filter (fn [id] (not= id current-page-id)))))
+    (l/inf :status "START" :hint "propagate-tokens" :scoped scoped?)
+    (->> (if scoped?
+           (rx/of scope-page-id)
+           (rx/concat
+            (rx/of current-page-id)
+            (->> (rx/from (:pages fdata))
+                 (rx/filter (fn [id] (not= id current-page-id))))))
          (rx/mapcat
           (fn [page-id]
             (let [page
                   (dsh/get-page fdata page-id)
 
+                  objects
+                  (:objects page)
+
                   [attrs frame-ids text-ids]
-                  (collect-shapes-update-info resolved-tokens (:objects page))
+                  (collect-shapes-update-info resolved-tokens
+                                              objects
+                                              (if scoped?
+                                                (scoped-shapes objects root-ids)
+                                                objects))
 
                   actions
                   (actionize-shapes-update-info page-id attrs)
@@ -193,8 +239,8 @@
                (when (seq observable) (apply rx/merge observable))
                (when (seq normal) (rx/concat-all (rx/of normal)))
 
-               (when (:background-token page)
-                 (rx/of (update-canvas-background page-id resolved-tokens)))
+               (when (and (not scoped?) (:background-token page))
+                 (rx/of (update-canvas-background page-id resolved-tokens undo-group)))
 
                (->> (rx/from frame-ids)
                     (rx/mapcat (fn [frame-id]
@@ -211,34 +257,46 @@
             (let [elapsed (tpoint)]
               (l/inf :status "END" :hint "propagate-tokens" :elapsed elapsed)))))))
 
-(defn- active-tokens-tree
-  "The tokens of the active sets of the current file, nil when it has no
-  tokens."
+(defn- resolve-active-tokens
+  "Observable of the resolved values of the tokens in the active sets, or
+  nil when the file has no tokens."
   [state]
   (let [tokens-lib    (dsh/lookup-tokens-lib state)
         tokens-status (dsh/lookup-tokens-status state)]
     (when (and tokens-lib tokens-status)
-      (cfo/get-tokens-in-active-sets tokens-status tokens-lib))))
+      (if (contains? cf/flags :tokenscript)
+        (rx/of (ts/resolve-sets (cfo/get-active-token-sets tokens-status tokens-lib)))
+        (sd/resolve-tokens (cfo/get-tokens-in-active-sets tokens-status tokens-lib))))))
 
-(defn- resolve-tokens
-  "The tokens of `tokens-tree` resolved, as a stream of one map by name:
-  with tokenscript or with Style Dictionary."
-  [tokens-tree]
-  (if (contains? cf/flags :tokenscript)
-    (rx/of (ts/resolve-tokens tokens-tree))
-    (sd/resolve-tokens tokens-tree)))
-
+(defn- buffered
+  "`ob` inside the update-shapes buffer, so its shape updates are
+  committed together, started with `buffer-opts`. The buffer is stopped
+  even when `ob` fails; the error goes on."
+  [buffer-opts ob]
+  ;; FIXME: now the tokens propagations is done by accumulating the update-shapes
+  ;; into a single commit-changes. This is not really the best way, the token application
+  ;; should be done with a changes_builder and sending only one `commit-changes` instead
+  ;; of creating lots of `update-shapes`.
+  (rx/concat
+   (rx/of (dwsh/update-shapes-buffer-start buffer-opts))
+   (rx/catch #(rx/concat (rx/of (dwsh/update-shapes-buffer-stop))
+                         (rx/throw %))
+             ob)
+   (rx/of (dwsh/update-shapes-buffer-stop))))
 (defn- commit-token-timelines
   "Commit the timelines of the pages of the current file whose presets
   and keyframes the resolved token `values` (by name) change (see
-  `cta/resolve-timeline-tokens`): one change set over all the pages."
-  [values]
+  `cta/resolve-timeline-tokens`): one change set over all the pages, in
+  the undo action `undo-group` when there is one."
+  [values undo-group]
   (ptk/reify ::commit-token-timelines
     ptk/WatchEvent
     (watch [it state _]
       (let [fdata   (dsh/lookup-file-data state)
             pages   (map #(dsh/get-page fdata %) (:pages fdata))
-            changes (cltl/commit-page-timelines (pcb/empty-changes it) pages
+            changes (cltl/commit-page-timelines (-> (pcb/empty-changes it)
+                                                    (pcb/set-undo-group undo-group))
+                                                pages
                                                 #(cta/resolve-timeline-tokens % values))]
         (when (seq (:redo-changes changes))
           (rx/of (dch/commit-changes changes)))))))
@@ -247,16 +305,19 @@
   "The commits of what the resolved tokens `resolved-tokens` change in
   the animations of the current file (Penpot Motion): its animation
   styles, with the sync of their uses (see `ctas/token-resolved-styles`),
-  and the presets and keyframes of its timelines that bind them."
-  [state resolved-tokens]
-  (let [file-id (:current-file-id state)
-        styles  (:animation-styles (dsh/lookup-file-data state file-id))
-        values  (d/update-vals resolved-tokens :resolved-value)
-        changed (ctas/token-resolved-styles styles values)]
-    (rx/concat
-     (when (seq changed)
-       (rx/of (dwas/update-animation-styles changed file-id)))
-     (rx/of (commit-token-timelines values)))))
+  and the presets and keyframes of its timelines that bind them. In the
+  undo action `undo-group` when there is one."
+  ([state resolved-tokens]
+   (propagate-animation-styles state resolved-tokens nil))
+  ([state resolved-tokens undo-group]
+   (let [file-id (:current-file-id state)
+         styles  (:animation-styles (dsh/lookup-file-data state file-id))
+         values  (d/update-vals resolved-tokens :resolved-value)
+         changed (ctas/token-resolved-styles styles values)]
+     (rx/concat
+      (when (seq changed)
+        (rx/of (dwas/update-animation-styles changed file-id :undo-group undo-group)))
+      (rx/of (commit-token-timelines values undo-group))))))
 
 (defn- commit-token-styles
   "Commit the animation styles of the current file that `resolved-tokens`
@@ -275,32 +336,120 @@
   (ptk/reify ::propagate-style-tokens
     ptk/WatchEvent
     (watch [_ state _]
-      (when-let [tokens-tree (active-tokens-tree state)]
-        (->> (resolve-tokens tokens-tree)
-             (rx/map commit-token-styles))))))
+      (some->> (resolve-active-tokens state)
+               (rx/map commit-token-styles)))))
+
 
 (defn propagate-workspace-tokens
-  []
-  (ptk/reify ::propagate-workspace-tokens
+  "Apply the resolved values of the active tokens to the shapes that use
+  them. Without `scope` it covers every page of the file. A `scope` of
+  `:page-id` and `:root-ids` limits it to those shapes and their
+  descendants."
+  ([]
+   (propagate-workspace-tokens nil))
+  ([scope]
+   (ptk/reify ::propagate-workspace-tokens
+     ptk/WatchEvent
+     (watch [_ state _]
+       (some->> (resolve-active-tokens state)
+                (rx/mapcat
+                 (fn [sd-tokens]
+                   (let [undo-id (js/Symbol)
+                         commit  (rx/of (dwu/commit-undo-transaction undo-id))]
+                     (rx/concat
+                      (rx/of (dwu/start-undo-transaction undo-id :timeout false))
+                      ;; The transaction is closed even when the propagation fails
+                      (rx/catch #(rx/concat commit (rx/throw %))
+                                (buffered nil (propagate-tokens state sd-tokens scope)))
+                      (propagate-animation-styles state sd-tokens)
+                      commit)))))))))
+
+(defn- action-shape-ids
+  "Ids of the shapes of the current page changed by the history entry of
+  the undo action `undo-group`, and of their ancestors: the pipelines that
+  resize texts and lay out boards mark their work on them."
+  [state undo-group]
+  (let [objects (dsh/lookup-page-objects state)
+        item    (->> (get-in state [:workspace-undo :items])
+                     (filter #(contains? (:undo-groups %) undo-group))
+                     (last))]
+    (into #{}
+          (comp (keep #(when (= :mod-obj (:type %)) (:id %)))
+                (filter #(contains? objects %))
+                (mapcat #(cons % (cfh/get-parent-ids objects %))))
+          (:redo-changes item))))
+
+(def action-max-wait
+  "Milliseconds an undo action of the tokens waits for the texts and
+  layouts it changed to settle before it is ended as late, so undo and
+  redo never wait for a font that does not load."
+  5000)
+
+(defn- finish-action-when-settled
+  "Ends the undo action `undo-group` once the shapes it changed have no
+  layout or text work left (see `app.main.data.workspace.reflow`), so the
+  texts it resized are in its history entry. After `action-max-wait`, it
+  is ended as late: the work still to come joins its entry only if
+  nothing was done since (see `app.main.data.workspace.undo`)."
+  [undo-group]
+  (ptk/reify ::finish-action-when-settled
+    ptk/WatchEvent
+    (watch [_ state stream]
+      (let [stopper (rx/filter (ptk/type? ::dw/finalize-workspace) stream)]
+        (rx/merge
+         (->> (rx/merge (wrf/settled (action-shape-ids state undo-group))
+                        stopper)
+              (rx/take 1)
+              ;; Work is often marked done from inside a state update, which
+              ;; would overwrite an update made meanwhile
+              (rx/observe-on :async)
+              (rx/map (fn [_] (dwu/finish-action undo-group))))
+         ;; Without effect once the action is ended
+         (->> (rx/timer action-max-wait)
+              (rx/take-until stopper)
+              (rx/map (fn [_] (dwu/finish-action undo-group {:late? true})))))))))
+
+(defn- propagate-action
+  "Propagates the active tokens as part of the undo action `undo-group`,
+  and ends it once done, failures included."
+  [undo-group scope]
+  (ptk/reify ::propagate-action
     ptk/WatchEvent
     (watch [_ state _]
-      (when-let [tokens-tree (active-tokens-tree state)]
-        (->> (resolve-tokens tokens-tree)
-             (rx/mapcat
-              (fn [sd-tokens]
-                (let [undo-id (js/Symbol)]
+      (let [finish   (rx/of (dwu/finish-action undo-group))
+            ;; A resolver that throws right away fails like one that
+            ;; fails later, so the action is ended too
+            resolved (try
+                       (resolve-active-tokens state)
+                       (catch :default cause
+                         (rx/throw cause)))]
+        (if (some? resolved)
+          (->> resolved
+               (rx/mapcat
+                (fn [sd-tokens]
                   (rx/concat
-                   (rx/of (dwu/start-undo-transaction undo-id :timeout false))
+                   (buffered {:undo-group undo-group}
+                             (propagate-tokens state sd-tokens scope :undo-group undo-group))
+                   (propagate-animation-styles state sd-tokens undo-group)
+                   (rx/of (finish-action-when-settled undo-group)))))
+               (rx/catch #(rx/concat finish (rx/throw %))))
+          finish)))))
 
-                   ;; FIXME: now the tokens propagations is done by accumulating the update-shapes
-                   ;; into a single commit-changes. This is not really the best way, the token application
-                   ;; should be done with a changes_builder and sending only one `commit-changes` instead
-                   ;; of creating lots of `update-shapes`.
-                   (rx/of (dwsh/update-shapes-buffer-start))
-                   (->> (propagate-tokens state sd-tokens)
-                        (rx/catch #(rx/concat
-                                    (rx/of (dwsh/update-shapes-buffer-stop))
-                                    (rx/throw %))))
-                   (rx/of (dwsh/update-shapes-buffer-stop))
-                   (propagate-animation-styles state sd-tokens)
-                   (rx/of (dwu/commit-undo-transaction undo-id)))))))))))
+(defn with-propagation
+  "Commits `changes`, which change what tokens resolve to (the active
+  themes or sets, the tokens source...), and propagates the tokens that
+  resolve differently because of it, as one undo action (see
+  `app.main.data.workspace.undo`): one undo brings back the change, the
+  propagated values and the sizes of the texts they resize, and nothing
+  else, even when other edits are made meanwhile. Only the shapes of
+  `scope` (see `propagate-workspace-tokens`) and their children can
+  resolve differently."
+  [changes scope]
+  (ptk/reify ::with-propagation
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (let [undo-group (uuid/next)]
+        (rx/of (dwu/start-action undo-group)
+               (dch/commit-changes (assoc changes :undo-group undo-group))
+               ;; After the commit, to resolve what it changed
+               (propagate-action undo-group scope))))))

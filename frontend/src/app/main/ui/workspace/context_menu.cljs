@@ -53,6 +53,42 @@
   (dom/prevent-default event)
   (dom/stop-propagation event))
 
+;; Distance in pixels kept between a submenu and the bottom of the window
+(def ^:private submenu-margin 8)
+
+;; Distance in pixels kept between a submenu and the menu it opens from
+(def ^:private submenu-gap 10)
+
+(defn submenu-position
+  "The `{:left :top}` position, in window pixels, of a submenu of size
+  `submenu` (`:width` and `:height`) opened from the entry at `entry`
+  of the menu at `menu` (bounding rects), in a window of size `window`.
+
+  It goes on the right of the menu, or on its left when it would
+  overflow the window, without going past its left edge. It is aligned
+  with the top of the entry, moved up to stay `submenu-margin` above the
+  bottom of the window, and never above `submenu-margin` from its top."
+  [{:keys [menu entry submenu window]}]
+  (let [right (+ (:right menu) submenu-gap)
+        left  (if (> (+ right (:width submenu)) (:width window))
+                (max 0 (- (:left menu) submenu-gap (:width submenu)))
+                right)
+        top   (max submenu-margin
+                   (min (:top entry)
+                        (- (:height window) (:height submenu) submenu-margin)))]
+    {:left left :top top}))
+
+(defn context-menu-position
+  "The `{:left :top}` position of a context menu, keeping submenu margins
+  and room for a submenu."
+  [{:keys [top left menu window]}]
+  (let [menu-width    (- (:right menu) (:left menu))
+        submenu-right (+ (:right menu) menu-width submenu-gap)
+        delta-x       (max (- submenu-right (:width window)) 0)
+        delta-y       (max (- (:bottom menu) (:height window)) 0)]
+    {:top (max submenu-margin (- top delta-y))
+     :left (max submenu-margin (- left delta-x))}))
+
 (mf/defc menu-entry*
   {::mf/private true}
   [{:keys [title shortcut shortcut-key on-click on-pointer-enter on-pointer-leave
@@ -63,25 +99,36 @@
                                (and c (not= c ""))))
 
         submenu-ref (mf/use-ref nil)
-        item-ref    (mf/use-ref nil)
+        entry-ref   (mf/use-ref nil)
         hovering?   (mf/use-ref false)
 
-        ;; its submenu beside it, the other ones of its menu hidden: where
-        ;; it is in its menu, which scrolls when it is higher than the
-        ;; window (the submenu is placed out of it)
+        ;; its submenu beside it, the other ones of its menu hidden at
+        ;; once (they would stay open for the delay of their leave)
         show-submenu!
         (mf/use-fn
          (fn []
            (let [submenu-node (mf/ref-val submenu-ref)
-                 item         (mf/ref-val item-ref)]
-             (when (and (some? submenu-node) (some? item))
-               (let [menu (.-parentElement ^js item)]
-                 (doseq [other (dom/query-all menu ":scope > li > ul")]
-                   (when-not (identical? other submenu-node)
-                     (dom/set-css-property! other "display" "none")))
-                 (dom/set-css-property! submenu-node "top"
-                                        (str (- (.-offsetTop ^js item) (.-scrollTop ^js menu)) "px"))
-                 (dom/set-css-property! submenu-node "display" "block"))))))
+                 entry-node   (mf/ref-val entry-ref)]
+             (when (some? entry-node)
+               (doseq [node (array-seq (.from js/Array (dom/query-all (dom/get-parent entry-node) ":scope > li > ul")))]
+                 (when-not (identical? node submenu-node)
+                   (dom/set-css-property! node "display" "none"))))
+             (when (and (some? submenu-node) (some? entry-node))
+               ;; Fixed to the window from the entry's position: an
+               ;; absolute submenu would be clipped by its parent
+               ;; submenu, which scrolls, when menus nest more than
+               ;; twice
+               (dom/set-css-property! submenu-node "display" "block")
+               (let [{:keys [left top]}
+                     (submenu-position
+                      {:entry   (dom/get-bounding-rect entry-node)
+                       ;; Beside the menu of the entry, not its entry, which
+                       ;; sits inside the menu's padding and border
+                       :menu    (dom/get-bounding-rect (dom/get-parent entry-node))
+                       :submenu (dom/get-bounding-rect submenu-node)
+                       :window  (dom/get-window-size)})]
+                 (dom/set-css-property! submenu-node "left" (str left "px"))
+                 (dom/set-css-property! submenu-node "top" (str top "px")))))))
 
         ;; an entry with a submenu shows it (a finger has no hover), the
         ;; menu stays; the others do what they do and the menu closes
@@ -123,7 +170,7 @@
         set-dom-node
         (mf/use-fn
          (fn [dom]
-           (mf/set-ref-val! item-ref dom)))]
+           (mf/set-ref-val! entry-ref dom)))]
 
     (mf/use-effect
      (mf/deps on-unmount)
@@ -169,7 +216,7 @@
        (when (> (count children) 1)
          [:ul {:class (stl/css :submenu)
                :ref submenu-ref
-               :style {:display "none" :left 250}
+               :style {:display "none"}
                :on-context-menu prevent-default}
           children])])))
 
@@ -434,6 +481,8 @@
         objects         (deref refs/workspace-page-objects)
         any-in-copy?    (some #(ctn/has-any-copy-parent? objects %) shapes)
         any-is-variant? (some ctk/is-variant? shapes)
+        any-is-container? (some ctk/is-variant-container? shapes)
+        crosses-set?    (ctn/crosses-variant-set-boundary? objects shapes)
 
         ;; components can't be ungrouped
         has-frame? (->> shapes (d/seek #(and (cfh/frame-shape? %) (not (ctk/instance-head? %)) (not (ctk/is-variant-container? %)))))
@@ -452,7 +501,7 @@
         #(st/emit! (dwsh/create-artboard-from-selection))]
 
     [:*
-     (when (not (or any-in-copy? any-is-variant?))
+     (when (not (or any-in-copy? any-is-variant? any-is-container? crosses-set?))
        [:*
         (when (or has-bool? has-group? has-mask? has-frame?)
           [:> menu-entry* {:title (tr "workspace.shape.menu.ungroup")
@@ -657,6 +706,10 @@
         (and single? (every? ctl/grid-layout? shapes))
 
         any-is-variant? (some ctk/is-variant? shapes)
+        ;; shape-context-menu* already omits this menu for container-only;
+        ;; gate here too so a future caller cannot show Add flex/grid.
+        any-is-container? (some ctk/is-variant-container? shapes)
+        crosses-set?    (ctn/crosses-variant-set-boundary? objects shapes)
 
         on-add-layout
         (mf/use-fn
@@ -689,7 +742,9 @@
                              :shortcut-key :toggle-layout-grid
                              :on-click on-remove-layout}])]
 
-         (when (or single? (not any-is-variant?))
+         (when (and (not crosses-set?)
+                    (not any-is-container?)
+                    (or single? (not any-is-variant?)))
            [:div
             [:> menu-separator* {}]
             [:> menu-entry* {:title (tr "workspace.shape.menu.add-flex")
@@ -901,6 +956,10 @@
   {::mf/private true}
   [{:keys [mdata]}]
   (let [{:keys [type index grid-id]} mdata
+
+        objects  (deref refs/workspace-page-objects)
+        in-copy? (dwsl/grid-in-copy? objects (get objects grid-id))
+
         do-delete-track
         (mf/use-fn
          (mf/deps grid-id type index)
@@ -933,14 +992,14 @@
 
     (if (= type :column)
       [:*
-       [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.duplicate") :on-click do-duplicate-track}]
+       [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.duplicate") :on-click do-duplicate-track :disabled in-copy?}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.add-before") :on-click do-add-track-before}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.add-after") :on-click do-add-track-after}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.delete") :on-click do-delete-track}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.column.delete-shapes") :on-click do-delete-track-shapes}]]
 
       [:*
-       [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.row.duplicate") :on-click do-duplicate-track}]
+       [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.row.duplicate") :on-click do-duplicate-track :disabled in-copy?}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.row.add-before") :on-click do-add-track-before}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.row.add-after") :on-click do-add-track-after}]
        [:> menu-entry* {:title (tr "workspace.context-menu.grid-track.row.delete") :on-click do-delete-track}]
@@ -976,6 +1035,9 @@
 
         grid-edition (mf/deref grid-edition-ref)
         has-copied-tracks? (some? (:copied-tracks grid-edition))
+
+        objects  (deref refs/workspace-page-objects)
+        in-copy? (dwsl/grid-in-copy? objects (get objects grid-id))
 
         do-merge-cells
         (mf/use-fn
@@ -1030,7 +1092,7 @@
 
      [:> menu-entry* {:title (tr "workspace.context-menu.grid-cells.paste-tracks")
                       :on-click do-paste-tracks
-                      :disabled (not has-copied-tracks?)}]]))
+                      :disabled (or (not has-copied-tracks?) in-copy?)}]]))
 
 
 (def guide-color-presets
@@ -1114,11 +1176,6 @@
 
 ;; FIXME: optimize because it is rendered always
 
-(def ^:private menu-margin
-  "How far (px) the menu keeps from the top and the bottom of the
-  window."
-  8)
-
 (mf/defc context-menu*
   []
   (let [mdata        (mf/deref menu-ref)
@@ -1146,12 +1203,15 @@
     (mf/with-effect [mdata]
       (when-let [dropdown (mf/ref-val dropdown-ref)]
         (let [bounding-rect (dom/get-bounding-rect dropdown)
-              window-size (dom/get-window-size)
-              delta-x (max (- (+ (:right bounding-rect) 250) (:width window-size)) 0)
-              delta-y (max (- (:bottom bounding-rect) (- (:height window-size) menu-margin)) 0)
-              new-style (str "top: " (max menu-margin (- top delta-y)) "px; "
-                             "left: " (- left delta-x) "px;")]
-          (when (or (> delta-x 0) (> delta-y 0))
+              window-size   (dom/get-window-size)
+              position      (context-menu-position {:top top
+                                                    :left left
+                                                    :menu bounding-rect
+                                                    :window window-size})
+              new-style     (str "top: " (:top position) "px; "
+                                 "left: " (:left position) "px;")]
+          (when (or (not= top (:top position))
+                    (not= left (:left position)))
             (.setAttribute ^js dropdown "style" new-style)))))
 
     [:& dropdown {:show (boolean mdata)

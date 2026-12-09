@@ -24,11 +24,14 @@
    [app.main.ui.dashboard.import :as udi]
    [app.main.ui.dashboard.inline-edition :refer [inline-edition]]
    [app.main.ui.dashboard.layout-toggle :as lt :refer [layout-toggle*]]
+   [app.main.ui.dashboard.organization-viewer-banner :refer [organization-viewer-banner*]]
    [app.main.ui.dashboard.project-menu :refer [project-menu*
                                                project-menu-items*]]
    [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.foundations.assets.icon :as i :refer [icon*]]
+   [app.main.ui.ds.foundations.typography :as t]
+   [app.main.ui.ds.foundations.typography.heading :refer [heading*]]
    [app.main.ui.ds.layout.menu :refer [context-menu*]]
    [app.main.ui.ds.product.empty-placeholder :refer [empty-placeholder*]]
    [app.main.ui.hooks :as hooks]
@@ -49,9 +52,12 @@
     [:header {:class (stl/css :dashboard-header)
               :data-testid "dashboard-header"}
      [:div#dashboard-projects-title {:class (stl/css :dashboard-title)}
-      [:h1 (if default-team?
-             (tr "dashboard.personal-projects")
-             (tr "dashboard.projects-title"))]]
+      [:> heading* {:level 1
+                    :typography t/title-large
+                    :class (stl/css :dashboard-title-text)}
+       (if default-team?
+         (tr "dashboard.personal-projects")
+         (tr "dashboard.projects-title"))]]
      [:div {:class (stl/css :dashboard-header-actions)}
       [:> dashboard-mcp-menu*]
       [:> layout-toggle* {:layout layout
@@ -72,9 +78,16 @@
 (mf/defc team-hero*
   {::mf/wrap [mf/memo]}
   [{:keys [team on-close]}]
-  (let [on-nav-members-click
+  (let [router       (mf/deref refs/router)
+        members-href (rt/resolve-uri router :dashboard-members {:team-id (:id team)})
+
+        on-nav-members-click
         (mf/use-fn
-         #(st/emit! (dcm/go-to-dashboard-members)))
+         (fn [event]
+           ;; Ctrl/Cmd-click opens the href in a new tab, as any link.
+           (when-not (kbd/mod? event)
+             (dom/prevent-default event)
+             (st/emit! (dcm/go-to-dashboard-members)))))
 
         on-invite
         (mf/use-fn
@@ -98,7 +111,9 @@
       [:div {:class (stl/css :title)} (tr "dasboard.team-hero.title")]
       [:div {:class (stl/css :info)}
        [:span (tr "dasboard.team-hero.text")]
-       [:a {:on-click on-nav-members-click} (tr "dasboard.team-hero.management")]]
+       [:a {:href members-href
+            :on-click on-nav-members-click}
+        (tr "dasboard.team-hero.management")]]
       [:> button* {:variant "primary"
                    :on-click on-invite}
        (tr "onboarding.choice.team-up.invite-members")]]
@@ -110,7 +125,7 @@
 
 (mf/defc project-item*
   {::mf/private true}
-  [{:keys [project is-first team files can-edit layout]}]
+  [{:keys [project is-first team files can-edit can-delete layout]}]
   (let [project-id (get project :id)
         team-id    (get team :id)
 
@@ -226,7 +241,7 @@
                              :on-end on-edit
                              :max-length 250}]
          [:> context-menu* {:aria-label (tr "dashboard.options")
-                            :is-disabled (not can-edit)
+                            :is-disabled (not (or can-edit can-delete))
                             :on-open-change #(reset! context-menu-open* %)
                             :trigger
                             (mf/html
@@ -239,6 +254,8 @@
                                 (tr "labels.drafts")
                                 (:name project))])}
           [:> project-menu-items* {:project project
+                                   :can-edit can-edit
+                                   :can-delete can-delete
                                    :on-edit on-edit-open
                                    :on-import-click on-import-click}]])
 
@@ -271,8 +288,10 @@
                              :on-click on-create-click
                              :on-key-down handle-create-click}])
 
-         (when ^boolean can-edit
+         (when (or can-edit can-delete)
            [:> project-menu* {:project project
+                              :can-edit can-edit
+                              :can-delete can-delete
                               :is-open (deref menu-open*)
                               :on-open-change #(reset! menu-open* %)
                               :on-edit on-edit-open
@@ -340,6 +359,7 @@
         permisions      (:permissions team)
 
         can-edit        (:can-edit permisions)
+        can-delete      (dtm/can-delete-content? permisions)
         can-invite      (dnt/can-send-invitations?
                          {:organization (:organization team)
                           :profile-id (:id profile)
@@ -351,7 +371,7 @@
         my-penpot?      (= (:default-team-id profile) team-id)
         default-team?   (:is-default team)
 
-        show-deleted?   (:can-edit permisions)
+        show-deleted?   can-delete
 
         projects
         (mf/with-memo [projects]
@@ -403,6 +423,8 @@
                                                           show-team-hero?
                                                           can-invite))}
 
+          [:> organization-viewer-banner* {:team team}]
+
           (when show-deleted?
             [:> deleted/menu* {:team-id team-id
                                :section :dashboard-recent}])
@@ -417,6 +439,7 @@
                                  :team team
                                  :files files
                                  :can-edit can-edit
+                                 :can-delete can-delete
                                  :layout layout
                                  :is-first (= project (first projects))
                                  :key id}]))]]]])))

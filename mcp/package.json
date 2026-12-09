@@ -1,6 +1,6 @@
 {
   "name": "@penpot/mcp",
-  "version": "2.17.0",
+  "version": "2.20.0",
   "description": "MCP server for Penpot integration",
   "license": "MPL-2.0",
   "bin": {
@@ -23,9 +23,9 @@
     "type": "git",
     "url": "https://github.com/penpot/penpot.git"
   },
-  "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1",
+  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
   "devDependencies": {
-    "concurrently": "^10.0.6",
-    "prettier": "^3.9.10"
+    "concurrently": "^10.0.7",
+    "prettier": "^3.10.1"
   }
 }

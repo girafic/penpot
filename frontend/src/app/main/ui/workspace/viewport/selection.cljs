@@ -107,13 +107,14 @@
          shapes)))
 
 (defn- calculate-handlers
-  "Calculates resize and rotation handles for the selection. A board
-  `titled?` shows its name over its top side (see `widgets/frame-title`),
-  as does one of several selected together (see `name-over-top?`): when
-  the handles lie outside it, that side has none, and a finger taps,
-  double taps and drags the name (and the button at its end that plays
-  an animated board); its corners still resize it."
-  [selection shape zoom only-rotation? titled?]
+  "Calculates resize and rotation handles for the selection. The rotation
+  handles are omitted when `disable-rotation?`. A board `titled?` shows
+  its name over its top side (see `widgets/frame-title`), as does one of
+  several selected together (see `name-over-top?`): when the handles lie
+  outside it, that side has none, and a finger taps, double taps and
+  drags the name (and the button at its end that plays an animated
+  board); its corners still resize it."
+  [selection shape zoom only-rotation? disable-rotation? titled?]
   (let [x                (dm/get-prop selection :x)
         y                (dm/get-prop selection :y)
         width            (dm/get-prop selection :width)
@@ -145,7 +146,7 @@
         ;; the name of a turned board lies along another side
         top-side?        (not (and ^boolean titled? (upright? shape) (touch/touch-ui?)))
 
-        result           #js [#js {:type :rotation
+        rotations        #js [#js {:type :rotation
                                    :position :top-left
                                    :props #js {:cx x :cy y}}
 
@@ -159,7 +160,11 @@
 
                               #js {:type :rotation
                                    :position :bottom-left
-                                   :props #js {:cx x :cy (+ y height)}}]]
+                                   :props #js {:cx x :cy (+ y height)}}]
+
+        result           (if ^boolean disable-rotation?
+                           #js []
+                           rotations)]
 
 
     (if ^boolean only-rotation?
@@ -442,7 +447,7 @@
                         (= transform-type :rotate))))
 
       [:g.controls {:pointer-events (if ^boolean disabled "none" "visible")}
-       (for [handler (calculate-handlers selrect shape zoom only-rotation? titled?)]
+       (for [handler (calculate-handlers selrect shape zoom only-rotation? scale-text? titled?)]
          (let [type     (obj/get handler "type")
                position (obj/get handler "position")
                props    (obj/get handler "props")

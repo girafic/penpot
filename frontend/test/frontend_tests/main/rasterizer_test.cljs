@@ -16,7 +16,11 @@
     (set! thr/started? false)
     (set! thr/ready? false)
     (try
-      (with-redefs [thr/init! (fn [] (swap! inits inc))]
+      ;; as `init!` does: the iframe once
+      (with-redefs [thr/init! (fn []
+                                (when-not thr/started?
+                                  (set! thr/started? true)
+                                  (swap! inits inc)))]
         (t/is (= 0 @inits) "nothing creates the iframe before a render")
         (thr/render {:data "<svg/>" :width 10})
         (thr/render {:data "<svg/>" :width 20}))

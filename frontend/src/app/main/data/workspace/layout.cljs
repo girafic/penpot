@@ -148,6 +148,7 @@
    :textpalette :app.main.data.workspace/show-textpalette?
    :rulers :app.main.data.workspace/show-rulers?
    :display-comments :app.main.data.workspace/show-comments?
+   :display-artboard-names :app.main.data.workspace/show-artboard-names?
    :gizmo :app.main.data.workspace/show-gizmo?})
 
 (defn load-layout-flags

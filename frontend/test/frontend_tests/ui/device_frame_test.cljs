@@ -42,7 +42,10 @@
         (t/is (= "light" (.getAttribute svg "data-finish")))
         (t/is (= "macbook" (.getAttribute svg "data-kind")))
         (t/is (= "true" (.getAttribute svg "aria-hidden")) "decoration")
-        (t/is (= [x y w h] (mapv #(js/parseFloat (unchecked-get style %)) ["left" "top" "width" "height"])))
+        ;; as the style keeps them, which rounds them
+        (t/is (every? true? (map #(mth/close? %1 %2 0.001)
+                                 [x y w h]
+                                 (map #(js/parseFloat (unchecked-get style %)) ["left" "top" "width" "height"]))))
         (t/is (= (count (:parts geometry)) (.-length (.querySelectorAll svg "rect,circle")))
               "the lid and the base"))
       (let [{:keys [geometry]} (render-drawing! root "macbook" 1512 982 "light" true)]

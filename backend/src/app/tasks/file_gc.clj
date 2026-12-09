@@ -26,6 +26,7 @@
    [app.features.fdata :as feat.fdata]
    [app.features.file-snapshots :as fsnap]
    [app.jobs :as jobs]
+   [app.loggers.audit :as audit]
    [app.storage :as sto]
    [integrant.core :as ig]))
 
@@ -72,10 +73,21 @@
              (into #{} (map :id)))]
 
     (jobs/heartbeat cfg)
-    (doseq [id unused-media]
+    (doseq [media-id unused-media]
       (l/trc :obj "media-object"
              :file-id (str id)
-             :id (str id)))
+             :id (str media-id)))
+
+    ;; A trimmed file is a destructive action that no RPC reports: emit
+    ;; it so the audit trail records it. The team id travels in props so
+    ;; a consumer never joins production tables.
+    (when (and (seq unused-media) cf/audit-persist?)
+      (let [team-id (first (audit/get-team-ids cfg {:file-ids [id]}))]
+        (audit/submit cfg {:name "file-gc"
+                           :type "action"
+                           :props (cond-> {:file-id id}
+                                    (some? team-id) (assoc :team-id team-id))
+                           :context {:triggered-by "cron-task"}})))
 
     file))
 
@@ -255,14 +267,23 @@
   (if-let [file (get-file cfg props)]
     ;; Every fragment load goes through `with-pointers`. Each pointer
     ;; instance loads its content once (`loaded?`), and the replacement
-    ;; instances `clean-file` creates already carry their content, so
-    ;; the pass reads each fragment once without a separate cache.
-    (feat.fdata/with-pointers cfg file-id
+    ;; instances `clean-file` creates already carry their content, so the
+    ;; live file reads each fragment once with no separate cache. The
+    ;; snapshot scan is not the same: each row decodes its own pointer
+    ;; instances, so a fragment shared by N snapshots is read N times.
+    ;; That repeated read is assumed on purpose; this pass is monolithic
+    ;; and will be split into smaller collectors before optimizing it.
+    (feat.fdata/with-pointers cfg
       (let [liveness (collect-snapshot-liveness cfg file-id)
             original (feat.fdata/original-pointers (:data file))
+            file (bfl/clean-file file)
+            ;; With retention on, kept revision rows can name media and
+            ;; components that neither the head nor the snapshots name,
+            ;; and the media cleaners do not read those rows.
+            file (if (contains? cf/flags :file-change-retention)
+                   file
+                   (clean-media! cfg liveness file))
             file (->> file
-                      (bfl/clean-file)
-                      (clean-media! cfg liveness)
                       (feat.fdata/reattach-unchanged original)
                       (clean-fragments! cfg (:pointers liveness)))
             file (assoc file :has-media-trimmed true)]

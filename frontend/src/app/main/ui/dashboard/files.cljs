@@ -11,6 +11,7 @@
    [app.main.data.dashboard.shortcuts :as sc]
    [app.main.data.event :as ev]
    [app.main.data.project :as dpj]
+   [app.main.data.team :as dtm]
    [app.main.refs :as refs]
    [app.main.store :as st]
    [app.main.ui.components.mcp-menu :refer [dashboard-mcp-menu*]]
@@ -18,10 +19,13 @@
    [app.main.ui.dashboard.import :as udi]
    [app.main.ui.dashboard.inline-edition :refer [inline-edition]]
    [app.main.ui.dashboard.layout-toggle :as lt :refer [layout-toggle*]]
+   [app.main.ui.dashboard.organization-viewer-banner :refer [organization-viewer-banner*]]
    [app.main.ui.dashboard.project-menu :refer [project-menu*]]
    [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
+   [app.main.ui.ds.foundations.typography :as t]
+   [app.main.ui.ds.foundations.typography.heading :refer [heading*]]
    [app.main.ui.ds.product.empty-placeholder :refer [empty-placeholder*]]
    [app.main.ui.hooks :as hooks]
    [app.util.dom :as dom]
@@ -33,7 +37,7 @@
 
 (mf/defc header*
   {::mf/private true}
-  [{:keys [project create-fn can-edit layout on-change]}]
+  [{:keys [project create-fn can-edit can-delete layout on-change]}]
   (let [project-id (:id project)
 
         local
@@ -84,7 +88,10 @@
               :data-testid "dashboard-header"}
      (if (:is-default project)
        [:div#dashboard-drafts-title {:class (stl/css :dashboard-title)}
-        [:h1 (tr "labels.drafts")]]
+        [:> heading* {:level 1
+                      :typography t/title-large
+                      :class (stl/css :dashboard-title-text)}
+         (tr "labels.drafts")]]
 
        (if (and (:edition @local) can-edit)
          [:& inline-edition
@@ -97,9 +104,12 @@
                        (swap! local assoc :edition false)))
            :max-length 250}]
          [:div {:class (stl/css :dashboard-title)}
-          [:h1 {:on-double-click on-edit
-                :data-testid "project-title"
-                :id (:id project)}
+          [:> heading* {:level 1
+                        :typography t/title-large
+                        :class (stl/css :dashboard-title-text)
+                        :on-double-click on-edit
+                        :data-testid "project-title"
+                        :id (:id project)}
            (:name project)]]))
 
      [:div {:class (stl/css :dashboard-header-actions)}
@@ -136,10 +146,12 @@
                                          (when (kbd/enter? event)
                                            (toggle-pin event)))}])
 
-      (when ^boolean can-edit
+      (when (or can-edit can-delete)
         [:*
          [:> project-menu*
           {:project project
+           :can-edit can-edit
+           :can-delete can-delete
            :is-open (deref menu-open*)
            :on-open-change #(reset! menu-open* %)
            :on-edit on-edit
@@ -178,6 +190,7 @@
                                 (reverse)))
 
         can-edit?          (-> team :permissions :can-edit)
+        can-delete?        (dtm/can-delete-content? (:permissions team))
         project-id         (:id project)
         is-draft-proyect   (:is-default project)
 
@@ -224,12 +237,14 @@
     [:*
      [:> header* {:team team
                   :can-edit can-edit?
+                  :can-delete can-delete?
                   :project project
                   :create-fn create-file
                   :layout layout
                   :on-change on-layout-change}]
      [:section {:class (stl/css :dashboard-container :no-bg)
                 :ref rowref}
+      [:> organization-viewer-banner* {:team team}]
       (if empty-state-viewer
         [:> empty-placeholder* {:title (if is-draft-proyect
                                          (tr "dashboard.empty-placeholder-drafts-title")

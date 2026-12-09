@@ -362,6 +362,9 @@
 (def workspace-read-only?
   (l/derived :read-only? workspace-global))
 
+(def persistence-lock
+  (l/derived :persistence-lock workspace-global))
+
 (def workspace-paddings-selected
   (l/derived :paddings-selected workspace-global))
 
@@ -415,14 +418,8 @@
 (def workspace-frames
   (l/derived ctt/get-frames workspace-page-objects =))
 
-(def workspace-editor
-  (l/derived :workspace-editor st/state))
-
 (def workspace-editor-state
   (l/derived :workspace-editor-state st/state))
-
-(def workspace-v2-editor-state
-  (l/derived :workspace-v2-editor-state st/state))
 
 (def workspace-modifiers
   (l/derived :workspace-modifiers st/state))
@@ -442,6 +439,11 @@
   Make it once for a set of ids (see `mf/with-memo`)."
   [ids]
   (l/derived #(not-empty (select-keys % ids)) workspace-wasm-modifiers =))
+
+(def workspace-wasm-props
+  "Property changes carried by the WASM modifier previews, like the
+  image fill updates of the crop resize."
+  (l/derived :wasm-props st/state))
 
 (def ^:private workspace-modifiers-with-objects
   (l/derived
@@ -481,9 +483,6 @@
   animation preview does (see `cta/appearance-changes`)."
   [id]
   (l/derived #(cta/appearance-changes (dm/get-in % [id :modifiers])) workspace-modifiers =))
-
-(def workspace-clipboard-style
-  (l/derived :clipboard-style workspace-global))
 
 (defn select-bool-children [id]
   (l/derived #(dsh/select-bool-children % id) st/state =))

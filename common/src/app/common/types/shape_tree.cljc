@@ -55,7 +55,8 @@
                               (assoc :frame-id frame-id)
                               (assoc :parent-id parent-id)
                               (assoc :id id)))
-                (update parent-id update-parent))))
+                (cond-> (not= id parent-id)
+                  (d/update-when parent-id update-parent)))))
 
         parent-id (or parent-id frame-id)]
 
@@ -366,23 +367,19 @@
                 (map identity)
                 (remove :hide-in-viewer))))))
 
-(defn- frames-index
-  "The frames of `objects`, worked out at once on these very `objects`:
-  an objects map decodes every shape to find the frames and keeps them
-  decoded, and the objects that get the index through `with-meta` share
-  that cache. Worked out lazily on a copy, as it was, the decoding went
-  to a copy nobody kept, and the next walk of the page decoded every
-  shape again (seconds on a page of thousands of boards)."
-  [objects]
-  (into [] (get-frames objects {:ignore-index? true})))
-
 (defn start-page-index
   [objects]
-  (with-meta objects {::index-frames (frames-index objects)}))
+  (with-meta objects {::index-frames (into [] (get-frames objects {:ignore-index? true}))}))
 
 (defn update-page-index
+  "Lazy, so pages that are not open are not decoded. The index reads
+  from the returned objects, so decoded shapes are shared with them."
   [objects]
-  (with-meta objects {::index-frames (frames-index objects)}))
+  (let [self    (volatile! nil)
+        objects (with-meta objects
+                  {::index-frames (lazy-seq (get-frames @self {:ignore-index? true}))})]
+    (vreset! self objects)
+    objects))
 
 (defn update-object-indices
   [file page-id]

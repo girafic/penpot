@@ -133,7 +133,8 @@
             (rx/filter dch/commit?)
             (rx/map deref)
             (rx/filter #(and (= :local (:source %)) (:save-undo? %) (seq (:undo-changes %))))
-            (rx/map #(dwu/append-undo (select-keys % [:undo-changes :redo-changes :undo-group :tags])
+            (rx/map #(dwu/append-undo (-> (select-keys % [:undo-changes :redo-changes :undo-group :tags])
+                                          (assoc :translation (boolean (:translation? %))))
                                       false))
             (rx/take-until (rx/filter #(= stop %) stream)))))))
 

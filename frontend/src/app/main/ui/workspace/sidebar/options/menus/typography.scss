@@ -313,7 +313,6 @@ $font-preview-box-height: 28px;
 .font-variant-options {
   @include kf.keyframe-trailing;
 
-  padding: 0;
   flex-grow: 2;
 
   // the box of its select goes on round the diamond

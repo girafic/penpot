@@ -38,8 +38,10 @@ services:
       - ${SERENA_EXTERNAL_PORT}:14281
       - ${SERENA_DASHBOARD_EXTERNAL_PORT}:24282
 
-      # OpenCode Server
-      - ${OPENCODE_EXTERNAL_PORT}:14180
+      # OpenCode standalone server and shared background service.
+      # Bind the host side to loopback; servers need to listen on 0.0.0.0.
+      - 127.0.0.1:${OPENCODE_EXTERNAL_PORT}:4096
+      - 127.0.0.1:${OPENCODE_SERVICE_EXTERNAL_PORT}:49374
 
       # MDTS (Markdown Visualizer)
       - ${MDTS_EXTERNAL_PORT}:14179
@@ -100,6 +102,12 @@ services:
       # leave empty to skip update and use the version baked into the image.
       - SERENA_UPDATE_VERSION=2.1.0
       - SHADOW_SERVER_URL=${SHADOW_SERVER_URL}
+
+      # Frontend dev devenv switch: makes the frontend compile with
+      # PENPOT_DEVENV=true so the admin-console is disabled by default
+      # (app.config/devenv-mode). `enable-admin-console` in config.js
+      # re-enables it.
+      - PENPOT_DEVENV=true
 
     networks:
       - default

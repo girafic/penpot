@@ -154,7 +154,7 @@
   (cond
     framebuffer? ((:render-shape-framebuffer bridge) shape-id scale)
     pixels?      ((:render-shape-rgba bridge) shape-id scale)
-    :else        ((:render-shape-pixels bridge) shape-id scale :png)))
+    :else        ((:render-shape-pixels bridge) shape-id scale :png true)))
 
 (defn shoot-shape-at-rest
   "Rasterize `shape-id` in rest pose, hiding `hide-ids` for the shot:
@@ -186,7 +186,7 @@
           (apply-shape-properties (assoc shape :opacity 1 :rotate-x 0 :rotate-y 0
                                          :translate-z 0 :backface-hidden false)
                                   [:opacity :rotate-x :translate-z])))
-      (let [bytes (render-shape-pixels shape-id 1 :png)]
+      (let [bytes (render-shape-pixels shape-id 1 :png true)]
         {:bytes bytes
          :rect  (when get-shape-extrect
                   (get-shape-extrect shape-id))})

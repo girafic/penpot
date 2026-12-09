@@ -12,7 +12,7 @@
    [app.main.constants :refer [max-input-length]]
    [app.main.ui.ds.controls.select :refer [handle-focus-change]]
    [app.main.ui.ds.controls.shared.options-dropdown :refer [options-dropdown* schema:option]]
-   [app.main.ui.ds.foundations.assets.icon :refer [icon*] :as i]
+   [app.main.ui.ds.foundations.assets.icon :refer [icon* icon-list] :as i]
    [app.util.dom :as dom]
    [app.util.globals :as globals]
    [app.util.keyboard :as kbd]
@@ -23,6 +23,9 @@
    [rumext.v2.util :as mfu])
   (:import goog.events.EventType))
 
+(def ^:private schema:icon
+  [:and :string [:fn #(contains? icon-list %)]])
+
 (def ^:private schema:combobox
   [:map
    [:id {:optional true} :string]
@@ -31,6 +34,7 @@
    [:max-length {:optional true} :int]
    [:placeholder {:optional true} :string]
    [:aria-label {:optional true} :string]
+   [:icon {:optional true} [:maybe schema:icon]]
    [:disabled {:optional true} :boolean]
    [:default-selected {:optional true} :string]
    [:select-only {:optional true} :boolean]
@@ -40,7 +44,7 @@
 
 (mf/defc combobox*
   {::mf/schema schema:combobox}
-  [{:keys [id options class placeholder aria-label disabled has-error default-selected select-only max-length empty-to-end on-change] :rest props}]
+  [{:keys [id options class placeholder aria-label icon disabled has-error default-selected select-only max-length empty-to-end on-change] :rest props}]
   (let [;; NOTE: we use mfu/bean here for transparently handle
         ;; options provide as clojure data structures or javascript
         ;; plain objects and lists.
@@ -107,6 +111,7 @@
                (reset! selected-id* id)
                (reset! is-open* false)
                (reset! focused-id* nil)
+               (mf/set-ref-val! value-ref nil)
                (when (fn? on-change)
                  (on-change id))))))
 
@@ -140,6 +145,9 @@
                                  (if (some? selected-option)
                                    selected-id
                                    input-value))]
+                     ;; The value was delivered, so an unmount must not
+                     ;; report it again.
+                     (mf/set-ref-val! value-ref nil)
                      (on-change value))))))))
 
         on-input-click
@@ -203,6 +211,7 @@
                        (reset! selected-id* focused-id)
                        (reset! is-open* false)
                        (reset! focused-id* nil)
+                       (mf/set-ref-val! value-ref nil)
                        (dom/blur! (mf/ref-val input-ref))
                        (when (and (fn? on-change)
                                   (some? focused-id))
@@ -240,8 +249,9 @@
             (d/seek #(= selected-id (get % :id)) options)))
 
         icon
-        (when selected-option
-          (get selected-option :icon))
+        (or (when selected-option
+              (get selected-option :icon))
+            icon)
 
         avatar
         (when selected-option

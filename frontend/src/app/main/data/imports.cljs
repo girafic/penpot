@@ -15,8 +15,10 @@
   (:require
    [app.common.exceptions :as ex]
    [app.common.json :as json]
+   [app.common.logging :as log]
    [app.common.schema :as sm]
    [app.common.uuid :as uuid]
+   [app.config :as cf]
    [app.main.data.jobs :as dj]
    [app.main.data.uploads :as uploads]
    [app.main.repo :as rp]
@@ -25,12 +27,63 @@
    [app.util.i18n :as i18n :refer [tr]]
    [app.util.zip :as uz]
    [beicon.v2.core :as rx]
-   [cuerdas.core :as str]
-   [promesa.core :as p]))
+   [cuerdas.core :as str]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; MESSAGES OF A FAILURE
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(declare format-file-size)
+
+(defn- limit-text
+  "The sentence that names the import limit an error exceeded, with the
+  configured value the server reports in `:max`. Falls back to the generic
+  sentence when the value is missing (older servers, v1 packages). A file
+  over the chunks of an upload session gets its size limit from `:quote`."
+  [{:keys [code target] limit :max chunks :quote}]
+  (let [size (when (number? limit) (format-file-size limit))]
+    (case code
+      :max-quote-reached
+      (when (= "upload-chunks-per-session" (some-> target name))
+        (if (number? chunks)
+          (tr "dashboard.import.limit-file-size"
+              (format-file-size (* chunks cf/upload-chunk-size)))
+          (tr "dashboard.import.limit-size")))
+
+      :binfile-text-entry-too-large
+      (if size
+        (tr "dashboard.import.limit-text-entry" size)
+        (tr "dashboard.import.limit-size"))
+
+      :binfile-text-total-too-large
+      (if size
+        (tr "dashboard.import.limit-text-total" size)
+        (tr "dashboard.import.limit-size"))
+
+      :binfile-binary-entry-too-large
+      (if size
+        (tr "dashboard.import.limit-binary-entry" size)
+        (tr "dashboard.import.limit-size"))
+
+      :too-many-zip-entries
+      (if (number? limit)
+        (tr "dashboard.import.limit-entries" (.toLocaleString ^js limit))
+        (tr "dashboard.import.limit-size"))
+
+      :max-file-size-reached
+      (tr "dashboard.import.limit-size")
+
+      nil)))
+
+(defn- limit-message
+  "The message of an error that exceeded an import limit, or nil. Outside
+  Penpot SaaS (no `:subscriptions` flag) an administrator can raise the
+  limit, so the message says so."
+  [error]
+  (when-let [text (limit-text (if (map? error) error (ex-data error)))]
+    (if (contains? cf/flags :subscriptions)
+      text
+      (str text " " (tr "dashboard.import.limit-admin")))))
 
 (defn- resolve-hint
   "The hint or the explanation of an error, trimmed, or nil."
@@ -55,6 +108,16 @@
   "The message of a job that failed."
   [error]
   (or (resolve-hint error) (tr "labels.error")))
+
+(defn- failure-message
+  "The message of the entries of a package whose import failed with
+  `error`. A limit error carries `:error-kind :limit`: its text is written
+  for the user, so the wizard shows it instead of its generic message. Any
+  other error gets `default`."
+  [error default]
+  (if-let [text (limit-message error)]
+    {:status :error :error text :error-kind :limit}
+    {:status :error :error default}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; READING A PACKAGE
@@ -157,25 +220,43 @@
    {:files {} :objects {} :references []}
    entries))
 
+(defn- read-reference
+  "The metadata of one of the media or the thumbnails of a file, decoded,
+  paired with the file it belongs to. A reference that cannot be read is
+  unknown, never a failure of the package: it only leaves the size of its
+  file unknown."
+  [file-id entry]
+  (->> (rx/from (uz/read-as-text entry))
+       (rx/map (fn [text] [file-id (json/decode text)]))
+       (rx/catch (fn [cause]
+                   (log/warn :msg "cannot read a reference of the package"
+                             :file-id file-id
+                             :entry (.-filename ^js entry)
+                             :cause cause)
+                   (rx/of [file-id ::unreadable])))))
+
 (defn- read-objects
   "The objects every file of a container references, read from the
-  metadata of its media and its thumbnails."
+  metadata of its media and its thumbnails, one entry at a time.
+
+  Every read opens its own decompression stream and the container of a
+  big file can hold thousands of references: reading them all at once
+  opens thousands of streams and is what breaks the analysis on the
+  browsers that cannot keep up with them."
   [references]
-  (->> (map (fn [[file-id entry]]
-              (->> (uz/read-as-text entry)
-                   (p/fmap (fn [text] [file-id (json/decode text)]))))
-            references)
-       (p/all)
-       (p/fmap
-        (fn [decoded]
-          (reduce (fn [result [file-id data]]
-                    (->> [:media-id :thumbnail-id]
-                         (keep #(get data %))
-                         (reduce (fn [result object-id]
-                                   (update result file-id (fnil conj #{}) object-id))
-                                 result)))
-                  {}
-                  decoded)))))
+  (->> (rx/from references)
+       (rx/mapcat (fn [[file-id entry]]
+                    (read-reference file-id entry)))
+       (rx/reduce
+        (fn [[referenced unreadable] [file-id data]]
+          (if (= ::unreadable data)
+            [referenced (conj unreadable file-id)]
+            [(reduce (fn [referenced object-id]
+                       (update referenced file-id (fnil conj #{}) object-id))
+                     referenced
+                     (keep #(get data %) [:media-id :thumbnail-id]))
+             unreadable]))
+        [{} #{}])))
 
 (defn- file-sizes
   "How much every file of a container occupies inside it: its own entries
@@ -186,13 +267,17 @@
   [entries]
   (let [{:keys [files objects references]} (index-container entries)]
     (->> (read-objects references)
-         (p/fmap
-          (fn [referenced]
-            (reduce-kv (fn [sizes file-id object-ids]
-                         (update sizes file-id (fnil + 0)
-                                 (reduce + 0 (keep objects object-ids))))
-                       files
-                       referenced))))))
+         (rx/map
+          (fn [[referenced unreadable]]
+            (let [sizes (reduce-kv (fn [sizes file-id object-ids]
+                                     (update sizes file-id (fnil + 0)
+                                             (reduce + 0 (keep objects object-ids))))
+                                   files
+                                   referenced)]
+              ;; a file with a reference that could not be read has no
+              ;; size at all: a number that misses one of its objects is
+              ;; worse than no number
+              (reduce dissoc sizes unreadable)))))))
 
 (defn- analyze-file
   "The entries of one file the user dropped: one per file of a version 3
@@ -215,9 +300,8 @@
                                   (rx/merge-map
                                    (fn [manifest]
                                      (if (= (:type manifest) "penpot/export-files")
-                                       (->> (uz/get-entries zip-reader)
-                                            (p/mcat file-sizes)
-                                            (rx/from)
+                                       (->> (rx/from (uz/get-entries zip-reader))
+                                            (rx/mapcat file-sizes)
                                             (rx/map (fn [sizes]
                                                       (-> file
                                                           (assoc :type :binfile-v3)
@@ -341,7 +425,10 @@
                            (rx/push! upload-events message)))]
     (rx/merge
      upload-events
-     (->> (slurp-uri uri :blob)
+     (->> (if-let [blob (:blob (first entries))]
+            (rx/of blob)
+            ;; Template links can supply only a URL.
+            (slurp-uri uri :blob))
           (rx/mapcat (fn [blob]
                        (->> (uploads/upload-blob-chunked blob :on-progress report-upload!)
                             (rx/tap (fn [_] (finish-upload!))))))
@@ -368,8 +455,7 @@
                                               (rx/from (entry-messages entries {:status :finish})))
 
                                             (= "failed" status)
-                                            (rx/from (entry-messages entries {:status :error
-                                                                              :error  (job-message error)}))
+                                            (rx/from (entry-messages entries (failure-message error (job-message error))))
 
                                             (= "cancelled" status)
                                             (rx/from (entry-messages entries {:status :error
@@ -388,8 +474,7 @@
                                             (rx/empty))))))))
           (rx/catch (fn [cause]
                       (finish-upload!)
-                      (rx/from (entry-messages entries {:status :error
-                                                        :error  (cause-message cause (tr "labels.error"))}))))))))
+                      (rx/from (entry-messages entries (failure-message cause (cause-message cause (tr "labels.error")))))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; WIZARD STEP, UPLOAD AND FILE SIZE

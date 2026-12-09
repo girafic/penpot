@@ -14,10 +14,12 @@
    [app.common.geom.matrix :as gmt]
    [app.common.geom.shapes :as gsh]
    [app.common.geom.tilt :as gtl]
+   [app.common.logging :as log]
    [app.common.math :as mth]
    [app.common.types.shape.layout :as ctl]
    [app.main.ui.formats :as fmt]
    [app.util.code-gen.common :as cgc]
+   [app.util.color :as uc]
    [cuerdas.core :as str]))
 
 (defn fill->color
@@ -27,12 +29,24 @@
    :gradient fill-color-gradient
    :image fill-image})
 
+(defn- missing-parent?
+  "True when the parent of `shape` is not in `objects`, which happens in a
+  damaged file; the position, relative to the parent, cannot be computed."
+  [objects shape]
+  (let [missing? (not (contains? objects (:parent-id shape)))]
+    (when missing?
+      (log/wrn :hint "shape parent not found"
+               :shape-id (dm/str (:id shape))
+               :parent-id (dm/str (:parent-id shape))))
+    missing?))
+
 (defn get-shape-position
   [shape objects coord]
 
   (when (and (not (cfh/root-frame? shape))
              (or (not (ctl/any-layout-immediate-child? objects shape))
-                 (ctl/position-absolute? shape)))
+                 (ctl/position-absolute? shape))
+             (not (missing-parent? objects shape)))
 
     (let [parent (get objects (:parent-id shape))
 
@@ -402,7 +416,8 @@
   [{:keys [fills] :as shape}]
   (let [single-fill? (= (count fills) 1)]
     (when (and (not (cgc/svg-markup? shape)) (not (cfh/group-shape? shape)) single-fill?)
-      (fill->color (first fills)))))
+      (-> (fill->color (first fills))
+          (assoc :size (uc/get-gradient-size shape))))))
 
 (defn stroke-per-side-widths
   "Returns [top right bottom left] when the stroke sides actually
@@ -419,7 +434,16 @@
 (defn- get-border
   [shape]
   (when-not (cgc/svg-markup? shape)
-    (get-stroke-data (first (:strokes shape)))))
+    (some-> (get-stroke-data (first (:strokes shape)))
+            (assoc-in [:color :size] (uc/get-gradient-size shape)))))
+
+(defn- get-border-image
+  "The border of `shape` when its stroke has a gradient: CSS cannot paint a
+  gradient with `border`, so it goes to `border-image`."
+  [shape]
+  (let [border (get-border shape)]
+    (when (some? (get-in border [:color :gradient]))
+      border)))
 
 (defn- get-border-side-width
   [shape-or-stroke index]
@@ -809,6 +833,7 @@
 
     ;; Border & Background
     :border (get-border shape)
+    :border-image (get-border-image shape)
     :border-style (get-border-style shape)
     :border-width (get-border-width shape)
     :border-color (get-border-color shape)

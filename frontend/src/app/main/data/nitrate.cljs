@@ -307,6 +307,7 @@
                    (modal/show
                     {:type :leave-and-reassign-organization
                      :profile profile
+                     :organization-owner-id (:owner-id organization)
                      :teams-to-transfer (:transferable-teams summary)
                      :num-teams-to-delete num-teams-to-delete
                      :accept leave-fn}))
@@ -362,8 +363,7 @@
             (let [source-organization (:organization team)
                   can-move?  (cto/allowed?
                               :move-team
-                              {:organization-perms {:owner-id    (:owner-id source-organization)
-                                                    :permissions (:permissions source-organization)}
+                              {:organization-perms source-organization
                                :profile-id profile-id
                                :team-perms (:permissions team)
                                :target-organization-same-owner? false})]
@@ -413,8 +413,11 @@
               :add-method "move-existing-team-to-organization"
               :subscription-status subscription-status})
             pending-id   (str (uuid/next))
-            callback-url (dom/append-query-param (rt/get-current-href)
-                                                 :pending-action-id pending-id)
+            ;; The callback travels as a query string; the token is kept in
+            ;; its own shape because `append-query-param` works on URLs.
+            callback-query-string (-> (rt/get-current-token)
+                                      (dom/append-query-param :pending-action-id pending-id)
+                                      rt/token->query-string)
             ;; The permissions may have changed in Nitrate since the modal
             ;; was opened: refresh them and explain why the action failed.
             on-error
@@ -429,7 +432,8 @@
         (rx/concat
          (when-not skip-audit?
            (rx/of audit-event))
-         (->> (rp/cmd! :check-nitrate-sso {:organization-id organization-id :url callback-url})
+         (->> (rp/cmd! :check-nitrate-sso {:organization-id organization-id
+                                           :query-string callback-query-string})
               (rx/mapcat
                (fn [{:keys [authorized redirect-uri]}]
                  (if authorized
@@ -447,32 +451,35 @@
 
 (defn check-organization-sso
   "Asks the backend whether the organization SSO gate can be satisfied for
-  `dest-url`, returning an observable of the raw `:check-nitrate-sso`
-  result: `:authorized` with a `:reason` of `:sso-satisfied` or
-  `:no-team-access`, or `:authorized false` with a `:redirect-uri` (nil
-  when SSO is required but the provider is unusable). Failures are not
-  caught, so a network blip stays a network error for the caller to
-  handle instead of masquerading as an answer."
-  [{:keys [team-id organization-id dest-url]}]
+  `query-string` (the route params of the client, `screen=…&params`, without
+  the separator), returning an observable of the raw `:check-nitrate-sso`
+  result: `:authorized` with a `:reason` of `:sso-satisfied`,
+  `:no-team-access` or `:no-organization-access`, or `:authorized false` with
+  a `:redirect-uri` (nil when SSO is required but the provider is unusable).
+  Failures are not caught, so a network blip stays a network error for the
+  caller to handle instead of masquerading as an answer."
+  [{:keys [team-id organization-id query-string]}]
   (rp/cmd! :check-nitrate-sso (d/without-nils {:team-id team-id
                                                :organization-id organization-id
-                                               :url dest-url})))
+                                               :query-string query-string})))
 
 (defn retry-organization-sso
   "Retries the organization SSO login flow after a failed attempt, reusing
   the same check-nitrate-sso RPC used elsewhere to move the user through
   the organization's identity provider. Passing `team-id` enables the
   backend's non-member short-circuit. Falls back to navigating straight
-  to `dest-url` when no fresh SSO redirect is needed or available."
-  [{:keys [dest-url] :as params}]
-  (ptk/reify ::retry-organization-sso
-    ptk/WatchEvent
-    (watch [_ _ _]
-      (->> (check-organization-sso params)
-           (rx/map (fn [{:keys [redirect-uri]}]
-                     (rt/nav-raw :uri (or redirect-uri dest-url))))
-           (rx/catch (fn [_]
-                       (rx/of (rt/nav-raw :uri dest-url))))))))
+  to the route of `query-string` when no fresh SSO redirect is needed or
+  available."
+  [{:keys [query-string] :as params}]
+  (let [dest-url (rt/token->url query-string)]
+    (ptk/reify ::retry-organization-sso
+      ptk/WatchEvent
+      (watch [_ _ _]
+        (->> (check-organization-sso params)
+             (rx/map (fn [{:keys [redirect-uri]}]
+                       (rt/nav-raw :uri (or redirect-uri dest-url))))
+             (rx/catch (fn [_]
+                         (rx/of (rt/nav-raw :uri dest-url)))))))))
 
 (defn- fetch-organizations-allowed
   "Returns an rx observable of an `organizations-allowed` map (organization-id -> boolean).
@@ -489,6 +496,14 @@
                      (merge (into {} (map (fn [organization] [(:id organization) true])) add-anybody-organizations)
                             checked-organizations)))))))
 
+(defn listed-organizations
+  "The organizations a team-move modal lists, in the order of
+  `all-organizations`: the ones the team can move to, and the ones where
+  the profile is a Viewer, which the modal shows disabled."
+  [all-organizations organizations viewer-organizations]
+  (let [listed-ids (into #{} (map :id) (concat organizations viewer-organizations))]
+    (filterv #(contains? listed-ids (:id %)) all-organizations)))
+
 (defn show-add-team-to-organization-modal
   "Fetches fresh team/organization data, then shows the add-to-organization modal
   restricted to organizations where the user has permission, or the no-permission
@@ -503,10 +518,11 @@
               (fn [teams]
                 (let [all-organizations (map dt/team->organization
                                              (filter #(and (:is-default %) (:organization %)) teams))
-                      organizations     (filter (fn [organization]
-                                                  (let [perm    (dm/get-in organization [:permissions :create-teams])
-                                                        is-own? (= profile-id (:owner-id organization))]
-                                                    (or (= perm "any") is-own?))) all-organizations)
+                      organizations     (filter #(cto/allowed? :create-team
+                                                               {:organization-perms %
+                                                                :profile-id profile-id}) all-organizations)
+                      ;; Listed, but disabled with the reason
+                      viewer-organizations (filterv cto/viewer? all-organizations)
                       team     (first (filter #(= (:id %) team-id) teams))
                       current-organization (:organization team)
                       on-confirm (fn [organization-id]
@@ -514,11 +530,12 @@
                                                                         :organization-id organization-id})))
                       show-select-modal
                       (fn [organizations-allowed]
-                        (let [has-filtered? (< (count organizations) (count all-organizations))
+                        (let [has-filtered? (< (+ (count organizations) (count viewer-organizations))
+                                               (count all-organizations))
                               extra-props   (when has-filtered?
                                               {:info-message (tr "dashboard.select-organization-modal.permission-info-add")})]
                           (modal/show :select-organization-modal
-                                      (merge {:organizations organizations
+                                      (merge {:organizations (listed-organizations all-organizations organizations viewer-organizations)
                                               :organizations-allowed organizations-allowed
                                               :current-organization current-organization
                                               :on-confirm on-confirm
@@ -529,7 +546,7 @@
                                               :accept (tr "dashboard.select-organization-modal.accept")
                                               :cancel (tr "labels.cancel")}
                                              extra-props))))]
-                  (if (empty? organizations)
+                  (if (and (empty? organizations) (empty? viewer-organizations))
                     (rx/of (dt/teams-fetched teams)
                            (modal/show :no-permission-modal {:type :no-organizations-create}))
                     (->> (fetch-organizations-allowed team-id organizations)
@@ -538,7 +555,7 @@
                             (let [valid-organizations (filterv #(true? (get organizations-allowed (:id %))) organizations)]
                               (rx/of
                                (dt/teams-fetched teams)
-                               (if (empty? valid-organizations)
+                               (if (and (empty? valid-organizations) (empty? viewer-organizations))
                                  (modal/show
                                   {:type :alert
                                    :hide-actions? true
@@ -563,46 +580,49 @@
                       team         (first (filter #(= (:id %) team-id) teams))
                       source-organization   (:organization team)
                       current-organization-id (:id source-organization)
-                      move-perm    (dm/get-in source-organization [:permissions :move-teams])
                       source-owner-id (:owner-id source-organization)
+                      can-move?    (fn [organization]
+                                     (cto/allowed? :move-team
+                                                   {:organization-perms source-organization
+                                                    :profile-id profile-id
+                                                    :target-organization-same-owner? (= source-owner-id (:owner-id organization))}))
                       can-create?  (fn [organization]
-                                     (let [perm    (dm/get-in organization [:permissions :create-teams])
-                                           is-own? (= profile-id (:owner-id organization))]
-                                       (or (= perm "any") is-own?)))
-                      organizations-by-move (case move-perm
-                                              "never"
-                                              []
-
-                                              "myOrganizations"
-                                              (filter #(= source-owner-id (:owner-id %)) all-organizations)
-
-                                              ;; Default to always-allowed behavior.
-                                              all-organizations)
-                      organizations         (filter can-create? organizations-by-move)
+                                     (cto/allowed? :create-team
+                                                   {:organization-perms organization
+                                                    :profile-id profile-id}))
+                      organizations         (filter #(and (can-move? %) (can-create? %)) all-organizations)
                       selectable-organizations (remove #(= current-organization-id (:id %)) organizations)
+                      ;; Listed, but disabled with the reason
+                      viewer-organizations  (filterv #(and (can-move? %)
+                                                           (cto/viewer? %)
+                                                           (not= current-organization-id (:id %)))
+                                                     all-organizations)
                       on-confirm (fn [organization-id]
                                    (st/emit! (add-team-to-organization {:team-id team-id
                                                                         :organization-id organization-id})))]
-                  (if (empty? selectable-organizations)
+                  (if (and (empty? selectable-organizations) (empty? viewer-organizations))
                     (rx/of (dt/teams-fetched teams)
                            (modal/show :no-permission-modal {:type :no-organizations-change}))
                     (->> (fetch-organizations-allowed team-id selectable-organizations)
                          (rx/mapcat
                           (fn [organizations-allowed]
                             (let [valid-organizations    (filterv #(true? (get organizations-allowed (:id %))) selectable-organizations)
-                                  has-filtered? (< (count organizations) (count all-organizations))
+                                  has-filtered? (< (+ (count organizations) (count viewer-organizations))
+                                                   (count all-organizations))
                                   extra-props   (when has-filtered?
                                                   {:info-message (tr "dashboard.select-organization-modal.permission-info")})]
                               (rx/of
                                (dt/teams-fetched teams)
-                               (if (empty? valid-organizations)
+                               (if (and (empty? valid-organizations) (empty? viewer-organizations))
                                  (modal/show
                                   {:type :alert
                                    :hide-actions? true
                                    :message (tr "dashboard.team-organization.add.no-valid-organizations")
                                    :title (tr "dashboard.change-organization-modal.title")})
                                  (modal/show :select-organization-modal
-                                             (merge {:organizations           selectable-organizations
+                                             (merge {:organizations           (listed-organizations all-organizations
+                                                                                                    selectable-organizations
+                                                                                                    viewer-organizations)
                                                      :organizations-allowed   organizations-allowed
                                                      :current-organization    source-organization
                                                      :on-confirm              on-confirm

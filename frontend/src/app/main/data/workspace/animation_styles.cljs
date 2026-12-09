@@ -152,8 +152,10 @@
   "Change the animation styles `styles` of the current file, the file
   `file-id`, and sync the uses of all its styles, in one change set: the
   styles its design tokens set (see `ctas/token-resolved-styles` and
-  `ctas/token-renamed-styles`). Styles of other files are left out."
-  [styles file-id]
+  `ctas/token-renamed-styles`). Styles of other files are left out. With
+  `undo-group`, the change set joins that undo action (see
+  `dwu/start-action`)."
+  [styles file-id & {:keys [undo-group]}]
   (assert (uuid? file-id) "expected valid uuid for `file-id`")
   (let [styles (mapv ctas/check-animation-style styles)]
     (ptk/reify ::update-animation-styles
@@ -164,7 +166,8 @@
             (let [data    (dsh/lookup-file-data state)
                   changes (reduce pcb/update-animation-style
                                   (-> (pcb/empty-changes it)
-                                      (pcb/with-library-data data))
+                                      (pcb/with-library-data data)
+                                      (pcb/set-undo-group undo-group))
                                   local)
                   styles' (reduce #(assoc %1 (:id %2) %2) (:animation-styles data) local)]
               (commit-animation-styles changes state styles' nil))))))))

@@ -16,7 +16,7 @@
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.main.ui.ds.layout.tab-switcher :refer [tab-switcher*]]
    [app.main.ui.hooks.resize :refer [use-resize-hook]]
-   [app.main.ui.inspect.left-sidebar :refer [left-sidebar]]
+   [app.main.ui.inspect.left-sidebar :refer [left-sidebar*]]
    [app.main.ui.inspect.render :refer [render-frame-svg]]
    [app.main.ui.inspect.right-sidebar :refer [right-sidebar*]]
    [app.main.ui.viewer.phone-sheet :as phone-sheet]
@@ -111,10 +111,10 @@
                            :scrollable-panel true
                            :class (stl/css :phone-tabs)}
          (if (= tab "layers")
-           [:& left-sidebar {:frame frame
-                             :local local
-                             :page page
-                             :fill true}]
+           [:> left-sidebar* {:frame frame
+                              :local local
+                              :page page
+                              :fill true}]
            [:> right-sidebar* {:frame frame
                                :selected (:selected local)
                                :page page
@@ -182,9 +182,9 @@
                            :share-id share-id
                            :on-back on-back}]
       [:*
-       [:& left-sidebar {:frame frame
-                         :local local
-                         :page page}]
+       [:> left-sidebar* {:frame frame
+                          :local local
+                          :page page}]
        [:div#inspect-svg-wrapper {:class (stl/css :inspect-svg-wrapper)
                                   :data-value (pr-str (:id frame))
                                   :on-click handle-select-frame}

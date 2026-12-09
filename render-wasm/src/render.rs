@@ -1054,10 +1054,12 @@ pub(crate) struct RenderState {
     // Frames contained in groups must reset this nested_fills stack pushing a new empty vector.
     pub nested_fills: Vec<Vec<Fill>>,
     pub nested_blurs: Vec<Option<Blur>>, // FIXME: why is this an option?
-    pub nested_shadows: Vec<Vec<Shadow>>,
-    /// Cumulative [`Shape::masked_group_filter_reach`] of the masked groups
-    /// being walked: their children cast into tiles they don't touch.
-    masked_group_reach: Vec<f32>,
+    /// How far past the current tile shapes can paint into it, in document
+    /// units: the walker culls against the tile grown by the last entry. Each
+    /// walked frame or group adds its [`Shape::children_reach`]. In a tile
+    /// with a background blur the bottom entry is how far its kernel samples
+    /// the backdrop, capped at the surface margin.
+    group_reach: Vec<f32>,
     pub show_grid: Option<Uuid>,
     pub focus_mode: FocusMode,
     /// Viewer-only whitelist for fixed-scroll layer passes.
@@ -1337,8 +1339,7 @@ impl RenderState {
             pending_tiles: PendingTiles::new(),
             nested_fills: vec![],
             nested_blurs: vec![],
-            nested_shadows: vec![],
-            masked_group_reach: vec![],
+            group_reach: vec![],
             show_grid: None,
             focus_mode: FocusMode::new(),
             include_filter: None,
@@ -1585,6 +1586,13 @@ impl RenderState {
         Self::union_stroke_outset(base, stroke_outset)
     }
 
+    /// Fill ∪ outer stroke outline in shape-local space: the area a drop
+    /// shadow must not show under (vector, SVG).
+    pub(crate) fn drop_shadow_clear_path(shape: &Shape) -> skia::Path {
+        let stroke_outset = Stroke::max_bounds_width(shape.visible_strokes(), shape.is_open());
+        Self::background_blur_clip_path(shape, stroke_outset)
+    }
+
     /// Unions a centered stroke of width `2 * stroke_outset` into `base`.
     /// The inward half disappears in the union, leaving `stroke_outset` beyond
     /// the fill outline.
@@ -1627,17 +1635,12 @@ impl RenderState {
         };
 
         let scale = self.get_scale();
-        let scaled_sigma = radius_to_sigma(blur.value * scale);
-        // Cap sigma so the blur kernel (≈3σ) stays within the tile margin.
-        // This prevents visible seams at tile boundaries when zoomed in.
-        // During export there's no tiling, so skip the cap.
-        let sigma = if self.export_context.is_some() {
-            scaled_sigma
-        } else {
-            let margin = self.surfaces.margins().width as f32;
-            let max_sigma = margin / 3.0;
-            scaled_sigma.min(max_sigma)
-        };
+        // During export there's no tiling, so skip the margin cap.
+        let margin = self
+            .export_context
+            .is_none()
+            .then(|| self.surfaces.margins().width as f32);
+        let sigma = Self::background_blur_sigma(blur, scale, margin);
 
         let blur_filter =
             match skia::image_filters::blur((sigma, sigma), skia::TileMode::Clamp, None, None) {
@@ -2175,36 +2178,6 @@ impl RenderState {
         self.shape_visible_in_include_filter(shape_id, tree)
     }
 
-    fn get_inherited_drop_shadows(&self) -> Option<Vec<skia_safe::Paint>> {
-        let scale = self.get_scale();
-        let drop_shadows: Vec<&Shadow> = self
-            .nested_shadows
-            .iter()
-            .flat_map(|shadows| shadows.iter())
-            .filter(|shadow| {
-                !shadow.hidden()
-                    && shadow.style() == crate::shapes::ShadowStyle::Drop
-                    && shadow.is_perceptible_at_scale(scale)
-            })
-            .collect();
-
-        if drop_shadows.is_empty() {
-            return None;
-        }
-
-        Some(
-            drop_shadows
-                .into_iter()
-                .map(|shadow| {
-                    let mut paint = skia_safe::Paint::default();
-                    let filter = shadow.get_drop_shadow_filter();
-                    paint.set_image_filter(filter);
-                    paint
-                })
-                .collect(),
-        )
-    }
-
     /// Apply frame clip stack in document space on the given surface bitmask.
     /// Caller must already have those surfaces in doc transform (Fills-style
     /// scale + tile translation, or Current after the same). Hard (non-AA)
@@ -2403,15 +2376,22 @@ impl RenderState {
             }
 
             if let Type::Text(stored_text_content) = &shape.shape_type {
-                self.tile_atlas_flushed = true;
+                // Glyph uploads need a GPU sync before the tile snapshot. The
+                // letter stand-in does not upload glyphs, so it must not.
+                let overview = text::paint_overview_block(self, shape, target_surface);
+                if !overview {
+                    self.tile_atlas_flushed = true;
+                }
 
-                if !text::try_paint_from_layout_cache(
-                    Some(self),
-                    None,
-                    shape,
-                    Some(target_surface),
-                    text_layout_cache_rotation_only,
-                )? {
+                if !overview
+                    && !text::try_paint_from_layout_cache(
+                        Some(self),
+                        None,
+                        shape,
+                        Some(target_surface),
+                        text_layout_cache_rotation_only,
+                    )?
+                {
                     let rebound_text_content =
                         stored_text_content.paint_content_for_selrect(shape.selrect());
                     let text_content = rebound_text_content.as_ref();
@@ -2550,8 +2530,6 @@ impl RenderState {
             }
 
             Type::Text(stored_text_content) => {
-                self.tile_atlas_flushed = true;
-
                 // in 3D (see `text_in_3d`): unhinted since the start of
                 // `render_shape`, through the lens of `draw_matrix`
                 self.surfaces.apply_mut(surface_ids, |s| {
@@ -2568,14 +2546,21 @@ impl RenderState {
                                 .drop_shadows_visible()
                                 .any(|s| s.is_perceptible_at_scale(self.get_scale()))
                             && shape.inner_shadow_paints().is_empty()));
-                if !(can_use_layout_cache
-                    && text::try_paint_from_layout_cache(
-                        Some(self),
-                        None,
-                        &shape,
-                        Some(fills_surface_id),
-                        text_layout_cache_rotation_only,
-                    )?)
+                let overview = parent_shadows.is_none()
+                    && text::paint_overview_block(self, &shape, fills_surface_id);
+                if !overview {
+                    // Glyph uploads need a GPU sync before the tile snapshot.
+                    self.tile_atlas_flushed = true;
+                }
+                if !overview
+                    && !(can_use_layout_cache
+                        && text::try_paint_from_layout_cache(
+                            Some(self),
+                            None,
+                            &shape,
+                            Some(fills_surface_id),
+                            text_layout_cache_rotation_only,
+                        )?)
                 {
                     let rebound_text_content =
                         stored_text_content.paint_content_for_selrect(shape.selrect());
@@ -2676,7 +2661,7 @@ impl RenderState {
                         }
                     } else {
                         let shape_scale = self.get_scale();
-                        let mut drop_shadows = if skip_drop_shadows {
+                        let drop_shadows = if skip_drop_shadows {
                             Vec::new()
                         } else {
                             shape
@@ -2689,12 +2674,6 @@ impl RenderState {
                                 })
                                 .collect()
                         };
-
-                        if !skip_drop_shadows {
-                            if let Some(inherited_shadows) = self.get_inherited_drop_shadows() {
-                                drop_shadows.extend(inherited_shadows);
-                            }
-                        }
 
                         let inner_shadows = shape.inner_shadow_paints();
                         let blur_filter = shape.image_filter(1.);
@@ -3064,6 +3043,53 @@ impl RenderState {
         }
     }
 
+    /// Device-space sigma of a background blur at `scale`. In a tile it is
+    /// capped so the blur kernel (≈3σ) stays within the tile `margin`, in
+    /// device pixels, which prevents visible seams at tile boundaries when
+    /// zoomed in.
+    fn background_blur_sigma(blur: Blur, scale: f32, margin: Option<f32>) -> f32 {
+        let sigma = radius_to_sigma(blur.value * scale);
+        margin.map_or(sigma, |margin| sigma.min(margin / 3.0))
+    }
+
+    /// How far past `tile_rect` the shapes in `roots` with a visible
+    /// background blur that paint into it sample the backdrop, in document
+    /// units: the widest blur kernel (about 3σ, plus a device pixel), up to
+    /// the tile `margin` in device pixels. `None` when no such shape paints
+    /// into the tile.
+    fn background_blur_in_tile(
+        tree: ShapesPoolRef,
+        roots: impl IntoIterator<Item = Uuid>,
+        tile_rect: Rect,
+        scale: f32,
+        margin: f32,
+    ) -> Option<f32> {
+        let mut reach: Option<f32> = None;
+        let mut pending: Vec<Uuid> = roots.into_iter().collect();
+        while let Some(id) = pending.pop() {
+            let Some(shape) = tree.get(&id) else {
+                continue;
+            };
+            if shape.hidden || !shape.extrect(tree, scale).intersects(tile_rect) {
+                continue;
+            }
+            if let Some(blur) = shape.visible_background_blur() {
+                let sigma = Self::background_blur_sigma(blur, scale, Some(margin));
+                let device_reach = (3.0 * sigma + 1.0).min(margin);
+                reach = Some(reach.unwrap_or(0.0).max(device_reach / scale));
+                if device_reach >= margin {
+                    // No blur in the tile can sample further.
+                    return reach;
+                }
+            }
+            pending.extend(shape.children_ids_iter(false).copied());
+            if let Some(mask_id) = shape.mask_id() {
+                pending.push(mask_id);
+            }
+        }
+        reach
+    }
+
     fn rebuild_backbuffer_crop_cache(&mut self, tree: ShapesPoolRef) {
         self.backbuffer_crop_cache.clear();
 
@@ -3334,8 +3360,7 @@ impl RenderState {
         self.pending_nodes.clear();
         self.nested_fills.clear();
         self.nested_blurs.clear();
-        self.nested_shadows.clear();
-        self.masked_group_reach.clear();
+        self.group_reach.clear();
         self.focus_mode.reset();
     }
 
@@ -3646,9 +3671,8 @@ impl RenderState {
         let frame_type =
             self.render_shape_tree_partial(base_object, tree, timestamp, allow_stop)?;
 
-        // Partial frames are not presented (only flushed), so composition
-        // waits until the viewport is ready instead of drawing the tile atlas
-        // (up to 4096²) on every rAF during async tile work.
+        // Partial frames are not presented (only flushed), so defer
+        // composition until the viewport is ready.
         let should_compose = !self.options.is_interactive_transform()
             && matches!(frame_type, FrameType::Full | FrameType::ViewportReady)
             && !self.viewport_presented;
@@ -3766,8 +3790,7 @@ impl RenderState {
         let saved_pending_nodes = std::mem::take(&mut self.pending_nodes);
         let saved_nested_fills = std::mem::take(&mut self.nested_fills);
         let saved_nested_blurs = std::mem::take(&mut self.nested_blurs);
-        let saved_nested_shadows = std::mem::take(&mut self.nested_shadows);
-        let saved_masked_group_reach = std::mem::take(&mut self.masked_group_reach);
+        let saved_group_reach = std::mem::take(&mut self.group_reach);
         let saved_ignore_nested_blurs = self.ignore_nested_blurs;
         let saved_preview_mode = self.preview_mode;
         let saved_tilt_stop = self.tilt_stop.replace(*id);
@@ -3834,8 +3857,7 @@ impl RenderState {
         self.pending_nodes = saved_pending_nodes;
         self.nested_fills = saved_nested_fills;
         self.nested_blurs = saved_nested_blurs;
-        self.nested_shadows = saved_nested_shadows;
-        self.masked_group_reach = saved_masked_group_reach;
+        self.group_reach = saved_group_reach;
         self.ignore_nested_blurs = saved_ignore_nested_blurs;
         self.preview_mode = saved_preview_mode;
         self.tilt_stop = saved_tilt_stop;
@@ -4149,8 +4171,7 @@ impl RenderState {
         let saved_pending_nodes = std::mem::take(&mut self.pending_nodes);
         let saved_nested_fills = std::mem::take(&mut self.nested_fills);
         let saved_nested_blurs = std::mem::take(&mut self.nested_blurs);
-        let saved_nested_shadows = std::mem::take(&mut self.nested_shadows);
-        let saved_masked_group_reach = std::mem::take(&mut self.masked_group_reach);
+        let saved_group_reach = std::mem::take(&mut self.group_reach);
         let saved_ignore_nested_blurs = self.ignore_nested_blurs;
         let saved_preview_mode = self.preview_mode;
         let saved_tilt_projections = std::mem::take(&mut self.tilt_projections);
@@ -4187,8 +4208,7 @@ impl RenderState {
         self.pending_nodes = saved_pending_nodes;
         self.nested_fills = saved_nested_fills;
         self.nested_blurs = saved_nested_blurs;
-        self.nested_shadows = saved_nested_shadows;
-        self.masked_group_reach = saved_masked_group_reach;
+        self.group_reach = saved_group_reach;
         self.ignore_nested_blurs = saved_ignore_nested_blurs;
         self.preview_mode = saved_preview_mode;
         self.tilt_projections = saved_tilt_projections;
@@ -4253,6 +4273,11 @@ impl RenderState {
         clip_bounds: Option<&ClipStack>,
         target_surface: SurfaceId,
     ) {
+        if matches!(element.shape_type, Type::Frame(_) | Type::Group(_)) {
+            let reach = self.group_reach.last().copied().unwrap_or(0.0) + element.children_reach();
+            self.group_reach.push(reach);
+        }
+
         // Masked groups needs two rendering passes, the first one rendering
         // the content and the second one rendering the mask so we need to do
         // an extra save_layer to keep all the masked group separate from
@@ -4261,19 +4286,7 @@ impl RenderState {
             let fills = &element.fills;
             self.nested_fills.push(fills.to_vec());
 
-            // A masked group's own shadows are applied to the masked result by
-            // the layer filter below, so descendants must not inherit them.
             if group.masked {
-                self.nested_shadows.push(Vec::new());
-            } else {
-                self.nested_shadows.push(element.shadows.to_vec());
-            }
-
-            if group.masked {
-                let reach = self.masked_group_reach.last().copied().unwrap_or(0.0)
-                    + element.masked_group_filter_reach();
-                self.masked_group_reach.push(reach);
-
                 // A masked group's blur and shadows are applied as a single
                 // image filter over the whole masked result.
                 let scale = self.get_scale();
@@ -4356,6 +4369,9 @@ impl RenderState {
             if let Type::Group(group) = element.shape_type {
                 if group.masked {
                     self.surfaces.canvas(target_surface).restore();
+                    // Kept through the mask pass: the group's filter also
+                    // carries the mask's children into this tile.
+                    self.group_reach.pop();
                 }
             }
         } else {
@@ -4371,7 +4387,6 @@ impl RenderState {
                 // the blend mode 'destination-in') the content
                 // of the group and the mask.
                 if group.masked {
-                    self.masked_group_reach.pop();
                     self.pending_nodes.push(NodeRenderState {
                         id: element.id,
                         visited_children: true,
@@ -4380,7 +4395,7 @@ impl RenderState {
                         mask: None,
                         flattened: false,
                     });
-                    if let Some(&mask_id) = element.mask_id() {
+                    if let Some(mask_id) = element.mask_id() {
                         self.pending_nodes.push(NodeRenderState {
                             id: mask_id,
                             visited_children: false,
@@ -4399,7 +4414,10 @@ impl RenderState {
                 Type::Frame(_) | Type::Group(_) => {
                     self.nested_fills.pop();
                     self.nested_blurs.pop();
-                    self.nested_shadows.pop();
+                    // A masked group pops it after the mask pass instead.
+                    if !element.is_masked_group() {
+                        self.group_reach.pop();
+                    }
                 }
                 _ => {}
             }
@@ -4679,7 +4697,7 @@ impl RenderState {
         clip_bounds: Option<ClipStack>,
         pass: SilhouettePass,
     ) -> Result<()> {
-        let Some(mask_shape) = shape.mask_id().and_then(|id| pass.tree.get(id)) else {
+        let Some(mask_shape) = shape.mask_id().and_then(|id| pass.tree.get(&id)) else {
             return Ok(());
         };
 
@@ -4741,21 +4759,12 @@ impl RenderState {
             return self.render_masked_group_silhouette(shape, clip_bounds, pass);
         }
 
-        let flat = Shadow::new(
-            skia::Color::BLACK,
-            0.0,
-            0.0,
-            (0.0, 0.0),
-            crate::shapes::ShadowStyle::Drop,
-            false,
-        );
-
         self.tilt_projection(shape, pass.tree);
         self.render_drop_black_shadow(
             shape,
             pass.tree,
             &shape.extrect(pass.tree, pass.scale),
-            &flat,
+            &Shadow::silhouette(),
             clip_bounds.clone(),
             pass.scale,
             pass.extra_layer_blur,
@@ -4851,11 +4860,15 @@ impl RenderState {
         let world_offset = (mapped.x, mapped.y);
 
         // The opacity of fills and strokes shouldn't affect the shadow,
-        // so we paint everything black with the same opacity.
+        // so we paint everything black with the same opacity. Image fills stay
+        // so their alpha shapes the shadow; `shadow_mask_paint` tints them.
         let plain_shape_mut = plain_shape.to_mut();
-        plain_shape_mut.clear_fills();
-        if shape.has_fills() {
-            plain_shape_mut.add_fill(Fill::Solid(SolidColor(skia::Color::BLACK)));
+        let image_silhouette = shape.has_only_image_fills();
+        if image_silhouette {
+            let image_fills = shape.fills().map(Fill::with_full_opacity).collect();
+            plain_shape_mut.set_fills(image_fills);
+        } else if shape.has_fills() {
+            plain_shape_mut.set_fills(vec![Fill::Solid(SolidColor(skia::Color::BLACK))]);
         }
 
         // Reuse existing strokes and only override their fill color.
@@ -4872,7 +4885,13 @@ impl RenderState {
         // (which defers strokes to render_shape_exit for clipped frames).
         plain_shape_mut.clip_content = false;
 
-        let spread_outset = if shadow.spread > 0.0 && shape.spreads_through_strokes() {
+        // Image spread dilates the mask, which on a tile only sees its margin.
+        let image_spread = image_silhouette && shadow.spread > 0.0;
+        let dilate_fits_tile =
+            !image_spread || shadow.spread * scale <= self.surfaces.margins().width as f32;
+        let spread_outset = if image_spread {
+            None
+        } else if shadow.spread > 0.0 && shape.spreads_through_strokes() {
             plain_shape_mut.apply_shadow_spread(shadow.spread);
             None
         } else {
@@ -4901,17 +4920,25 @@ impl RenderState {
         }
 
         // A negative spread erodes the silhouette before it blurs (see
-        // `Shadow::spread_erode`); a positive one grows it geometrically.
-        let spread_erode = transformed_shadow.spread_erode(None);
+        // `shadows::shadow_mask_paint`); a positive one grows it
+        // geometrically, or dilates the mask of an image.
+        let shadow_paint = shadows::shadow_mask_paint(
+            radius_to_sigma(shadow.blur),
+            image_silhouette,
+            shadow.spread,
+        );
+        let layer_rec = skia::canvas::SaveLayerRec::default().paint(&shadow_paint);
 
         // blur=0 at high zoom: draw directly on DropShadows with geometric spread (no filter
-        // but the erosion of a negative spread).
-        if scale > 1.0 && shadow.blur <= 0.0 {
+        // but the erosion of a negative spread, or the tint of an image).
+        if scale > 1.0 && shadow.blur <= 0.0 && dilate_fits_tile {
             let drop_canvas = self.surfaces.canvas(SurfaceId::DropShadows);
-            if let Some(erode) = &spread_erode {
-                let mut erode_paint = skia::Paint::default();
-                erode_paint.set_image_filter(erode.clone());
-                drop_canvas.save_layer(&skia::canvas::SaveLayerRec::default().paint(&erode_paint));
+            if image_silhouette || shadow.spread < 0.0 {
+                drop_canvas.save_layer(
+                    &skia::canvas::SaveLayerRec::default()
+                        .bounds(&bounds)
+                        .paint(&shadow_paint),
+                );
             } else {
                 drop_canvas.save();
             }
@@ -4938,23 +4965,6 @@ impl RenderState {
             self.surfaces.canvas(SurfaceId::DropShadows).restore();
             return Ok(());
         }
-
-        // Create filter with blur only (no offset, no positive spread - handled geometrically),
-        // over the erosion of a negative spread
-        let blur_only_filter = if transformed_shadow.blur > 0.0 {
-            let sigma = radius_to_sigma(transformed_shadow.blur);
-            skia::image_filters::blur((sigma, sigma), None, spread_erode.clone(), None)
-        } else {
-            spread_erode.clone()
-        };
-
-        let mut shadow_paint = skia::Paint::default();
-        if let Some(blur_filter) = blur_only_filter {
-            shadow_paint.set_image_filter(blur_filter);
-        }
-        shadow_paint.set_blend_mode(skia::BlendMode::SrcOver);
-
-        let layer_rec = skia::canvas::SaveLayerRec::default().paint(&shadow_paint);
 
         // A rectangle or an ellipse blurs its shadow once and moves it with
         // itself across renders (see `shadows::MovingShadowCache`), as sharp
@@ -5014,7 +5024,7 @@ impl RenderState {
         }
 
         // Low zoom path: use blur filter but apply offset and spread geometrically
-        if use_low_zoom_path {
+        if use_low_zoom_path && dilate_fits_tile {
             let drop_canvas = self.surfaces.canvas(SurfaceId::DropShadows);
             drop_canvas.save_layer(&layer_rec);
             //drop_canvas.scale((scale, scale));
@@ -5044,7 +5054,19 @@ impl RenderState {
         // High zoom with blur: use render_into_filter_surface to ensure blur has enough space
         // Apply spread geometrically to avoid dilate filter rounding issues
         let layer_blur_value = combined_blur.map(|b| b.value).unwrap_or(0.0);
-        let cache_key = (clip_bounds.is_none() && !tilted).then(|| {
+
+        // Only the part that can blur into this tile matters. A shadow bigger
+        // than the filter surface would otherwise be cut at MIN_FIT_SCALE.
+        let mut filter_bounds = bounds;
+        if target_surface != SurfaceId::Export {
+            let reach = 2.0 * (shadow.blur + layer_blur_value) + 1.0;
+            let tile_reach = self.render_area_with_margins.with_outset((reach, reach));
+            if !filter_bounds.intersect(tile_reach) {
+                return Ok(());
+            }
+        }
+
+        let cache_key = (clip_bounds.is_none() && filter_bounds == bounds && !tilted).then(|| {
             shadows::DropShadowFilterCacheKey::for_shape(
                 shape.id,
                 shadow,
@@ -5077,7 +5099,7 @@ impl RenderState {
         // Apply spread geometrically to avoid dilate filter rounding issues
         let filter_result = filters::render_into_filter_surface(
             self,
-            bounds,
+            filter_bounds,
             blur_downscale,
             |state, temp_surface| {
                 let canvas = state.surfaces.canvas(temp_surface);
@@ -5107,7 +5129,8 @@ impl RenderState {
         )?;
 
         if let Some((mut surface, filter_scale)) = filter_result {
-            let cached = shadows::CachedDropShadowFilter::new(bounds, filter_scale, &mut surface);
+            let cached =
+                shadows::CachedDropShadowFilter::new(filter_bounds, filter_scale, &mut surface);
             shadows::blit_cached_drop_shadow_filter(
                 &mut self.surfaces,
                 &cached,
@@ -5219,6 +5242,28 @@ impl RenderState {
             self.surfaces
                 .canvas(SurfaceId::DropShadows)
                 .draw_paint(&paint);
+
+            // Like CSS box-shadow, the shadow never shows under the shape.
+            if element.clears_drop_shadow_underneath() {
+                let mut paint = skia::Paint::default();
+                paint.set_blend_mode(skia::BlendMode::DstOut);
+                let layer_rec = skia::canvas::SaveLayerRec::default().paint(&paint);
+                self.surfaces
+                    .canvas(SurfaceId::DropShadows)
+                    .save_layer(&layer_rec);
+                self.render_drop_black_shadow(
+                    element,
+                    tree,
+                    element_extrect,
+                    &Shadow::silhouette(),
+                    clip_bounds.clone(),
+                    scale,
+                    None,
+                    target_surface,
+                    false,
+                )?;
+                self.surfaces.canvas(SurfaceId::DropShadows).restore();
+            }
 
             self.surfaces.canvas(SurfaceId::DropShadows).restore();
         }
@@ -5411,9 +5456,9 @@ impl RenderState {
                 );
 
                 let has_effects = transformed_element.has_effects_that_extend_bounds();
-                let area = match self.masked_group_reach.last() {
-                    Some(&reach) => self.render_area_with_margins.with_outset((reach, reach)),
-                    None => self.render_area_with_margins,
+                let area = match self.group_reach.last() {
+                    Some(&reach) => self.render_area.with_outset((reach, reach)),
+                    None => self.render_area,
                 };
 
                 // A tilted shape shows where its tilt takes it (its extrect),
@@ -5828,6 +5873,7 @@ impl RenderState {
             // If we finish processing every node rendering is complete
             // let's check if there are more pending nodes
             if let Some(next_tile) = self.pending_tiles.pop() {
+                self.group_reach.clear();
                 // Reset for the new tile. We'll flip it to true if the
                 // tile has shapes, so a later "is_empty=true" reflects
                 // a resumed-from-yield case rather than a genuinely
@@ -5866,10 +5912,22 @@ impl RenderState {
                 // If so, we need ALL root shapes rendered (not just those
                 // assigned to this tile) because the blur snapshots Current
                 // which must contain the shapes behind it.
-                let tile_has_bg_blur = ids.iter().any(|id| {
-                    tree.get(id)
-                        .is_some_and(|s| s.visible_background_blur().is_some())
-                });
+                let bg_blur_reach = if self.options.is_fast_mode() {
+                    None
+                } else {
+                    Self::background_blur_in_tile(
+                        tree,
+                        root_ids.iter().filter(|id| ids.contains(*id)).copied(),
+                        // the render area of this tile, set below
+                        tiles::get_tile_rect(next_tile, current_scale),
+                        current_scale,
+                        self.surfaces.margins().width as f32,
+                    )
+                };
+                let tile_has_bg_blur = bg_blur_reach.is_some();
+                if let Some(reach) = bg_blur_reach {
+                    self.group_reach.push(reach);
+                }
 
                 // We only need first level shapes, in the same order as the parent node.
                 //
@@ -7384,6 +7442,7 @@ mod tests {
             assert_eq!(canvas.save_count(), base);
         }
     }
+    use crate::state::ShapesPool;
 
     fn frame(clip: bool) -> Shape {
         let mut shape = Shape::new(Uuid::new_v4());
@@ -7888,5 +7947,60 @@ mod tests {
                 "{what}"
             );
         }
+    }
+
+    #[test]
+    fn finds_a_visible_nested_background_blur_in_the_tiles_it_touches() {
+        // A board holding a rect with a background blur at (300, 300)-(400, 400).
+        let mut pool = ShapesPool::new();
+        pool.initialize(2);
+        let board = Uuid::new_v4();
+        let glass = Uuid::new_v4();
+        {
+            let shape = pool.add_shape(board);
+            shape.set_shape_type(Type::Frame(Frame::default()));
+            shape.set_selrect(0.0, 0.0, 1000.0, 1000.0);
+            shape.add_child(glass);
+        }
+        {
+            let shape = pool.add_shape(glass);
+            shape.set_shape_type(Type::Rect(RectType::default()));
+            shape.set_selrect(300.0, 300.0, 400.0, 400.0);
+            shape.set_parent(board);
+        }
+        let blur = |value| Some(Blur::new(BlurType::BackgroundBlur, false, value));
+        let touching = Rect::from_xywh(256.0, 256.0, 256.0, 256.0);
+        let away = Rect::from_xywh(512.0, 512.0, 256.0, 256.0);
+        let reach = |pool: &ShapesPool, tile| {
+            RenderState::background_blur_in_tile(pool, [board], tile, 2.0, 256.0)
+        };
+        let found = |pool: &ShapesPool, tile| reach(pool, tile).is_some();
+        let set_hidden = |pool: &mut ShapesPool, id, hidden| {
+            pool.get_mut(id).expect("shape").set_hidden(hidden);
+        };
+        let set_blur = |pool: &mut ShapesPool, blur| {
+            pool.get_mut(&glass)
+                .expect("glass")
+                .set_background_blur(blur);
+        };
+
+        set_blur(&mut pool, blur(10.0));
+        assert!(found(&pool, touching));
+        assert!(!found(&pool, away));
+
+        set_hidden(&mut pool, &glass, true);
+        assert!(!found(&pool, touching), "hidden shape");
+        set_hidden(&mut pool, &glass, false);
+
+        set_hidden(&mut pool, &board, true);
+        assert!(!found(&pool, touching), "hidden board");
+        set_hidden(&mut pool, &board, false);
+
+        // The reach grows with the blur, up to the margin (256 / 2).
+        let small = reach(&pool, touching).expect("small blur");
+        set_blur(&mut pool, blur(40.0));
+        assert!(reach(&pool, touching).expect("larger blur") > small);
+        set_blur(&mut pool, blur(1000.0));
+        assert_eq!(reach(&pool, touching), Some(128.0));
     }
 }

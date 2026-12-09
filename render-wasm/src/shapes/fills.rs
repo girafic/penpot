@@ -284,6 +284,11 @@ pub enum Fill {
     Image(ImageFill),
 }
 
+/// Whether `fills` is non-empty and every fill is an image.
+pub fn has_only_image_fills(fills: &[Fill]) -> bool {
+    !fills.is_empty() && fills.iter().all(|fill| matches!(fill, Fill::Image(_)))
+}
+
 impl Fill {
     /// Whether it can show a brightness in its colours (see `shade`): not an
     /// image.
@@ -309,6 +314,16 @@ impl Fill {
             Fill::LinearGradient(g) => g.opacity as f32 / 255.0,
             Fill::RadialGradient(g) => g.opacity as f32 / 255.0,
             Fill::Image(i) => i.opacity as f32 / 255.0,
+        }
+    }
+
+    pub fn is_opaque(&self) -> bool {
+        match self {
+            Fill::Solid(SolidColor(color)) => color.a() == 255,
+            Fill::LinearGradient(g) | Fill::RadialGradient(g) => {
+                g.opacity == 255 && g.colors.iter().all(|c| c.a() == 255)
+            }
+            Fill::Image(i) => i.opacity == 255,
         }
     }
 

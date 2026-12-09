@@ -21,11 +21,13 @@
    [app.main.store :as st]
    [app.main.ui.components.select :refer [select]]
    [app.main.ui.components.title-bar :refer [title-bar*]]
+   [app.main.ui.ds.buttons.button :refer [button*]]
    [app.main.ui.ds.buttons.icon-button :refer [icon-button*]]
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.main.ui.ds.layout.tab-switcher :refer [tab-switcher*]]
    [app.main.ui.exports.animated :as uea]
    [app.main.ui.exports.assets]
+   [app.main.ui.exports.preview :refer [export-preview*]]
    [app.util.dom :as dom]
    [app.util.i18n :refer [c tr]]
    [app.util.keyboard :as kbd]
@@ -164,7 +166,7 @@
         scale-enabled?
         (mf/use-fn
          (fn [export]
-           (#{:png :jpeg :webp} (:type export))))
+           (contains? de/raster-export-types (:type export))))
 
         on-download
         (mf/use-fn
@@ -438,12 +440,15 @@
              [:p {:class (stl/css :flat-3d-hint)} (tr "workspace.options.export.flat-3d")])
 
            (when (or (= :multiple exports) (seq exports))
-             [:button
-              {:on-click (when-not in-progress? on-download)
-               :class (stl/css-case
-                       :export-btn true
-                       :btn-disabled in-progress?)
-               :disabled in-progress?}
+             [:> button* {:variant "secondary"
+                          :class (stl/css :export-btn)
+                          :on-click (when-not in-progress? on-download)
+                          :disabled in-progress?}
               (if in-progress?
                 (tr "workspace.options.exporting-object")
-                (tr "workspace.options.export-object" (c (count shapes-with-exports))))])])])]))
+                (tr "workspace.options.export-object" (c (count shapes-with-exports))))])
+
+           (when (and (= 1 (count ids)) (vector? exports) (seq exports))
+             [:> export-preview* {:key (first ids)
+                                  :object-id (first ids)
+                                  :exports exports}])])])]))

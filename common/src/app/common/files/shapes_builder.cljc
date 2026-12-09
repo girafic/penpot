@@ -18,6 +18,7 @@
    [app.common.geom.shapes.common :as gsc]
    [app.common.geom.shapes.transforms :as gst]
    [app.common.math :as mth]
+   [app.common.path-names :as cpn]
    [app.common.schema :as sm :refer [max-safe-int min-safe-int]]
    [app.common.svg :as csvg]
    [app.common.types.color :as clr]
@@ -126,7 +127,11 @@
    - The referencing gradient's attributes override the base ones
    - If the referencing gradient has stops, they replace the base stops
    
-   Returns the defs map with all gradient href references resolved."
+   Returns the defs map with all gradient href references resolved.
+
+   NOTE: reads raw parser keys (`:xlink:href` with colon,
+   `:gradientTransform` camelCase). Runs before birth normalization;
+   do not switch to kebab."
   [defs]
   (letfn [(resolve-gradient [gradient-id gradient-node defs visited]
             (if (contains? visited gradient-id)
@@ -239,8 +244,11 @@
   [mask defs]
   (let [content  (filterv map? (:content mask))
         attrs    (:attrs mask)
+        style    (:style attrs)
         type     (str/lower (str (or (:mask-type attrs)
-                                     (some->> (:style attrs) (str) (re-find #"mask-type\s*:\s*(\w+)") (second))
+                                     (if (map? style)
+                                       (:mask-type style)
+                                       (some->> style (str) (re-find #"mask-type\s*:\s*(\w+)") (second)))
                                      "luminance")))
         filtered (fn [node]
                    (when (= :g (:tag node))
@@ -260,7 +268,7 @@
   (or (url-id (:clip-path attrs))
       (cond
         (string? style) (some->> style (re-find #"(?:^|;)\s*clip-path\s*:\s*([^;]+)") (second) (url-id))
-        (map? style)    (url-id (:clipPath style)))))
+        (map? style)    (url-id (:clip-path style)))))
 
 (defn- opaque
   "The SVG `node` and the nodes in it filled opaque white without a
@@ -306,11 +314,11 @@
           attrs (:attrs node)
           mask  (get defs (mask-id attrs))
           mask  (when (and (= :mask (:tag mask))
-                           (not= "objectBoundingBox" (get-in mask [:attrs :maskContentUnits])))
+                           (not= "objectBoundingBox" (get-in mask [:attrs :mask-content-units])))
                   mask)
           clip  (get defs (clip-id attrs))
           clip  (when (and (= :clipPath (:tag clip))
-                           (not= "objectBoundingBox" (get-in clip [:attrs :clipPathUnits])))
+                           (not= "objectBoundingBox" (get-in clip [:attrs :clip-path-units])))
                   clip)
           strip (fn [style prop]
                   (if (string? style)
@@ -338,7 +346,7 @@
    (let [[vb-x vb-y vb-width vb-height] (svg-dimensions svg-data)
 
          unames   (cfh/get-used-names objects)
-         svg-name (str/replace (:name svg-data) ".svg" "")
+         svg-name (cpn/remove-extension (:name svg-data))
 
          svg-data (-> svg-data
                       (assoc :x (mth/round
@@ -362,7 +370,8 @@
              (csvg/extract-defs))
 
          ;; Resolve gradient href references in all defs before processing shapes
-         def-nodes (resolve-gradient-href def-nodes)
+         ;; then normalize them to the stored kebab convention
+         def-nodes (csvg/normalize-defs (resolve-gradient-href def-nodes))
 
          ;; In penpot groups have the size of their children. To
          ;; respect the imported svg size and empty space let's create
@@ -614,9 +623,9 @@
             (assoc :strokes [])
             (assoc :svg-attrs (-> (select-keys attrs [:opacity :display :mix-blend-mode :stroke :stroke-width
                                                       :stroke-opacity :stroke-dasharray :style])
-                                  (csvg/attrs->props)
-                                  (d/update-when :style select-keys [:opacity :display :mixBlendMode :stroke
-                                                                     :strokeWidth :strokeOpacity :strokeDasharray])))
+                                  (csvg/attrs->kebab-props)
+                                  (d/update-when :style select-keys [:opacity :display :mix-blend-mode :stroke
+                                                                     :stroke-width :stroke-opacity :stroke-dasharray])))
             (setup-stroke)
             (setup-opacity)
             (setup-other)
@@ -625,8 +634,9 @@
 
 (defn create-raw-svg
   [name frame-id {:keys [x y width height offset-x offset-y defs] :as svg-data} {:keys [attrs] :as data}]
-  (let [props (csvg/attrs->props attrs)
-        vbox  (grc/make-rect offset-x offset-y width height)]
+  (let [props   (csvg/attrs->kebab-props attrs)
+        content (csvg/kebabize-content-node data)
+        vbox    (grc/make-rect offset-x offset-y width height)]
     (cts/setup-shape
      {:type :svg-raw
       :name name
@@ -635,7 +645,7 @@
       :height height
       :x x
       :y y
-      :content data
+      :content content
       :svg-attrs props
       :svg-viewbox vbox
       :svg-defs defs})))
@@ -644,7 +654,7 @@
   [id frame-id parent-id {:keys [name x y width height offset-x offset-y attrs defs] :as svg-data}]
   (let [props (-> (dissoc attrs :viewBox :view-box :xmlns)
                   (d/without-keys csvg/inheritable-props)
-                  (csvg/attrs->props))]
+                  (csvg/attrs->kebab-props))]
     (cts/setup-shape
      {:id id
       :type :group
@@ -687,7 +697,7 @@
   (let [transform (csvg/parse-transform (:transform attrs))
         attrs     (-> attrs
                       (d/without-keys csvg/inheritable-props)
-                      (csvg/attrs->props))
+                      (csvg/attrs->kebab-props))
         vbox      (grc/make-rect offset-x offset-y width height)]
     (cts/setup-shape
      {:type :group
@@ -727,7 +737,7 @@
           points     (grc/rect->points selrect)
           origin     (gpt/negate (gpt/point svg-data))
           attrs      (-> (dissoc attrs :d :transform)
-                         (csvg/attrs->props))]
+                         (csvg/attrs->kebab-props))]
       (-> (cts/setup-shape
            {:type :path
             :name name
@@ -796,7 +806,7 @@
                       (update :y - (:y origin)))
 
         props     (-> (dissoc attrs :x :y :width :height :rx :ry :transform)
-                      (csvg/attrs->props))
+                      (csvg/attrs->kebab-props))
 
         radius-attrs (parse-radius-attrs attrs)]
     (cts/setup-shape
@@ -842,7 +852,7 @@
                    (* 2 rx)
                    (* 2 ry))
         props     (-> (dissoc attrs :cx :cy :r :rx :ry :transform)
-                      (csvg/attrs->props))]
+                      (csvg/attrs->kebab-props))]
 
     (cts/setup-shape
      (-> (calculate-rect-metadata rect transform)
@@ -872,7 +882,7 @@
                        (update :x - (:x origin))
                        (update :y - (:y origin)))
         props      (-> (dissoc attrs :x :y :width :height :href :xlink:href)
-                       (csvg/attrs->props))]
+                       (csvg/attrs->kebab-props))]
 
     (when (some? image-data)
       (cts/setup-shape
@@ -902,7 +912,7 @@
   one of the shapes."
   [node shape offset]
   (let [attrs (:attrs node)
-        user? (= "userSpaceOnUse" (:gradientUnits attrs))
+        user? (= "userSpaceOnUse" (:gradient-units attrs))
         {:keys [x y width height]} (:selrect shape)
         rel-x #(if user? (/ (- (+ % (:x offset 0)) x) (max width 1e-6)) %)
         rel-y #(if user? (/ (- (+ % (:y offset 0)) y) (max height 1e-6)) %)
@@ -914,7 +924,7 @@
                                  :color   (clr/parse color)
                                  :opacity (mth/clamp (fraction (:stop-opacity attrs) 1) 0 1)}))))
                     (:content node))
-        moved? (let [t (str/trim (str (:gradientTransform attrs)))]
+        moved? (let [t (str/trim (str (:gradient-transform attrs)))]
                  (and (not (str/blank? t)) (not (gmt/base? (csvg/parse-transform t)))))]
     (when (and (seq stops) (not moved?))
       (case (:tag node)
@@ -962,7 +972,7 @@
                (>= (size attrs :width) (* 0.99 (size (:attrs node) :width)))
                (>= (size attrs :height) (* 0.99 (size (:attrs node) :height))))
       [(or (style-value (:style attrs) "fill" :fill) (:fill attrs))
-       (d/parse-double (or (style-value (:style attrs) "fill-opacity" :fillOpacity) (:fill-opacity attrs)) 1)])))
+       (d/parse-double (or (style-value (:style attrs) "fill-opacity" :fill-opacity) (:fill-opacity attrs)) 1)])))
 
 (defn- paint-fill
   "The fill of the SVG paint `paint` on `shape`, through a pattern or a
@@ -996,12 +1006,12 @@
      (if (some? fill)
        ;; a gradient, or the colour of a pattern of a Penpot export
        (-> shape
-           (update :svg-attrs dissoc :fill :fillOpacity)
-           (update-in [:svg-attrs :style] dissoc :fill :fillOpacity)
+           (update :svg-attrs dissoc :fill :fill-opacity)
+           (update-in [:svg-attrs :style] dissoc :fill :fill-opacity)
            (assoc :fills [(update fill :fill-opacity
                                   #(* (or % 1)
-                                      (d/parse-double (or (dm/get-in shape [:svg-attrs :style :fillOpacity])
-                                                          (dm/get-in shape [:svg-attrs :fillOpacity]))
+                                      (d/parse-double (or (dm/get-in shape [:svg-attrs :style :fill-opacity])
+                                                          (dm/get-in shape [:svg-attrs :fill-opacity]))
                                                       1)))]))
        (setup-solid-fill shape)))))
 
@@ -1026,17 +1036,17 @@
 
       ;; Only create an opacity if the color is set. Otherwise can create problems down the line
       (and (or (clr/color-string? color-attr) (clr/color-string? color-style))
-           (dm/get-in shape [:svg-attrs :fillOpacity]))
-      (-> (update :svg-attrs dissoc :fillOpacity)
-          (update-in [:svg-attrs :style] dissoc :fillOpacity)
-          (assoc-in [:fills 0 :fill-opacity] (-> (dm/get-in shape [:svg-attrs :fillOpacity])
+           (dm/get-in shape [:svg-attrs :fill-opacity]))
+      (-> (update :svg-attrs dissoc :fill-opacity)
+          (update-in [:svg-attrs :style] dissoc :fill-opacity)
+          (assoc-in [:fills 0 :fill-opacity] (-> (dm/get-in shape [:svg-attrs :fill-opacity])
                                                  (d/parse-double 1))))
 
       (and (or (clr/color-string? color-attr) (clr/color-string? color-style))
-           (dm/get-in shape [:svg-attrs :style :fillOpacity]))
-      (-> (update-in [:svg-attrs :style] dissoc :fillOpacity)
-          (update :svg-attrs dissoc :fillOpacity)
-          (assoc-in [:fills 0 :fill-opacity] (-> (dm/get-in shape [:svg-attrs :style :fillOpacity])
+           (dm/get-in shape [:svg-attrs :style :fill-opacity]))
+      (-> (update-in [:svg-attrs :style] dissoc :fill-opacity)
+          (update :svg-attrs dissoc :fill-opacity)
+          (assoc-in [:fills 0 :fill-opacity] (-> (dm/get-in shape [:svg-attrs :style :fill-opacity])
                                                  (d/parse-double 1)))))))
 
 (defn- dash-period
@@ -1065,18 +1075,18 @@
 
         opacity (when (some? color)
                   (d/parse-double
-                   (or (:strokeOpacity attrs)
-                       (:strokeOpacity style))
+                   (or (:stroke-opacity attrs)
+                       (:stroke-opacity style))
                    1))
 
         width   (when (some? color)
                   (d/parse-double
-                   (or (:strokeWidth attrs)
-                       (:strokeWidth style))
+                   (or (:stroke-width attrs)
+                       (:stroke-width style))
                    1))
 
-        linecap (or (get attrs :strokeLinecap)
-                    (get style :strokeLinecap))
+        linecap (or (get attrs :stroke-linecap)
+                    (get style :stroke-linecap))
         linecap (some-> linecap str/trim keyword)
 
         ;; the dashes, as the stroke styles of Penpot draw them: a dash
@@ -1084,12 +1094,12 @@
         ;; as in SVG. Other patterns, and dashes that start elsewhere
         ;; (an offset), stay SVG attributes, which draw them exactly.
         dashes  (when (some? color)
-                  (let [v (str/trim (str (or (:strokeDasharray style) (:strokeDasharray attrs))))]
+                  (let [v (str/trim (str (or (:stroke-dasharray style) (:stroke-dasharray attrs))))]
                     (when-not (or (str/blank? v) (= "none" v))
                       (let [ns (csvg/parse-numbers v)]
                         (when (and (seq ns) (some pos? ns))
                           (dash-period (vec (if (odd? (count ns)) (concat ns ns) ns))))))))
-        offset  (d/parse-double (or (:strokeDashoffset style) (:strokeDashoffset attrs)) 0)
+        offset  (d/parse-double (or (:stroke-dashoffset style) (:stroke-dashoffset attrs)) 0)
         dashed  (cond
                   (or (nil? dashes) (not (zero? offset)) (> (count dashes) 2)) nil
                   (zero? (first dashes))                                       {:stroke-style :dotted}
@@ -1100,17 +1110,17 @@
         attrs
         (-> attrs
             (cond-> (some? color)
-              (dissoc :stroke :strokeWidth :strokeOpacity))
+              (dissoc :stroke :stroke-width :stroke-opacity))
             (cond-> (some? dashed)
-              (dissoc :strokeDasharray :strokeDashoffset))
+              (dissoc :stroke-dasharray :stroke-dashoffset))
             (update
              :style
              (fn [style]
                (-> style
                    (cond-> (some? color)
-                     (dissoc :stroke :strokeWidth :strokeOpacity))
+                     (dissoc :stroke :stroke-width :stroke-opacity))
                    (cond-> (some? dashed)
-                     (dissoc :strokeDasharray :strokeDashoffset)))))
+                     (dissoc :stroke-dasharray :stroke-dashoffset)))))
             (d/without-nils))]
 
     (cond-> (assoc shape :svg-attrs attrs)
@@ -1146,13 +1156,13 @@
         (assoc :opacity (-> (dm/get-in shape [:svg-attrs :style :opacity])
                             (d/parse-double 1))))
 
-    (dm/get-in shape [:svg-attrs :mixBlendMode])
-    (-> (update :svg-attrs dissoc :mixBlendMode)
-        (assoc :blend-mode (-> (dm/get-in shape [:svg-attrs :mixBlendMode]) assert-valid-blend-mode)))
+    (dm/get-in shape [:svg-attrs :mix-blend-mode])
+    (-> (update :svg-attrs dissoc :mix-blend-mode)
+        (assoc :blend-mode (-> (dm/get-in shape [:svg-attrs :mix-blend-mode]) assert-valid-blend-mode)))
 
-    (dm/get-in shape [:svg-attrs :style :mixBlendMode])
-    (-> (update-in [:svg-attrs :style] dissoc :mixBlendMode)
-        (assoc :blend-mode (-> (dm/get-in shape [:svg-attrs :style :mixBlendMode]) assert-valid-blend-mode)))))
+    (dm/get-in shape [:svg-attrs :style :mix-blend-mode])
+    (-> (update-in [:svg-attrs :style] dissoc :mix-blend-mode)
+        (assoc :blend-mode (-> (dm/get-in shape [:svg-attrs :style :mix-blend-mode]) assert-valid-blend-mode)))))
 
 (defn setup-other [shape]
   (cond-> shape

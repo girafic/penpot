@@ -13,18 +13,22 @@
    [app.common.types.organization :as cto]
    [app.common.types.team :as ctt]
    [app.common.uri :as u]
+   [app.common.uuid :as uuid]
    [app.config :as cf]
    [app.main.data.event :as ev]
    [app.main.data.helpers :as dsh]
    [app.main.data.media :as di]
    [app.main.data.modal :as modal]
    [app.main.data.nitrate-audit :as nitrate-audit]
+   [app.main.data.notifications :as ntf]
    [app.main.data.profile :as dp]
    [app.main.features :as features]
    [app.main.repo :as rp]
    [app.main.router :as rt]
    [app.util.clipboard :as clipboard]
+   [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
+   [app.util.session-state :as ss]
    [app.util.storage :as storage]
    [beicon.v2.core :as rx]
    [clojure.string :as str]
@@ -45,7 +49,7 @@
   (if (or (not (contains? cf/flags :admin-console))
           (= team-id default-team-id))
     (rx/of team-id)
-    (->> (rp/cmd! :check-nitrate-sso {:team-id team-id :url (rt/get-current-href)})
+    (->> (rp/cmd! :check-nitrate-sso {:team-id team-id :query-string (rt/get-current-query-string)})
          (rx/map (fn [{:keys [authorized]}]
                    (if authorized team-id default-team-id))))))
 
@@ -97,6 +101,23 @@
     :else
     state))
 
+(defn can-delete-content?
+  "True when `permissions` allow deleting projects and files, and deleting
+  them forever from the trash. Restoring them still needs `:can-edit`."
+  [permissions]
+  (or (true? (:can-edit permissions))
+      (true? (:is-owner permissions))))
+
+(defn get-viewer-organization
+  "The organization of `team` when `team` is the Personal Projects of a
+  Viewer in that organization, nil otherwise."
+  [team]
+  (let [organization (:organization team)]
+    (when (and (:is-default team)
+               (some? organization)
+               (ctt/read-only-owner? (:permissions team)))
+      organization)))
+
 (defn with-refreshed-team
   "Fetches fresh team data from the server to ensure up-to-date organization
   permissions, updates the app state, and calls f with the fresh team data.
@@ -111,8 +132,8 @@
              (f team)))))))
 
 (defn check-and-create-team
-  "Fetches fresh team data from the server to ensure up-to-date organization
-  permissions, then shows the team-form modal or a no-permission modal."
+  "Fetches fresh team data, checks organization permissions and SSO, then
+  shows the team form or the appropriate access error."
   [team-id]
   (ptk/reify ::check-and-create-team
     ptk/WatchEvent
@@ -124,17 +145,59 @@
                   in-organization?      (and (contains? cf/flags :admin-console) organization)
                   can-create?  (if in-organization?
                                  (cto/allowed? :create-team
-                                               {:organization-perms {:owner-id    (:owner-id organization)
-                                                                     :permissions (:permissions organization)}
+                                               {:organization-perms organization
                                                 :profile-id profile-id
                                                 :team-perms (:permissions team)})
-                                 true)]
-              (rx/of (if can-create?
-                       (modal/show :team-form (if in-organization?
-                                                {:organization-id   (:id organization)
-                                                 :organization-name (:name organization)}
-                                                {}))
-                       (modal/show :no-permission-modal {:type :create-team}))))))))))
+                                 true)
+                  team-form-modal (modal/show :team-form (if in-organization?
+                                                           {:organization-id   (:id organization)
+                                                            :organization-name (:name organization)}
+                                                           {}))]
+              (cond
+                (and in-organization? (cto/viewer? organization))
+                (rx/of (modal/show
+                        {:type :alert
+                         :title (tr "labels.create-team")
+                         :message (tr "dashboard.create-team.organization-viewer" (:name organization))
+                         :accept-style :secondary}))
+
+                (not can-create?)
+                (rx/of (modal/show :no-permission-modal {:type :create-team
+                                                         :organization-name (:name organization)}))
+
+                (not in-organization?)
+                (rx/of team-form-modal)
+
+                :else
+                (let [pending-id            (str (uuid/next))
+                      ;; The callback travels as a query string; the token is
+                      ;; kept in its own shape because `append-query-param`
+                      ;; works on URLs.
+                      callback-query-string (-> (rt/get-current-token)
+                                                (dom/append-query-param :pending-action-id pending-id)
+                                                rt/token->query-string)]
+                  (->> (rp/cmd! :check-nitrate-sso {:team-id      team-id
+                                                    :query-string callback-query-string})
+                       (rx/mapcat
+                        (fn [{:keys [authorized redirect-uri]}]
+                          (cond
+                            authorized
+                            (rx/of team-form-modal)
+
+                            redirect-uri
+                            (do
+                              (ss/save-pending-action! pending-id
+                                                       {:type :create-team-in-organization
+                                                        :team-id team-id})
+                              (rx/of (rt/nav-raw :uri (str redirect-uri))))
+
+                            :else
+                            (rx/of (rt/assign-exception
+                                    {:type :sso-error
+                                     :organization-id (:id organization)
+                                     :organization-name (:name organization)
+                                     :team-id team-id
+                                     :is-dashboard true})))))))))))))))
 
 (defn check-and-delete-team
   "Fetches fresh team data from the server to ensure up-to-date organization
@@ -150,8 +213,7 @@
                   in-organization?     (and (contains? cf/flags :admin-console) organization)
                   can-delete? (if in-organization?
                                 (cto/allowed? :delete-team
-                                              {:organization-perms {:owner-id    (:owner-id organization)
-                                                                    :permissions (:permissions organization)}
+                                              {:organization-perms organization
                                                :profile-id profile-id
                                                :team-perms (:permissions team)})
                                 (boolean (dm/get-in team [:permissions :is-owner])))
@@ -261,7 +323,20 @@
     (watch [_ state _]
       (let [team-id (:current-team-id state)]
         (->> (rp/cmd! :get-team-invitations {:team-id team-id})
-             (rx/map (partial invitations-fetched team-id)))))))
+             (rx/map (partial invitations-fetched team-id))
+             (rx/catch (fn [cause]
+                         (let [{:keys [type code]} (ex-data cause)]
+                           (if (and (= :validation type)
+                                    (= :insufficient-permissions code))
+                             ;; The pending invitations are an admin only
+                             ;; list, so a denied refetch means the cached
+                             ;; copy is no longer valid: drop it instead of
+                             ;; leaving stale emails around.
+                             (do
+                               (log/warn :hint "fetch-invitations: no permission, clearing"
+                                         :team-id (str team-id))
+                               (rx/of (invitations-fetched team-id [])))
+                             (rx/throw cause))))))))))
 
 (defn- team-initialized
   [team-id]
@@ -326,6 +401,19 @@
 
 ;; --- ROLES
 
+(defn handle-organization-viewer-error
+  "Handles a role change rejected because the person is a Viewer of the
+  organization: the list on screen was out of date, so it tells why and
+  reads the members and invitations again. Rethrows any other error."
+  [cause]
+  (let [{:keys [type code]} (ex-data cause)]
+    (if (and (= :validation type)
+             (= :member-is-organization-viewer code))
+      (rx/of (ntf/error (tr "dashboard.organization-viewer-role"))
+             (fetch-members)
+             (fetch-invitations))
+      (rx/throw cause))))
+
 (defn update-member-role
   [{:keys [role member-id] :as params}]
 
@@ -345,7 +433,8 @@
                                  (ev/event {::ev/name "update-team-member-role"
                                             :team-id team-id
                                             :role role
-                                            :member-id member-id})))))))))
+                                            :member-id member-id}))))
+             (rx/catch handle-organization-viewer-error))))))
 
 (defn delete-member
   [{:keys [member-id] :as params}]

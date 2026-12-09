@@ -36,6 +36,7 @@
    [app.main.data.changes :as dch]
    [app.main.data.event :as ev]
    [app.main.data.helpers :as dsh]
+   [app.main.data.persistence.lock :as plk]
    [app.main.data.workspace.collapse :as dwc]
    [app.main.data.workspace.modifiers :as dwm]
    [app.main.data.workspace.selection :as dws]
@@ -49,7 +50,6 @@
    [app.util.array :as array]
    [app.util.dom :as dom]
    [app.util.keyboard :as kbd]
-   [app.util.mouse :as mse]
    [beicon.v2.core :as rx]
    [potok.v2.core :as ptk]))
 
@@ -149,6 +149,16 @@
     ptk/EffectEvent
     (effect [_ _ _]
       (ms/clear-transform-preview!))))
+
+(defn cancel-transform
+  "Drops the preview of a cancelled drag, so its shapes stay where they
+  were and nothing is committed."
+  []
+  (ptk/reify ::cancel-transform
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (dwm/clear-local-transform)
+             (finish-transform)))))
 
 ;; -- Resize --------------------------------------------------------
 
@@ -402,13 +412,14 @@
           (rx/empty)
           (let [initial-position @ms/mouse-position
 
-                stopper (mse/drag-stopper stream)
-                layout  (:workspace-layout state)
-                page-id (:current-page-id state)
-                focus   (:workspace-focus-selected state)
-                zoom    (dm/get-in state [:workspace-local :zoom] 1)
-                objects (dsh/lookup-page-objects state page-id)
-                shape-ids (filterv (comp not :blocked (d/getf objects)) ids)]
+                cancelled? (volatile! false)
+                stopper    (plk/gesture-stopper stream cancelled?)
+                layout     (:workspace-layout state)
+                page-id    (:current-page-id state)
+                focus      (:workspace-focus-selected state)
+                zoom       (dm/get-in state [:workspace-local :zoom] 1)
+                objects    (dsh/lookup-page-objects state page-id)
+                shape-ids  (filterv (comp not :blocked (d/getf objects)) ids)]
 
             (if (empty? shape-ids)
               (rx/empty)
@@ -458,6 +469,7 @@
                        (->> resize-events-stream
                             (rx/take-until stopper)
                             (rx/last)
+                            (rx/filter (fn [_] (not @cancelled?)))
                             (rx/map
                              #(dwm/apply-wasm-modifiers
                                (dwm/create-modif-tree shape-ids %)
@@ -490,13 +502,17 @@
                       (rx/take-until stopper)
                       (rx/mapcat (fn [] modifiers-stream)))
 
-                 (if (features/active-feature? state "render-wasm/v1")
-                   (rx/of
-                    (finish-transform))
+                 (rx/defer
+                  #(cond
+                     @cancelled?
+                     (rx/of (cancel-transform))
 
-                   (rx/of
-                    (dwm/apply-modifiers)
-                    (finish-transform))))))))))))
+                     (features/active-feature? state "render-wasm/v1")
+                     (rx/of (finish-transform))
+
+                     :else
+                     (rx/of (dwm/apply-modifiers)
+                            (finish-transform)))))))))))))
 
 (defn start-move-line-point
   "Drags one endpoint of a straight path while keeping the other fixed."
@@ -515,7 +531,8 @@
             start-point (path.helpers/segment->point (nth content index))
             other-point (path.helpers/segment->point (nth content (if (zero? index) 1 0)))
 
-            stopper     (mse/drag-stopper stream)
+            cancelled?  (volatile! false)
+            stopper     (plk/gesture-stopper stream cancelled?)
 
             ;; Shift constrains the endpoint around the fixed point.
             position-stream
@@ -559,8 +576,10 @@
                (rx/last)
                (rx/mapcat
                 (fn [pos]
-                  (rx/of (move-endpoint start-point false)
-                         (move-endpoint pos true))))))
+                  (if @cancelled?
+                    (rx/of (move-endpoint start-point false))
+                    (rx/of (move-endpoint start-point false)
+                           (move-endpoint pos true)))))))
          (rx/of #(assoc-in % [:workspace-local :transform] nil)))))))
 
 (defn trigger-bounding-box-cloaking
@@ -681,87 +700,105 @@
          (map #(vector (:id %) {:modifiers (ctm/rotation-modifiers % center angle)})))
         shapes))
 
+(defn- scale-content-mode?
+  "True while the scale content mode is active. In that mode resizes keep
+   proportions so the sidebar can measure the applied scale factor, and a
+   rotation would corrupt that measurement."
+  [state]
+  (contains? (:workspace-layout state) :scale-text))
+
 (defn start-rotate
-  "Enter mouse rotate mode, until mouse button is released."
+  "Enter mouse rotate mode, until mouse button is released.
+   Disabled while the scale content mode is active."
   [shapes]
   (ptk/reify ::start-rotate
     ptk/UpdateEvent
     (update [_ state]
-      (-> state
-          (assoc-in [:workspace-local :transform] :rotate)))
+      (if (scale-content-mode? state)
+        state
+        (-> state
+            (assoc-in [:workspace-local :transform] :rotate))))
 
     ptk/WatchEvent
     (watch [_ state stream]
-      (let [stopper         (mse/drag-stopper stream)
-            group           (gsh/shapes->rect shapes)
-            group-center    (grc/rect->center group)
-            initial-angle   (gpt/angle @ms/mouse-position group-center)
+      (if (scale-content-mode? state)
+        (rx/empty)
+        (let [cancelled?      (volatile! false)
+              stopper         (plk/gesture-stopper stream cancelled?)
+              group           (gsh/shapes->rect shapes)
+              group-center    (grc/rect->center group)
+              initial-angle   (gpt/angle @ms/mouse-position group-center)
 
-            ;; The angle turns around the handles. In motion mode they are
-            ;; where the animation shows the shapes, but the shapes
-            ;; themselves turn where they are (see `motion-base`).
-            [shapes center]
-            (if (some? (dsh/lookup-animation-preview state))
-              (let [objects (dsh/lookup-page-objects state)
-                    shapes  (into [] (keep #(get objects (:id %))) shapes)]
-                [shapes (grc/rect->center (gsh/shapes->rect shapes))])
-              [shapes group-center])
+              ;; The angle turns around the handles. In motion mode they are
+              ;; where the animation shows the shapes, but the shapes
+              ;; themselves turn where they are (see `motion-base`).
+              [shapes center]
+              (if (some? (dsh/lookup-animation-preview state))
+                (let [objects (dsh/lookup-page-objects state)
+                      shapes  (into [] (keep #(get objects (:id %))) shapes)]
+                  [shapes (grc/rect->center (gsh/shapes->rect shapes))])
+                [shapes group-center])
 
-            calculate-angle
-            (fn [pos mod? shift?]
-              (let [angle (- (gpt/angle pos group-center) initial-angle)
-                    angle (if (neg? angle) (+ 360 angle) angle)
-                    angle (if (= angle 360)
-                            0
-                            angle)
-                    angle (if mod?
-                            (* (mth/floor (/ angle 45)) 45)
-                            angle)
-                    angle (if shift?
-                            (* (mth/floor (/ angle 15)) 15)
-                            angle)]
-                angle))
+              calculate-angle
+              (fn [pos mod? shift?]
+                (let [angle (- (gpt/angle pos group-center) initial-angle)
+                      angle (if (neg? angle) (+ 360 angle) angle)
+                      angle (if (= angle 360)
+                              0
+                              angle)
+                      angle (if mod?
+                              (* (mth/floor (/ angle 45)) 45)
+                              angle)
+                      angle (if shift?
+                              (* (mth/floor (/ angle 15)) 15)
+                              angle)]
+                  angle))
 
-            angle-stream
-            (->> ms/mouse-position
-                 (rx/with-latest-from ms/mouse-position-mod ms/mouse-position-shift)
-                 (rx/map
-                  (fn [[pos mod? shift?]]
-                    (calculate-angle pos mod? shift?)))
-                 (rx/share))]
+              angle-stream
+              (->> ms/mouse-position
+                   (rx/with-latest-from ms/mouse-position-mod ms/mouse-position-shift)
+                   (rx/map
+                    (fn [[pos mod? shift?]]
+                      (calculate-angle pos mod? shift?)))
+                   (rx/share))]
 
-        (if (features/active-feature? state "render-wasm/v1")
-          (rx/concat
-           (rx/merge
-            (->> angle-stream
-                 (rx/sample mconst/rotation-sample-time)
-                 (rx/map #(dwm/set-wasm-modifiers (rotation-modifiers % shapes center)
-                                                  :ignore-snap-pixel true))
-                 (rx/take-until stopper))
-            (->> angle-stream
-                 (rx/take-until stopper)
-                 (rx/last)
-                 (rx/map #(dwm/apply-wasm-modifiers (rotation-modifiers % shapes center)
-                                                    :ignore-snap-pixel true))))
-
-           (rx/of (finish-transform)))
-
-          (let [emit-modifiers
-                (fn [angle] (dwm/set-rotation-modifiers angle shapes center))]
-            ;; Throttle the live preview to limit re-renders; the trailing
-            ;; rx/last applies the exact final frame.
+          (if (features/active-feature? state "render-wasm/v1")
             (rx/concat
              (rx/merge
               (->> angle-stream
                    (rx/sample mconst/rotation-sample-time)
-                   (rx/map emit-modifiers)
+                   (rx/map #(dwm/set-wasm-modifiers (rotation-modifiers % shapes center)
+                                                    :ignore-snap-pixel true))
                    (rx/take-until stopper))
               (->> angle-stream
                    (rx/take-until stopper)
                    (rx/last)
-                   (rx/map emit-modifiers)))
-             (rx/of (dwm/apply-modifiers)
-                    (finish-transform)))))))))
+                   (rx/filter (fn [_] (not @cancelled?)))
+                   (rx/map #(dwm/apply-wasm-modifiers (rotation-modifiers % shapes center)
+                                                      :ignore-snap-pixel true))))
+
+             (rx/defer #(if @cancelled?
+                          (rx/of (cancel-transform))
+                          (rx/of (finish-transform)))))
+
+            (let [emit-modifiers
+                  (fn [angle] (dwm/set-rotation-modifiers angle shapes center))]
+              ;; Throttle the live preview to limit re-renders; the trailing
+              ;; rx/last applies the exact final frame.
+              (rx/concat
+               (rx/merge
+                (->> angle-stream
+                     (rx/sample mconst/rotation-sample-time)
+                     (rx/map emit-modifiers)
+                     (rx/take-until stopper))
+                (->> angle-stream
+                     (rx/take-until stopper)
+                     (rx/last)
+                     (rx/map emit-modifiers)))
+               (rx/defer #(if @cancelled?
+                            (rx/of (cancel-transform))
+                            (rx/of (dwm/apply-modifiers)
+                                   (finish-transform))))))))))))
 
 (defn increase-rotation
   "Rotate shapes a fixed angle, from a keyboard action."
@@ -812,7 +849,7 @@
      (watch [_ state stream]
        (let [initial  (deref ms/mouse-position)
 
-             stopper (mse/drag-stopper stream {:interrupt? false})
+             stopper (plk/gesture-stopper stream (volatile! false) {:interrupt? false})
              zoom    (get-in state [:workspace-local :zoom] 1)
 
              ;; We toggle the selection so we don't have to wait for the event
@@ -826,7 +863,7 @@
            (->> ms/mouse-position
                 (rx/map #(gpt/to-vec initial %))
                 (rx/map #(gpt/length %))
-                (rx/filter #(> % (/ 10 zoom)))
+                (rx/filter #(> % (/ mconst/drag-threshold zoom)))
                 (rx/take 1)
                 (rx/with-latest-from ms/mouse-position-alt)
                 (rx/mapcat
@@ -905,10 +942,11 @@
 
              duplicate-move-started? (get-in state [:workspace-local :duplicate-move-started?] false)
 
-             stopper (mse/drag-stopper stream)
-             layout  (get state :workspace-layout)
-             zoom    (get-in state [:workspace-local :zoom] 1)
-             focus   (:workspace-focus-selected state)
+             cancelled? (volatile! false)
+             stopper    (plk/gesture-stopper stream cancelled?)
+             layout     (get state :workspace-layout)
+             zoom       (get-in state [:workspace-local :zoom] 1)
+             focus      (:workspace-focus-selected state)
 
              exclude-frames
              (into #{}
@@ -1068,15 +1106,17 @@
                        (rx/mapcat
                         (fn [[[_ target-frame drop-index drop-cell] [modifiers snap-ignore-axis]]]
                           (let [undo-id (js/Symbol)]
-                            (rx/of
-                             (dwu/start-undo-transaction undo-id)
-                             (dwm/apply-wasm-modifiers modifiers
-                                                       :snap-ignore-axis snap-ignore-axis
-                                                       :undo-transation? false
-                                                       :subtree-ids-by-id subtree-ids-by-id)
-                             (move-shapes-to-frame ids target-frame drop-index drop-cell)
-                             (finish-transform)
-                             (dwu/commit-undo-transaction undo-id))))))))
+                            (if @cancelled?
+                              (rx/of (cancel-transform))
+                              (rx/of
+                               (dwu/start-undo-transaction undo-id)
+                               (dwm/apply-wasm-modifiers modifiers
+                                                         :snap-ignore-axis snap-ignore-axis
+                                                         :undo-transation? false
+                                                         :subtree-ids-by-id subtree-ids-by-id)
+                               (move-shapes-to-frame ids target-frame drop-index drop-cell)
+                               (finish-transform)
+                               (dwu/commit-undo-transaction undo-id)))))))))
 
                (rx/merge
                 (->> modifiers-stream
@@ -1107,13 +1147,15 @@
                      (rx/mapcat
                       (fn [[[_ target-frame drop-index drop-cell] [modifiers snap-ignore-axis]]]
                         (let [undo-id (js/Symbol)]
-                          (rx/of (dwu/start-undo-transaction undo-id)
-                                 ;; Apply the exact final modifiers; the preview may drop the last frame.
-                                 (dwm/set-modifiers modifiers false false {:snap-ignore-axis snap-ignore-axis})
-                                 (dwm/apply-modifiers {:undo-transation? false})
-                                 (move-shapes-to-frame ids target-frame drop-index drop-cell)
-                                 (finish-transform)
-                                 (dwu/commit-undo-transaction undo-id)))))))))))))))
+                          (if @cancelled?
+                            (rx/of (cancel-transform))
+                            (rx/of (dwu/start-undo-transaction undo-id)
+                                   ;; Apply the exact final modifiers; the preview may drop the last frame.
+                                   (dwm/set-modifiers modifiers false false {:snap-ignore-axis snap-ignore-axis})
+                                   (dwm/apply-modifiers {:undo-transation? false})
+                                   (move-shapes-to-frame ids target-frame drop-index drop-cell)
+                                   (finish-transform)
+                                   (dwu/commit-undo-transaction undo-id))))))))))))))))
 
 (def valid-directions
   #{:up :down :right :left})
@@ -1621,9 +1663,16 @@
                                :element-type (cfh/get-selected-type objects ids)
                                :moved moved-count}))))
 
-         (when (and (some? frame-id) (d/not-empty? changes))
-           (rx/of (dch/commit-changes changes)
-                  (dwc/expand-collapse frame-id)))
+         ;; Shapes that already belong to the frame leave nothing to move
+         (when (and (some? frame-id) (seq ids))
+           (let [layout-ids (into #{}
+                                  (filter (partial cfh/has-layout? objects))
+                                  (cons frame-id (map #(dm/get-in objects [% :parent-id]) ids)))]
+             (rx/concat
+              (rx/of (dch/commit-changes changes)
+                     (dwc/expand-collapse frame-id))
+              (when (seq layout-ids)
+                (rx/of (ptk/data-event :layout/update {:ids layout-ids}))))))
          (when add-component-to-variant?
            (rx/of (ev/event {::ev/name "add-component-to-variant"})))
          (when add-new-variant?
@@ -1685,13 +1734,86 @@
            (rx/of (dwm/apply-wasm-modifiers modifiers {:ignore-snap-pixel true}))
            (rx/of (dwm/apply-modifiers {:modifiers modifiers :ignore-snap-pixel true}))))))))
 
+;; -- Scale ---------------------------------------------------------
+
+(defn- anchor->point
+  "Returns the point of `rect` selected by `anchor`, a
+  `[horizontal vertical]` pair. Horizontal is one of `:left`, `:center`
+  or `:right`; vertical is one of `:top`, `:center` or `:bottom`."
+  [rect [h v]]
+  (let [{:keys [x y width height]} rect]
+    (gpt/point (case h
+                 :left x
+                 :right (+ x width)
+                 (+ x (/ width 2)))
+               (case v
+                 :top y
+                 :bottom (+ y height)
+                 (+ y (/ height 2))))))
+
+(defn scale-selected
+  "Scales the selected shapes and their content (strokes, texts,
+  shadows...) by `factor`, keeping the `anchor` point of the selection
+  bounds in place. Behaves like a resize in the scale content mode:
+  constraints are ignored."
+  [factor anchor]
+  (dm/assert!
+   "expected a positive scale factor"
+   (and (number? factor) (pos? factor)))
+
+  (ptk/reify ::scale-selected
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [objects (dsh/lookup-page-objects state)
+            shapes  (->> (dsh/lookup-selected state {:omit-blocked? true})
+                         (map (d/getf objects))
+                         (remove ctk/is-variant-container?))]
+        (if (or (empty? shapes) (mth/close? factor 1))
+          (rx/empty)
+          (let [ids       (map :id shapes)
+                origin    (anchor->point (gsh/shapes->rect shapes) anchor)
+                scalev    (gpt/point factor factor)
+
+                modifier
+                (fn [shape]
+                  (let [grow-type     (get shape :grow-type)
+                        new-grow-type (when (cfh/text-shape? shape)
+                                        (dwm/next-grow-type grow-type scalev))]
+                    (cond-> (ctm/resize-modifiers scalev origin)
+                      :always
+                      (ctm/scale-content factor)
+
+                      (and (some? new-grow-type) (not= new-grow-type grow-type))
+                      (ctm/change-property :grow-type new-grow-type))))
+
+                modif-tree (dwm/build-modif-tree ids objects modifier)]
+
+            (if (features/active-feature? state "render-wasm/v1")
+              (rx/of (dwm/apply-wasm-modifiers modif-tree
+                                               :ignore-constraints true
+                                               :ignore-snap-pixel true))
+              (rx/of (dwm/apply-modifiers {:modifiers modif-tree
+                                           :ignore-constraints true
+                                           :ignore-snap-pixel true})))))))))
+
 (defn fit-layout-modifiers
   [objects frame]
-  ;; Set temporaly the auto flag and calculate a reflow to resize and position
+  ;; Set temporaly the auto flag and calculate a reflow to resize and position.
+  ;; Only the fill children that the hug would collapse are fixed in the
+  ;; temporary objects, so they keep their current size.
   (let [objects
         (-> objects
             (assoc-in [(:id frame) :layout-item-h-sizing] :auto)
-            (assoc-in [(:id frame) :layout-item-v-sizing] :auto))]
+            (assoc-in [(:id frame) :layout-item-v-sizing] :auto))
+
+        fix-child
+        (if (ctl/flex-layout? frame)
+          (partial ctl/fix-child-sizing objects {})
+          ctl/toggle-fix-if-auto)
+
+        objects
+        (->> (:shapes frame)
+             (reduce #(update %1 %2 fix-child) objects))]
     (gm/set-objects-modifiers {(:id frame) {:modifiers (ctm/reflow-modifiers)}} objects)))
 
 (defn selected-fit-content

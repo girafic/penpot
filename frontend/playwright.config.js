@@ -1,5 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
-import { platform } from "os";
+import { defineConfig } from "@playwright/test";
 
 /**
  * Read environment variables from file.
@@ -7,9 +6,12 @@ import { platform } from "os";
  */
 // require('dotenv').config();
 
-const userAgent = platform === 'darwin' ?
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" :
-  undefined;
+// Default timeout of the retrying expects (toBeVisible and friends). CI
+// runners are slower and the first load of a page fetches its module, so
+// they get more time. A project that sets its own `expect` replaces the
+// top-level one instead of merging with it, so every such project has to
+// repeat this timeout or it falls back to Playwright's 5 seconds.
+const expectTimeout = process.env.CI ? 40000 : 5000;
 
 /**
  * @see https://playwright.dev/docs/test-configuration
@@ -29,7 +31,7 @@ export default defineConfig({
 
   timeout: 80000,
   expect: {
-    timeout: process.env.CI ? 40000 : 5000,
+    timeout: expectTimeout,
   },
 
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
@@ -41,6 +43,9 @@ export default defineConfig({
 
     locale: "en-US",
 
+    /* Profiles without a theme follow the system one; run the UI in dark */
+    colorScheme: "dark",
+
     permissions: ["clipboard-write", "clipboard-read"],
   },
 
@@ -50,14 +55,13 @@ export default defineConfig({
       name: "default",
       testDir: "./playwright/ui/specs",
       use: {
-        ...devices["Desktop Chrome"],
         viewport: { width: 1920, height: 1080 }, // Add custom viewport size
         video: 'retain-on-failure',
         trace: 'retain-on-failure',
-        userAgent,
       },
       snapshotPathTemplate: "{testDir}/{testFilePath}-snapshots/{arg}.png",
       expect: {
+        timeout: expectTimeout,
         toHaveScreenshot: {
           maxDiffPixelRatio: 0.001,
         },
@@ -65,18 +69,15 @@ export default defineConfig({
     },
     {
       name: "ds",
-      // Accounts without a theme follow the system one; keep the visual
-      // specs on the dark theme so their screenshots stay comparable.
-      use: { ...devices["Desktop Chrome"], colorScheme: "dark" },
       testDir: "./playwright/ui/visual-specs",
       expect: {
+        timeout: expectTimeout,
         toHaveScreenshot: { maxDiffPixelRatio: 0.005 },
       },
     },
     {
       name: "render-wasm",
       use: {
-        ...devices["Desktop Chrome"],
         viewport: { width: 1920, height: 1080 }, // Add custom viewport size
         deviceScaleFactor: 2,
         launchOptions: {
@@ -102,6 +103,6 @@ export default defineConfig({
     timeout: 2 * 60 * 1000,
     command: "node ./scripts/e2e-server.js",
     url: "http://localhost:3000",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
   },
 });

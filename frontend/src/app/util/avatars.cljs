@@ -10,6 +10,8 @@
    [cuerdas.core :as str]))
 
 (defn generate*
+  "The data URL of an avatar with the initials of `name`, an empty one
+  without a 2D canvas to draw it (a DOM without one, as the tests have)."
   [{:keys [name color size]
     :or {size 128}}]
 
@@ -24,18 +26,21 @@
                      "#fff")
         color (or color "#000000")]
 
-    (obj/set! canvas "width" size)
-    (obj/set! canvas "height" size)
+    (if (nil? context)
+      ""
+      (do
+        (obj/set! canvas "width" size)
+        (obj/set! canvas "height" size)
 
-    (obj/set! context "fillStyle" color)
-    (.fillRect context 0 0 size size)
+        (obj/set! context "fillStyle" color)
+        (.fillRect context 0 0 size size)
 
-    (obj/set! context "font" (str (/ size 2) "px Arial"))
-    (obj/set! context "textAlign" "center")
-    (obj/set! context "fillStyle" text-color)
-    (.fillText context letters (/ size 2) (/ size 1.5))
+        (obj/set! context "font" (str (/ size 2) "px Arial"))
+        (obj/set! context "textAlign" "center")
+        (obj/set! context "fillStyle" text-color)
+        (.fillText context letters (/ size 2) (/ size 1.5))
 
-    (.toDataURL canvas)))
+        (.toDataURL canvas)))))
 
 (def generate (memoize generate*))
 

@@ -14,10 +14,13 @@
    [app.common.files.focus :as cpf]
    [app.common.files.helpers :as cfh]
    [app.common.fonts :as cfnt]
+   [app.common.geom.shapes.text :as gsht]
    [app.common.logging :as log]
    [app.common.math :as mth]
+   [app.common.render-wasm.api.modifiers :as modifiers]
    [app.common.render-wasm.api.props :as props]
    [app.common.render-wasm.api.select :as wselect]
+   [app.common.render-wasm.api.text :as text-api]
    [app.common.render-wasm.helpers :as h]
    [app.common.render-wasm.mem :as mem]
    [app.common.render-wasm.mem.heap32 :as mem.h32]
@@ -33,6 +36,7 @@
    [app.common.types.text :as txt]
    [app.common.uuid :as uuid]
    [app.config :as cf]
+   [app.main.data.event :as-alias ev]
    [app.main.data.helpers :as dsh]
    [app.main.data.notifications :as ntf]
    [app.main.data.render-wasm :as drw]
@@ -219,23 +223,8 @@
                        (f))
                      #js {:once true}))
 
-(defn text-editor-wasm?
-  []
-  (or (contains? cf/flags :feature-text-editor-wasm)
-      (let [runtime-features (get @st/state :features-runtime)
-            enabled-features (get @st/state :features)]
-        (or (contains? runtime-features "text-editor-wasm/v1")
-            (contains? enabled-features "text-editor-wasm/v1")))))
-
 (def ^:const UUID-U8-SIZE 16)
 (def ^:const UUID-U32-SIZE (/ UUID-U8-SIZE 4))
-
-;; FIXME: Migrate this as we adjust the DTO structure in wasm
-(def ^:const MODIFIER-U8-SIZE 40)
-(def ^:const MODIFIER-U32-SIZE (/ MODIFIER-U8-SIZE 4))
-(def ^:const MODIFIER-TRANSFORM-U8-OFFSET-SIZE 16)
-(def ^:const INPUT-MODIFIER-U8-SIZE 44)
-(def ^:const INPUT-MODIFIER-U32-SIZE (/ INPUT-MODIFIER-U8-SIZE 4))
 
 (def ^:const GRID-LAYOUT-ROW-U8-SIZE 8)
 (def ^:const GRID-LAYOUT-COLUMN-U8-SIZE 8)
@@ -341,7 +330,7 @@
 
 ;; forward declare helpers so render can call them
 (declare request-render)
-(declare set-shape-vertical-align fonts-from-text-content)
+(declare fonts-from-text-content)
 (declare reload-renderer!)
 (declare request-render-preserving-target)
 (declare render-pending?)
@@ -573,6 +562,11 @@
 
 (defonce pending-render (atom false))
 (defonce shapes-loading? (atom false))
+
+;; Bumped by `clear-canvas`. An async load started under an older value
+;; belongs to a torn-down renderer and stops at its next chunk.
+(defonce ^:private load-generation (atom 0))
+
 (defonce deferred-render? (atom false))
 
 ;; Each `request-render` captures this number. `stop-progressive-render!`
@@ -747,20 +741,14 @@
                   (aget buffer 3))]
       (= result 1))))
 
-(defn- write-text-content!
-  "Push every paragraph of `content` to the current WASM text shape."
+(defn- text-content-fonts
+  "Content fonts and fallback faces (emoji, Noto, ...) of a text content."
   [content]
-  (let [paragraph-set (first (get content :children))
-        paragraphs    (get paragraph-set :children)]
-    (doseq [paragraph paragraphs
-            :let [spans (get paragraph :children)]
-            :when (seq spans)]
-      (let [text (apply str (map :text spans))]
-        (t/write-shape-text spans paragraph text)))))
+  {:fonts          (f/get-content-fonts content)
+   :fallback-fonts (fonts-from-text-content content false)})
 
-(defn set-shape-text-content
-  "This function sets shape text content and returns a stream that loads the needed fonts asynchronously"
-  [shape-id content]
+(defn- upload-text-content
+  [shape-id content {:keys [fonts fallback-fonts]}]
 
   ;; Cache content for text editor sync
   (text-editor/cache-shape-text-content! shape-id content)
@@ -770,18 +758,20 @@
   ;; `reloading?` still blocks external app callers. Geometry shapes already
   ;; use `live?` via `set-shape-base-props`; text must match that path.
   (when (wasm/live?)
-    (h/call wasm/internal-module "_clear_shape_text")
+    (text-api/clear)
 
-    (set-shape-vertical-align (get content :vertical-align))
+    (text-api/set-vertical-align (get content :vertical-align))
 
-    (let [fonts          (f/get-content-fonts content)
-          fallback-fonts (fonts-from-text-content content false)
-          all-fonts      (concat fonts fallback-fonts)
-          result         (f/store-fonts all-fonts)]
-      (write-text-content! content)
+    (let [result (f/store-fonts (concat fonts fallback-fonts))]
+      (t/write-content content)
       (f/load-fallback-fonts-for-editor! fallback-fonts)
       (h/call wasm/internal-module "_update_shape_text_layout")
       result)))
+
+(defn set-shape-text-content
+  "This function sets shape text content and returns a stream that loads the needed fonts asynchronously"
+  [shape-id content]
+  (upload-text-content shape-id content (text-content-fonts content)))
 
 (defn apply-styles-to-selection
   "Apply style attrs to the currently selected text spans.
@@ -849,25 +839,15 @@
 
 (defn set-shape-selrect
   [selrect]
-  (h/call wasm/internal-module "_set_shape_selrect"
-          (dm/get-prop selrect :x1)
-          (dm/get-prop selrect :y1)
-          (dm/get-prop selrect :x2)
-          (dm/get-prop selrect :y2)))
+  (props/set-shape-selrect selrect))
 
 (defn set-shape-transform
   [transform]
-  (h/call wasm/internal-module "_set_shape_transform"
-          (dm/get-prop transform :a)
-          (dm/get-prop transform :b)
-          (dm/get-prop transform :c)
-          (dm/get-prop transform :d)
-          (dm/get-prop transform :e)
-          (dm/get-prop transform :f)))
+  (props/set-shape-transform transform))
 
 (defn set-shape-rotation
   [rotation]
-  (h/call wasm/internal-module "_set_shape_rotation" rotation))
+  (props/set-shape-rotation rotation))
 
 (defn set-shape-children
   [children]
@@ -875,9 +855,9 @@
   (let [children (into [] (filter uuid?) children)]
     (if (empty? children)
       (h/call wasm/internal-module "_set_children_0")
-      (let [heap   (mem/get-heap-u32)
-            size   (mem/get-alloc-size children UUID-U8-SIZE)
-            offset (mem/alloc->offset-32 size)]
+      (let [size   (mem/get-alloc-size children UUID-U8-SIZE)
+            offset (mem/alloc->offset-32 size)
+            heap   (mem/get-heap-u32)]
         (reduce
          (fn [offset id]
            (mem.h32/write-uuid offset heap id))
@@ -904,24 +884,27 @@
 (defn- store-svg-image
   "Sends raw SVG bytes to WASM so Skia parses and rasterizes them there.
    Browsers reject SVG blobs in `createImageBitmap`, so SVGs skip the
-   shared-texture path."
+   shared-texture path. Bytes that arrive after the renderer is torn down
+   are dropped, as in `store-image-texture`."
   [shape-id image-id thumbnail? ^js blob]
   (-> (.arrayBuffer blob)
       (p/then
        (fn [buffer]
-         (let [image-bytes (js/Uint8Array. buffer)
-               ;; Header: 16 bytes shape uuid + 16 bytes image uuid
-               ;; + 4 bytes thumbnail flag, then the raw SVG payload.
-               offset (mem/alloc (+ 36 (.-byteLength image-bytes)))
-               heap   (mem/get-heap-u8)
-               dview  (mem/get-data-view)]
-           (-> offset
-               (mem/write-uuid dview shape-id)
-               (mem/write-uuid dview image-id)
-               (mem/write-u32 dview (if thumbnail? 1 0))
-               (mem/write-buffer heap image-bytes))
-           (h/call wasm/internal-module "_store_image")
-           true)))))
+         ;; The renderer may have been torn down while the bytes loaded.
+         (when (wasm/live?)
+           (let [image-bytes (js/Uint8Array. buffer)
+                 ;; Header: 16 bytes shape uuid + 16 bytes image uuid
+                 ;; + 4 bytes thumbnail flag, then the raw SVG payload.
+                 offset (mem/alloc (+ 36 (.-byteLength image-bytes)))
+                 heap   (mem/get-heap-u8)
+                 dview  (mem/get-data-view)]
+             (-> offset
+                 (mem/write-uuid dview shape-id)
+                 (mem/write-uuid dview image-id)
+                 (mem/write-u32 dview (if thumbnail? 1 0))
+                 (mem/write-buffer heap image-bytes))
+             (h/call wasm/internal-module "_store_image")
+             true))))))
 
 (defn- store-image-url!
   "Registers the public URL an image was loaded from so SVG export can emit a
@@ -1119,10 +1102,6 @@
   ;; https://rust-skia.github.io/doc/skia_safe/enum.BlendMode.html
   (h/call wasm/internal-module "_set_shape_blend_mode" (sr/translate-blend-mode blend-mode)))
 
-(defn set-shape-vertical-align
-  [vertical-align]
-  (h/call wasm/internal-module "_set_shape_vertical_align" (sr/translate-vertical-align vertical-align)))
-
 (defn set-shape-opacity
   [opacity]
   (h/call wasm/internal-module "_set_shape_opacity" (or opacity 1)))
@@ -1185,6 +1164,10 @@
 (defn set-shape-hidden
   [hidden]
   (h/call wasm/internal-module "_set_shape_hidden" hidden))
+
+(defn set-shape-hide-fill-on-export
+  [hide]
+  (h/call wasm/internal-module "_set_shape_hide_fill_on_export" hide))
 
 (defn clear-shape-fills!
   "Clear the fills of the currently-selected shape (call `use-shape` first).
@@ -1594,21 +1577,15 @@
   content is nil (freshly created text) we fall back to
   tc/default-text-content so the renderer receives typography information."
   [content]
-  (or content (tc/v2-default-text-content)))
+  (or content (tc/default-text-content)))
 
 (def ^:private empty-text-font-state
   {:font-index {} :pending-faces #{}})
 
-(defn- text-layout-fonts
-  "Content and fallback faces (emoji, Noto, ...) that `set-shape-text-content`
-  uploads, must match that path for pending-face tracking."
-  [content]
-  (into #{} (concat (f/get-content-fonts content)
-                    (fonts-from-text-content content false))))
-
 (defn- text-font-face-keys-state
-  "All font-face keys for a text content, and the subset not WASM-ready yet."
-  [content]
+  "All font-face keys for the `text-content-fonts` of a text, and the subset
+  not WASM-ready yet."
+  [{:keys [fonts fallback-fonts]}]
   (reduce
    (fn [acc font]
      (let [font-data (f/make-font-data font)
@@ -1619,7 +1596,7 @@
            (cond-> pending?
              (update :pending-font-face-keys conj key)))))
    {:font-face-keys #{} :pending-font-face-keys #{}}
-   (text-layout-fonts content)))
+   (into #{} (concat fonts fallback-fonts))))
 
 (defn- acc-text-font-state
   [{:keys [font-index pending-faces]} id font-face-keys pending-font-face-keys]
@@ -1636,7 +1613,7 @@
   (if (cfh/text-shape? shape)
     (let [content (ensure-text-content (:content shape))
           {:keys [font-face-keys pending-font-face-keys]}
-          (text-font-face-keys-state content)]
+          (text-font-face-keys-state (text-content-fonts content))]
       (acc-text-font-state empty-text-font-state
                            (:id shape)
                            font-face-keys
@@ -1689,9 +1666,10 @@
           (set-layout-data shape)))
 
     (let [is-text? (= type :text)
+          text-fonts (when is-text? (text-content-fonts content))
           {:keys [font-face-keys pending-font-face-keys]}
-          (when is-text? (text-font-face-keys-state content))
-          text-content-pending (when is-text? (set-shape-text-content id content))
+          (when is-text? (text-font-face-keys-state text-fonts))
+          text-content-pending (when is-text? (upload-text-content id content text-fonts))
           pending-thumbnails (into [] (concat
                                        text-content-pending
                                        (when is-text? (set-shape-text-images id content true))
@@ -1721,7 +1699,7 @@
   "Synchronously update text layouts for all shapes and send rect updates
    to the worker index."
   [text-ids]
-  (run! f/update-text-layout text-ids))
+  (run! text-api/update-layout-for text-ids))
 
 (defn- force-update-text-layouts
   "Like update-text-layouts but forces a relayout. Use after pending fonts
@@ -1730,16 +1708,13 @@
   [text-ids]
   (run! f/force-update-text-layout text-ids))
 
-(defn- text-selrect-stale?
+(defn- text-size-stale?
   "Check if the WASM-measured dimensions of an auto-grow text shape differ
-   from its stored selrect (same 0.1px tolerance as the classic renderer)."
-  [{:keys [id selrect grow-type]}]
+   from its stored size by more than `tolerance` on an axis that grows and
+   does not fill its layout parent."
+  [{:keys [id] :as shape} tolerance]
   (when-let [{:keys [width height]} (get-text-dimensions id)]
-    (case grow-type
-      :auto-width  (or (not (mth/close? width (:width selrect) 0.1))
-                       (not (mth/close? height (:height selrect) 0.1)))
-      :auto-height (not (mth/close? height (:height selrect) 0.1))
-      false)))
+    (gsht/text-size-drifted? shape width height tolerance)))
 
 (defonce ^:private pending-stale-selrect-ids (atom #{}))
 (defonce ^:private stale-selrect-sync-token (atom 0))
@@ -1765,32 +1740,64 @@
     (listen-tiles-render-complete-once! flush-on-idle!)))
 
 (defn- sync-stale-text-selrects!
-  "Emit the ids of auto-grow text shapes whose selrect no longer matches the
-   measured layout, so the workspace resizes them (data-event instead of a
+  "Emit the ids of auto-grow text shapes whose stored size drifted from the
+   measured layout on an axis that grows and does not fill its layout
+   parent, so the workspace resizes them (data-event instead of a
    direct call to avoid a circular dependency; see the watcher in
-   `app.main.data.workspace/initialize-workspace`)."
-  [shapes]
-  (let [stale-ids (into []
-                        (comp (filter cfh/text-shape?)
-                              (filter (comp #{:auto-width :auto-height} :grow-type))
-                              (filter text-selrect-stale?)
-                              (map :id))
-                        shapes)]
-    (when (seq stale-ids)
-      (schedule-stale-selrect-sync! stale-ids))))
+   `app.main.data.workspace/initialize-workspace`). The default tolerance is
+   0.1px, as in the classic renderer."
+  ([shapes]
+   (sync-stale-text-selrects! shapes 0.1))
+  ([shapes tolerance]
+   (let [stale-ids (into []
+                         (comp (filter cfh/text-shape?)
+                               (filter (comp #{:auto-width :auto-height} :grow-type))
+                               (filter #(text-size-stale? % tolerance))
+                               (map :id))
+                         shapes)]
+     (when (seq stale-ids)
+       (schedule-stale-selrect-sync! stale-ids)))))
+
+(defn- shape-ids-for-failed-fonts
+  "Ids of the texts that use a face that failed to load. WASM lays them out
+   with a fallback font, so their measured size must not be saved: it would
+   be wrong and the heal records no undo step."
+  [{:keys [font-index]}]
+  (into #{}
+        (comp (filter f/font-failed?) (mapcat font-index))
+        (keys font-index)))
+
+(defn- sync-loaded-text-selrects
+  "Check the auto-grow texts just loaded into WASM, so a text whose stored
+   size came from elsewhere (e.g. a component sync while its page was closed)
+   is resized to its layout. Texts still waiting for a font are left to
+   `relayout-after-fonts!`, which checks them once the font arrives, with
+   its own 0.1px tolerance. Texts using a face that failed to load are
+   skipped: their layout comes from a fallback font and would save a wrong
+   size with no undo step. This check runs on every page load, so it uses
+   1px: the classic renderer stores whole-pixel sizes and WASM fractional
+   ones, and a finer tolerance would rewrite the same texts each time a page
+   opens."
+  [shapes text-font-state]
+  (let [skip-ids (into (or (shape-ids-for-pending-fonts text-font-state) #{})
+                       (shape-ids-for-failed-fonts text-font-state))]
+    (sync-stale-text-selrects! (into [] (remove (comp skip-ids :id)) shapes) 1)))
 
 (defn- relayout-after-fonts!
   "Relayout text shapes once their pending fonts have resolved. Font fetches
    are deduped per URL, so only shapes that use a not-yet-ready face at upload
    time need a forced relayout; then re-sync selrects that drifted for those
-   shapes only."
+   shapes only, leaving out the texts whose face failed to load."
   [shapes text-font-state]
   (let [text-ids (into [] (comp (filter cfh/text-shape?) (map :id)) shapes)
         affected-ids (or (shape-ids-for-pending-fonts text-font-state) #{})
         shapes-by-id (d/index-by :id shapes)]
     (when (seq text-ids)
       (if (seq affected-ids)
-        (let [affected-shapes (into [] (keep shapes-by-id) affected-ids)]
+        (let [failed-ids      (shape-ids-for-failed-fonts text-font-state)
+              affected-shapes (into []
+                                    (comp (remove failed-ids) (keep shapes-by-id))
+                                    affected-ids)]
           (force-update-text-layouts affected-ids)
           (sync-stale-text-selrects! affected-shapes))
         (update-text-layouts text-ids)))))
@@ -1899,11 +1906,18 @@
    browser between chunks so the UI stays responsive.
    Returns a promise that resolves when all shapes are processed."
   [shapes render-callback on-shapes-ready]
-  (let [total-shapes (count shapes)]
+  (let [total-shapes (count shapes)
+        generation   @load-generation
+        stale?       #(not= generation @load-generation)]
     (p/create
      (fn [resolve _reject]
        (letfn [(process-next-chunk [index thumbnails-acc full-acc text-font-state-acc]
-                 (if (< index total-shapes)
+                 (cond
+                   ;; The renderer was torn down; the next one has its own load.
+                   (stale?)
+                   (resolve nil)
+
+                   (< index total-shapes)
                    ;; Process one time-budgeted chunk
                    (let [{:keys [thumbnails full text-font-state next-index]}
                          (process-shapes-chunk shapes index
@@ -1913,6 +1927,7 @@
                          (p/then (fn [_]
                                    (process-next-chunk next-index thumbnails full text-font-state)))))
                    ;; All chunks done - finalize
+                   :else
                    (do
                      (perf/end-measure "set-objects")
 
@@ -1937,7 +1952,8 @@
                          ;; is false).  Each call touch_shape → touched_ids.
                          (let [text-ids (into [] (comp (filter cfh/text-shape?) (map :id)) shapes)]
                            (when (seq text-ids)
-                             (update-text-layouts text-ids)))
+                             (update-text-layouts text-ids)
+                             (sync-loaded-text-selrects shapes text-font-state-acc)))
                          (if render-callback
                            (render-callback)
                            (request-render "set-objects-complete"))
@@ -1965,8 +1981,9 @@
                                    noop-fn
                                    noop-fn
                                    (fn []
-                                     (relayout-after-fonts! shapes text-font-state-acc)
-                                     (request-render "images-loaded")))))))))))]
+                                     (when-not (stale?)
+                                       (relayout-after-fonts! shapes text-font-state-acc)
+                                       (request-render "images-loaded"))))))))))))]
          (process-next-chunk 0 [] [] empty-text-font-state))))))
 
 
@@ -2055,7 +2072,8 @@
                          (if render-callback
                            (render-callback)
                            (request-render "set-objects-sync-complete"))
-                         (ug/dispatch! (ug/event "penpot:wasm:set-objects")))))))
+                         (ug/dispatch! (ug/event "penpot:wasm:set-objects"))))
+      (sync-loaded-text-selrects shapes text-font-state))))
 
 (defn- shapes-in-tree-order
   "Returns shapes sorted in tree order (parents before children).
@@ -2136,8 +2154,8 @@
   [entries]
   (when (and (initialized?) (not ^boolean (empty? entries)))
     (let [size   (mem/get-alloc-size entries UUID-U8-SIZE)
-          heap   (mem/get-heap-u32)
-          offset (mem/alloc->offset-32 size)]
+          offset (mem/alloc->offset-32 size)
+          heap   (mem/get-heap-u32)]
 
       (reduce (fn [offset id]
                 (mem.h32/write-uuid offset heap id))
@@ -2160,8 +2178,8 @@
   (when (and (initialized?) (seq shape-ids))
     (let [ids    (vec shape-ids)
           size   (mem/get-alloc-size ids UUID-U8-SIZE)
-          heap   (mem/get-heap-u32)
-          offset (mem/alloc->offset-32 size)]
+          offset (mem/alloc->offset-32 size)
+          heap   (mem/get-heap-u32)]
       (reduce (fn [offset id]
                 (mem.h32/write-uuid offset heap id))
               offset
@@ -2170,85 +2188,25 @@
 
 (defn set-structure-modifiers
   [entries]
-  (when (and (initialized?) (not ^boolean (empty? entries)))
-    (let [size    (mem/get-alloc-size entries 44)
-          offset  (mem/alloc->offset-32 size)
-          heapu32 (mem/get-heap-u32)
-          heapf32 (mem/get-heap-f32)]
-
-
-      (reduce (fn [offset {:keys [type parent id index value]}]
-                (-> offset
-                    (mem.h32/write-u32 heapu32 (sr/translate-structure-modifier-type type))
-                    (mem.h32/write-u32 heapu32 (d/nilv index 0))
-                    (mem.h32/write-uuid heapu32 parent)
-                    (mem.h32/write-uuid heapu32 id)
-                    (mem.h32/write-f32 heapf32 value)))
-              offset
-              entries)
-
-      (h/call wasm/internal-module "_set_structure_modifiers"))))
+  (when (initialized?)
+    (modifiers/set-structure-modifiers entries)))
 
 ;; Axes the pixel grid rounds, as `propagate_modifiers` expects them.
-(def ^:private pixel-precision
-  {:disabled 0
-   :both     1
-   :only-x   2
-   :only-y   3})
-
-(defn- pixel-precision-mode
-  "Encodes the pixel grid snapping for the renderer. `snap-ignore-axis`
-  names the axis to leave alone (`:x`, `:y` or nil)."
-  [snap-pixel? snap-ignore-axis]
-  (pixel-precision
-   (cond
-     (not snap-pixel?)       :disabled
-     (= :x snap-ignore-axis) :only-y
-     (= :y snap-ignore-axis) :only-x
-     :else                   :both)))
-
 (defn propagate-modifiers
-  "Propagates geometry modifiers through the WASM shape tree.
+  "Propagates geometry transforms when the renderer is ready.
 
-  Rounds the resulting geometry to the pixel grid when `snap-pixel?` is set,
-  skipping the axis named by `snap-ignore-axis` (`:x`, `:y` or nil).
+  Args:
+    entries: Collection of [uuid {:transform matrix :kind kind}].
+    snap-pixel?: Whether to round geometry to the pixel grid.
+    snap-ignore-axis: Axis to leave unsnapped, :x, :y or nil.
 
-  Always returns a vector. When the context is not ready (lost / mid-reload)
-  or `entries` is empty, returns `[]` so callers never receive `nil` (which
-  would trip `set-modifiers`' vector assert)."
+  Returns:
+    A vector of [uuid matrix], or [] for an unavailable renderer or empty
+    entries."
   [entries snap-pixel? snap-ignore-axis]
-  (if-not (and (initialized?) (not ^boolean (empty? entries)))
-    []
-    (let [heapf32 (mem/get-heap-f32)
-          heapu32 (mem/get-heap-u32)
-          size    (mem/get-alloc-size entries INPUT-MODIFIER-U8-SIZE)
-          offset  (mem/alloc->offset-32 size)]
-
-      (reduce (fn [offset [id data]]
-                (let [transform (:transform data)
-                      kind (:kind data)]
-                  (-> offset
-                      (mem.h32/write-uuid heapu32 id)
-                      (mem.h32/write-matrix heapf32 transform)
-                      (mem.h32/write-u32 heapu32 (sr/translate-transform-entry-kind kind)))))
-              offset
-              entries)
-
-      (let [precision  (pixel-precision-mode snap-pixel? snap-ignore-axis)
-            offset     (-> (h/call wasm/internal-module "_propagate_modifiers" precision)
-                           (mem/->offset-32))
-            length     (aget heapu32 offset)
-            max-offset (+ offset 1 (* length MODIFIER-U32-SIZE))
-            result     (loop [result (transient [])
-                              offset (inc offset)]
-                         (if (< offset max-offset)
-                           (let [entry (dr/read-modifier-entry heapu32 heapf32 offset)]
-                             (recur (conj! result entry)
-                                    (+ offset MODIFIER-U32-SIZE)))
-                           (persistent! result)))]
-
-        (mem/free)
-        result))))
+  (if (initialized?)
+    (modifiers/propagate-modifiers entries snap-pixel? snap-ignore-axis)
+    []))
 
 (defn get-selection-rect
   [entries]
@@ -2256,8 +2214,7 @@
   (when (and (initialized?) (not ^boolean (empty? entries)))
     (let [size    (mem/get-alloc-size entries UUID-U8-SIZE)
           offset  (mem/alloc->offset-32 size)
-          heapu32 (mem/get-heap-u32)
-          heapf32 (mem/get-heap-f32)]
+          heapu32 (mem/get-heap-u32)]
 
       (reduce (fn [offset id]
                 (mem.h32/write-uuid offset heapu32 id))
@@ -2266,7 +2223,7 @@
 
       (let [offset (-> (h/call wasm/internal-module "_get_selection_rect")
                        (mem/->offset-32))
-            result (dr/read-selection-rect heapf32 offset)]
+            result (dr/read-selection-rect (mem/get-heap-f32) offset)]
         (mem/free)
         result))))
 
@@ -2284,7 +2241,7 @@
 (defn clean-modifiers
   []
   (when (initialized?)
-    (h/call wasm/internal-module "_clean_modifiers")))
+    (modifiers/clean-modifiers)))
 
 (defn set-modifiers-start
   "Enter interactive transform mode (drag / resize / rotate). Enables
@@ -2299,15 +2256,16 @@
   []
   (when (initialized?)
     (stop-progressive-render!)
-    (h/call wasm/internal-module "_set_modifiers_start")))
+    (modifiers/set-modifiers-start)))
+
 
 (defn set-modifiers-end
-  "Leave interactive transform mode. Cancels any pending async render
-   scheduled under it; the caller is expected to trigger a full-quality
-   render (via `request-render`) once the gesture is committed."
+  "Ends interactive rendering for shape transforms when the renderer is ready.
+
+  A subsequent render produces the final full-quality image."
   []
   (when (initialized?)
-    (h/call wasm/internal-module "_set_modifiers_end")))
+    (modifiers/set-modifiers-end)))
 
 (defn set-modifiers-full-quality
   "Render the interactive transform in full quality (`full?`) instead of
@@ -2318,29 +2276,16 @@
     (h/call wasm/internal-module "_set_modifiers_full_quality" (boolean full?))))
 
 (defn set-modifiers
-  [modifiers & {:keys [request-render?] :or {request-render? true}}]
+  [entries & {:keys [request-render?] :or {request-render? true}}]
   (when (initialized?)
     ;; Assert only when we would touch WASM; callers may still build
     ;; modifiers while the context is unavailable.
-    (assert (vector? modifiers) "expected a vector for `set-modifiers`")
+    (assert (vector? entries) "expected a vector for `set-modifiers`")
+    (when (seq entries)
+      (modifiers/set-modifiers entries)
+      (when request-render?
+        (request-render "set-modifiers")))))
 
-    (let [length (count modifiers)]
-      (when (pos? length)
-        (let [offset  (mem/alloc->offset-32 (* MODIFIER-U8-SIZE length))
-              heapu32 (mem/get-heap-u32)
-              heapf32 (mem/get-heap-f32)]
-
-          (reduce (fn [offset [id transform]]
-                    (-> offset
-                        (mem.h32/write-uuid heapu32 id)
-                        (mem.h32/write-matrix heapf32 transform)))
-                  offset
-                  modifiers)
-
-          (h/call wasm/internal-module "_set_modifiers")
-
-          (when request-render?
-            (request-render "set-modifiers")))))))
 
 (defn initialize-viewport
   [base-objects zoom vbox &
@@ -2433,8 +2378,6 @@
   (cond-> 0
     (dbg/enabled? :wasm-viewbox)
     (bit-or 2r00000000000000000000000000000001)
-    (text-editor-wasm?)
-    (bit-or 2r00000000000000000000000000000100)
     ;; not over the canvas in its small window over the maximized
     ;; timeline, which shows the animation alone (it sets the options
     ;; again as it resizes, see `resize-canvas!`), nor in the view mode:
@@ -2446,6 +2389,7 @@
     (bit-or 2r00000000000000000000000000001000)
     (not (render-passes/settle-bands? (wasm-get-numeric-value :bands)))
     (bit-or 2r00000000000000000000000000010000)))
+
 
 (defn set-render-options!
   "Updates WASM render options with a new DPR value."
@@ -2490,6 +2434,17 @@
        (set-render-options! new-dpr)
        (resize-viewbox css-w css-h)))))
 
+(defn- emit-webgl-event
+  "Send a WebGL audit event with the environment details. Built as a plain
+  data event so this namespace does not load `app.main.data.event`, which
+  the worker build cannot run."
+  [event-name props]
+  (st/emit! (ptk/data-event ::ev/event
+                            (merge (webgl/get-environment)
+                                   props
+                                   {::ev/name event-name
+                                    ::ev/origin "workspace"}))))
+
 (defn- on-webgl-context-lost
   [event]
   (dom/prevent-default event)
@@ -2506,7 +2461,8 @@
               :type :toast
               :level :warning
               :timeout 5000}))
-  (st/emit! (drw/context-lost)))
+  (st/emit! (drw/context-lost))
+  (emit-webgl-event "webgl-context-lost" {}))
 
 (defn- on-webgl-context-restored
   [event]
@@ -2523,6 +2479,7 @@
                   ;; only after the full reload so layout/viewport sync runs
                   ;; against a live renderer with `wasm/ready?` true.
                   (st/emit! (drw/context-restored))
+                  (emit-webgl-event "webgl-context-restored" {})
                   (listen-tiles-render-complete-once! end-context-loss-overlay!)
                   (st/async-emit!
                    (ntf/show {:content (tr "webgl.webgl-context-recovered.toast")
@@ -2570,6 +2527,7 @@
         (let [{:keys [context handle]} result]
           (set! wasm/gl-context-handle handle)
           (set! wasm/gl-context context)
+          (webgl/remember-gpu-info context)
 
           ;; `init-context` already ran `_init` through `_set_browser` in
           ;; order. Publish the handles, then mark live before sizing so the
@@ -2606,6 +2564,8 @@
    (clear-canvas {}))
   ([{:keys [lose-browser-context?]
      :or {lose-browser-context? true}}]
+   ;; Stop async loads still writing into the renderer torn down here.
+   (swap! load-generation inc)
    (try
      ;; Release GPU objects while the context is still current.
      (free-gpu-resources)
@@ -2715,12 +2675,16 @@
         (p/catch
          (fn [cause]
            (ug/dispatch! (ug/event "penpot:wasm:reload-failed"))
+           (emit-webgl-event "webgl-reload-failed"
+                             {:hint (ex-message cause)
+                              :code (some-> (ex-data cause) :code name)})
            (reset! wasm/reloading? false)
            (reset! wasm/context-lost? true)
            (clear-canvas)
            (p/rejected cause))))))
 
 (defn show-grid
+  "Show the grid overlay for `id`. The WASM call re-presents the last frame."
   [id]
   (when (initialized?)
     (let [buffer (uuid/get-u32 id)]
@@ -2728,8 +2692,7 @@
               (aget buffer 0)
               (aget buffer 1)
               (aget buffer 2)
-              (aget buffer 3)))
-    (request-render "show-grid")))
+              (aget buffer 3)))))
 
 (defn set-rulers-visible!
   [visible?]
@@ -2768,10 +2731,10 @@
             (sr-clr/hex->u32argb accent-hex 1))))
 
 (defn clear-grid
+  "Hide the hover grid overlay. The WASM call re-presents the last frame."
   []
   (when (initialized?)
-    (h/call wasm/internal-module "_hide_grid")
-    (request-render "clear-grid")))
+    (h/call wasm/internal-module "_hide_grid")))
 
 ;; Ruler guides ----------------------------------------------------------------
 
@@ -2919,8 +2882,8 @@
 (defn calculate-bool*
   [bool-type ids]
   (let [size   (mem/get-alloc-size ids UUID-U8-SIZE)
-        heap   (mem/get-heap-u32)
-        offset (mem/alloc->offset-32 size)]
+        offset (mem/alloc->offset-32 size)
+        heap   (mem/get-heap-u32)]
 
     (reduce (fn [offset id]
               (mem.h32/write-uuid offset heap id))
@@ -2932,6 +2895,7 @@
             (-> (h/call wasm/internal-module "_calculate_bool" (sr/translate-bool-type bool-type))
                 (mem/->offset-32))
 
+            heap    (mem/get-heap-u32)
             length  (aget heap offset)
             data    (mem/slice heap
                                (+ offset 1)
@@ -2987,10 +2951,10 @@
   [shape]
   (when (initialized?)
     (wselect/use-shape (:id shape))
-    (let [heapf32 (mem/get-heap-f32)
-          heapu32 (mem/get-heap-u32)
-          offset (-> (h/call wasm/internal-module "_calculate_position_data")
+    (let [offset (-> (h/call wasm/internal-module "_calculate_position_data")
                      (mem/->offset-32))
+          heapf32 (mem/get-heap-f32)
+          heapu32 (mem/get-heap-u32)
           length (aget heapu32 offset)
 
           max-offset (+ offset 1 (* length POSITION-DATA-U32-SIZE))
@@ -3064,17 +3028,29 @@
   `_render_shape_raster`) for `shape-id` at `scale` as `format`, and read
   what it gives, `[len][width][height][bytes]`, by `read` (of the heap of
   bytes, the heap of words, the offset of the result and the index of its
-  first word) before the heap is freed."
-  [fname shape-id scale format read]
+  first word) before the heap is freed. `_render_shape_pixels` takes
+  `export?` too: with it, the root drops its fills when it hides them on
+  export."
+  [fname shape-id scale format export? read]
   (when (initialized?)
     (let [buffer (uuid/get-u32 shape-id)
-          offset (h/call wasm/internal-module fname
-                         (aget buffer 0)
-                         (aget buffer 1)
-                         (aget buffer 2)
-                         (aget buffer 3)
-                         scale
-                         (sr/translate-raster-format format))
+          format (sr/translate-raster-format format)
+          offset (if (= fname "_render_shape_pixels")
+                   (h/call wasm/internal-module fname
+                           (aget buffer 0)
+                           (aget buffer 1)
+                           (aget buffer 2)
+                           (aget buffer 3)
+                           scale
+                           format
+                           (boolean export?))
+                   (h/call wasm/internal-module fname
+                           (aget buffer 0)
+                           (aget buffer 1)
+                           (aget buffer 2)
+                           (aget buffer 3)
+                           scale
+                           format))
           result (read (mem/get-heap-u8) (mem/get-heap-u32) offset (mem/->offset-32 offset))]
       (mem/free)
       result)))
@@ -3105,16 +3081,17 @@
 (defn render-shape-pixels
   "Renders a shape subtree to encoded image bytes on the GPU export surface.
   `format` is :png, :jpeg or :webp; jpeg is flattened onto white on the Rust
-  side, since it has no alpha channel."
-  [shape-id scale format]
-  (raster-call "_render_shape_pixels" shape-id scale format read-raster-bytes))
+  side, since it has no alpha channel. With `export?` the root drops its
+  fills when it hides them on export."
+  [shape-id scale format export?]
+  (raster-call "_render_shape_pixels" shape-id scale format export? read-raster-bytes))
 
 (defn render-shape-raster
   "Same output as `render-shape-pixels`, but on a CPU Skia surface (no
   GPU/WebGL). Used when the export exceeds the GPU max texture size — the
   same path the headless exporter uses for wasm rasters."
   [shape-id scale format]
-  (raster-call "_render_shape_raster" shape-id scale format read-raster-bytes))
+  (raster-call "_render_shape_raster" shape-id scale format nil read-raster-bytes))
 
 (defn render-shape-rgba
   "The pixels of a shape subtree as `render-shape-pixels` renders it,
@@ -3122,7 +3099,7 @@
   `{:data :width :height}`, `:data` a `Uint8ClampedArray` of RGBA, 8 bits
   a channel, not premultiplied, row by row, as an `ImageData` holds them."
   [shape-id scale]
-  (raster-call "_render_shape_pixels" shape-id scale :rgba read-raster-pixels))
+  (raster-call "_render_shape_pixels" shape-id scale :rgba true read-raster-pixels))
 
 (defn render-shape-framebuffer
   "Render a shape subtree as `render-shape-pixels` does and read nothing
@@ -3131,7 +3108,7 @@
   one), for `readback/start-read` to read once the GPU drew it, the
   next frame of an export drawing meanwhile."
   [shape-id scale]
-  (raster-call "_render_shape_pixels" shape-id scale :framebuffer read-raster-framebuffer))
+  (raster-call "_render_shape_pixels" shape-id scale :framebuffer true read-raster-framebuffer))
 
 (defn get-shape-extrect
   [shape-id]
@@ -3193,8 +3170,8 @@
   (when (and (initialized?) (seq shape-ids))
     (let [ids    (vec shape-ids)
           size   (mem/get-alloc-size ids UUID-U8-SIZE)
-          heap   (mem/get-heap-u32)
           offset (mem/alloc->offset-32 size)
+          heap   (mem/get-heap-u32)
 
           _ (reduce (fn [offset id]
                       (mem.h32/write-uuid offset heap id))
@@ -3272,8 +3249,8 @@
   (when (and (initialized?) (seq shape-ids))
     (let [ids    (vec shape-ids)
           size   (mem/get-alloc-size ids UUID-U8-SIZE)
-          heap   (mem/get-heap-u32)
           offset (mem/alloc->offset-32 size)
+          heap   (mem/get-heap-u32)
 
           _ (reduce (fn [offset id]
                       (mem.h32/write-uuid offset heap id))

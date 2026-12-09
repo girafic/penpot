@@ -15,6 +15,7 @@
   data sources (fonts, image bytes, SVG static markup) stay in `app.render-wasm.api`."
   (:require
    [app.common.data :as d]
+   [app.common.data.macros :as dm]
    [app.common.geom.tilt :as gtl]
    [app.common.math :as mth]
    [app.common.render-wasm.helpers :as h]
@@ -29,6 +30,31 @@
    [app.common.types.path :as path]))
 
 (def ^:const MAX_BUFFER_CHUNK_SIZE (* 256 1024))
+
+(defn set-shape-selrect
+  "Sets the selection rectangle of the selected shape."
+  [selrect]
+  (h/call wasm/internal-module "_set_shape_selrect"
+          (dm/get-prop selrect :x1)
+          (dm/get-prop selrect :y1)
+          (dm/get-prop selrect :x2)
+          (dm/get-prop selrect :y2)))
+
+(defn set-shape-transform
+  "Sets the affine transform of the selected shape."
+  [transform]
+  (h/call wasm/internal-module "_set_shape_transform"
+          (dm/get-prop transform :a)
+          (dm/get-prop transform :b)
+          (dm/get-prop transform :c)
+          (dm/get-prop transform :d)
+          (dm/get-prop transform :e)
+          (dm/get-prop transform :f)))
+
+(defn set-shape-rotation
+  "Sets the rotation angle of the selected shape."
+  [rotation]
+  (h/call wasm/internal-module "_set_shape_rotation" rotation))
 
 (defn set-shape-bool-type
   [bool-type]
@@ -93,9 +119,8 @@
                    dash      (or (:stroke-dash stroke) -1)
                    gap       (or (:stroke-gap stroke) -1)
                    dash-off  (or (:stroke-dash-offset stroke) 0)
-                   offset    (mem/alloc types.fills.impl/FILL-U8-SIZE)
-                   heap      (mem/get-heap-u8)
-                   dview     (js/DataView. (.-buffer heap))]
+                   offset    (mem/alloc types.fills.impl/FILL-U8-SIZE)]
+
                (case align
                  :inner (h/call wasm/internal-module "_add_shape_inner_stroke" width style cap-start cap-end dash gap dash-off)
                  :outer (h/call wasm/internal-module "_add_shape_outer_stroke" width style cap-start cap-end dash gap dash-off)
@@ -113,17 +138,17 @@
 
                (cond
                  (some? gradient)
-                 (do (types.fills.impl/write-gradient-fill offset dview opacity gradient)
+                 (do (types.fills.impl/write-gradient-fill offset (mem/get-data-view) opacity gradient)
                      (h/call wasm/internal-module "_add_shape_stroke_fill")
                      nil)
 
                  (some? image)
-                 (do (types.fills.impl/write-image-fill offset dview opacity image)
+                 (do (types.fills.impl/write-image-fill offset (mem/get-data-view) opacity image)
                      (h/call wasm/internal-module "_add_shape_stroke_fill")
                      (get image :id))
 
                  (some? color)
-                 (do (types.fills.impl/write-solid-fill offset dview opacity color)
+                 (do (types.fills.impl/write-solid-fill offset (mem/get-data-view) opacity color)
                      (h/call wasm/internal-module "_add_shape_stroke_fill")
                      nil))))))
         strokes))
@@ -190,14 +215,14 @@
 (defn set-shape-svg-attrs
   [attrs]
   (let [style (:style attrs)
-        fill-rule       (-> (or (:fillRule style) (:fillRule attrs)) sr/translate-fill-rule)
-        stroke-linecap  (-> (or (:strokeLinecap style) (:strokeLinecap attrs)) sr/translate-stroke-linecap)
-        stroke-linejoin (-> (or (:strokeLinejoin style) (:strokeLinejoin attrs)) sr/translate-stroke-linejoin)
+        fill-rule       (-> (or (:fill-rule style) (:fill-rule attrs)) sr/translate-fill-rule)
+        stroke-linecap  (-> (or (:stroke-linecap style) (:stroke-linecap attrs)) sr/translate-stroke-linecap)
+        stroke-linejoin (-> (or (:stroke-linejoin style) (:stroke-linejoin attrs)) sr/translate-stroke-linejoin)
         fill-none       (= "none" (or (:fill style) (:fill attrs)))
         ;; dashes no stroke style draws, kept as the SVG has them (see
         ;; `sb/setup-stroke`)
-        dasharray       (csvg/parse-numbers (str (or (:strokeDasharray style) (:strokeDasharray attrs))))
-        dashoffset      (d/parse-double (or (:strokeDashoffset style) (:strokeDashoffset attrs)) 0)]
+        dasharray       (csvg/parse-numbers (str (or (:stroke-dasharray style) (:stroke-dasharray attrs))))
+        dashoffset      (d/parse-double (or (:stroke-dashoffset style) (:stroke-dashoffset attrs)) 0)]
     (h/call wasm/internal-module "_set_shape_svg_attrs" fill-rule stroke-linecap stroke-linejoin fill-none)
     (when (seq dasharray)
       (let [offset (mem/alloc->offset-32 (* 4 (count dasharray)))
@@ -205,6 +230,7 @@
         (doseq [[i length] (map-indexed vector dasharray)]
           (aset heap (+ offset i) length))
         (h/call wasm/internal-module "_set_shape_svg_stroke_dash" dashoffset)))))
+
 
 (defn set-shape-svg-raw-content
   [content]
@@ -312,15 +338,14 @@
         buffer (js/Uint8Array. padded-size)]
     (path/write-to content (.-buffer buffer) 0)
     (h/call wasm/internal-module "_start_shape_path_buffer")
-    (let [heapu32 (mem/get-heap-u32)]
-      (loop [offset 0]
-        (when (< offset padded-size)
-          (let [end (min padded-size (+ offset (* chunk-size 4)))
-                chunk (.subarray buffer offset end)
-                chunk-u32 (js/Uint32Array. chunk.buffer chunk.byteOffset (quot (.-length chunk) 4))
-                offset-size (.-length chunk-u32)
-                heap-offset (mem/alloc->offset-32 (* 4 offset-size))]
-            (.set heapu32 chunk-u32 heap-offset)
-            (h/call wasm/internal-module "_set_shape_path_chunk_buffer")
-            (recur end)))))
+    (loop [offset 0]
+      (when (< offset padded-size)
+        (let [end (min padded-size (+ offset (* chunk-size 4)))
+              chunk (.subarray buffer offset end)
+              chunk-u32 (js/Uint32Array. chunk.buffer chunk.byteOffset (quot (.-length chunk) 4))
+              offset-size (.-length chunk-u32)
+              heap-offset (mem/alloc->offset-32 (* 4 offset-size))]
+          (.set (mem/get-heap-u32) chunk-u32 heap-offset)
+          (h/call wasm/internal-module "_set_shape_path_chunk_buffer")
+          (recur end))))
     (h/call wasm/internal-module "_set_shape_path_buffer")))

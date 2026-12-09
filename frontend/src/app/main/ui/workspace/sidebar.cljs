@@ -38,9 +38,10 @@
    [app.main.ui.workspace.sidebar.history :refer [history-toolbox*]]
    [app.main.ui.workspace.sidebar.layers :refer [layers-toolbox*]]
    [app.main.ui.workspace.sidebar.options :refer [options-toolbox*]]
+   [app.main.ui.workspace.sidebar.scale :refer [scale-sidebar*]]
    [app.main.ui.workspace.sidebar.shortcuts :refer [shortcuts-container*]]
    [app.main.ui.workspace.sidebar.sitemap :refer [sitemap*]]
-   [app.main.ui.workspace.sidebar.versions :refer [versions-toolbox*]]
+   [app.main.ui.workspace.sidebar.versions :refer [menu-open-ref versions-toolbox*]]
    [app.main.ui.workspace.tokens.sidebar :refer [tokens-sidebar-tab*]]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
@@ -107,6 +108,7 @@
      [:div {:class (stl/css :layers-tab-body)}
       [:> sitemap* {:layout layout
                     :height sitemap-height
+                    :scroll-store scroll-store
                     :collapsed sitemap-collapsed?
                     :on-toggle-collapsed on-toggle-sitemap-collapsed}]
 
@@ -150,11 +152,11 @@
 
 (mf/defc left-sidebar*
   {::mf/memo true}
-  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown panel panel-height]}]
+  [{:keys [layout file tokens-lib tokens-status active-tokens resolved-active-tokens compact shown panel panel-height
+           scroll-store]}]
   (let [options-mode   (mf/deref refs/options-mode-global)
         project        (mf/deref refs/project)
         file-id        (get file :id)
-        scroll-store*  (mf/use-var {})
 
         design-tokens? (features/use-feature "design-tokens/v1")
         mode-inspect?  (= options-mode :inspect)
@@ -269,7 +271,7 @@
             :assets
             [:> assets-toolbox* {:size (- width  58)
                                  :file-id file-id
-                                 :scroll-store scroll-store*}]
+                                 :scroll-store scroll-store}]
 
             :tokens
             [:> tokens-sidebar-tab*
@@ -277,18 +279,25 @@
               :tokens-status tokens-status
               :active-tokens active-tokens
               :resolved-active-tokens resolved-active-tokens
-              :scroll-store scroll-store*}]
+              :scroll-store scroll-store}]
 
             :layers
             [:> layers-content* {:layout layout
                                  :width width
-                                 :scroll-store scroll-store*}])]])]]))
+                                 :scroll-store scroll-store}])]])]]))
 
 ;; --- Right Sidebar (Component)
 
 (defn- on-close-document-history
   []
   (st/emit! (dw/remove-layout-flag :document-history)))
+
+(defn- on-history-panel-ref
+  "Focus the panel when it opens, so Escape reaches it whether it was
+  opened from the header, the shortcut or the main menu."
+  [node]
+  (when (some? node)
+    (dom/focus! node)))
 
 (mf/defc history-content*
   {::mf/private true
@@ -299,6 +308,20 @@
 
         selected
         (deref selected*)
+
+        menu-open
+        (mf/deref menu-open-ref)
+
+        ;; The open menu closes itself on the keyup of this same Escape,
+        ;; so the panel only has to stay open. The rename box stops its
+        ;; own Escape, so it never reaches the panel.
+        dismiss-nested
+        (mf/use-fn
+         (mf/deps menu-open)
+         (fn [] menu-open))
+
+        on-key-down
+        (hooks/use-escape-to-close on-close-document-history dismiss-nested)
 
         on-change-tab
         (mf/use-fn
@@ -319,26 +342,31 @@
                              :on-click on-close-document-history
                              :icon i/close}]))]
 
-    [:> tab-switcher* {:tabs tabs
-                       :selected selected
-                       :on-change on-change-tab
-                       :class (stl/css :left-sidebar-tabs)
-                       :action-button-position "end"
-                       :action-button button}
+    [:div {:class (stl/css :history-content)
+           :ref on-history-panel-ref
+           :tab-index -1
+           :on-key-down on-key-down}
+     [:> tab-switcher* {:tabs tabs
+                        :selected selected
+                        :on-change on-change-tab
+                        :class (stl/css :left-sidebar-tabs)
+                        :action-button-position "end"
+                        :action-button button}
 
-     (case selected
-       "history"
-       [:article {:class (stl/css :history-tab)}
-        [:> versions-toolbox* {}]]
+      (case selected
+        "history"
+        [:article {:class (stl/css :history-tab)}
+         [:> versions-toolbox* {}]]
 
-       "actions"
-       [:article {:class (stl/css :versions-tab)}
-        [:> history-toolbox*]])]))
+        "actions"
+        [:article {:class (stl/css :versions-tab)}
+         [:> history-toolbox*]])]]))
 
 (mf/defc right-sidebar*
   [{:keys [layout section file-id page-id drawing-tool active-tokens compact shown panel panel-height] :as props}]
   (let [is-comments?     (= drawing-tool :comments)
         is-history?      (contains? layout :document-history)
+        is-scale?        (contains? layout :scale-text)
         is-inspect?      (= section :inspect)
         is-debug?        (= section :debug)
 
@@ -348,6 +376,7 @@
         can-be-expanded?
         (and (not is-comments?)
              (not is-history?)
+             (not is-scale?)
              is-inspect?
              (contains? #{:code :motion} current-section))
 
@@ -424,6 +453,9 @@
           is-history?
           [:> history-content* {}]
 
+          is-scale?
+          [:> scale-sidebar* {}]
+
           :else
           (let [props (mf/spread-props props
                                        {:on-change-section on-change-section
@@ -432,7 +464,7 @@
 
 (mf/defc sidebar*
   [{:keys [layout file file-id page-id section drawing-tool selected compact panels
-           left-panel right-panel left-height right-height]}]
+           left-panel right-panel left-height right-height scroll-store]}]
   (let [tokens-lib
         (mf/deref refs/tokens-lib)
 
@@ -457,18 +489,25 @@
         tokenscript? (contains? cf/flags :tokenscript)
 
         resolved-active-tokens
-        (sd/use-resolved-tokens* active-tokens)
+        (sd/use-resolved-tokens* (when-not tokenscript? active-tokens))
 
+        ;; Tokenscript takes the sets unmerged and resolves what changed
         tokenscript-resolved-active-tokens
-        (mf/with-memo [active-tokens tokenscript?]
-          (when tokenscript? (ts/resolve-tokens active-tokens)))
+        (mf/with-memo [tokens-status tokens-lib tokenscript?]
+          (when tokenscript?
+            (if (and tokens-status tokens-lib)
+              (ts/resolve-sets (cfo/get-active-token-sets tokens-status tokens-lib))
+              {})))
 
         tokenscript-resolved-active-tokens-force-set
-        (mf/with-memo [active-tokens-force-set tokenscript?]
-          (when tokenscript? (ts/resolve-tokens active-tokens-force-set)))
+        (mf/with-memo [tokens-status tokens-lib selected-token-set-id tokenscript?]
+          (when tokenscript?
+            (if (and tokens-status tokens-lib selected-token-set-id)
+              (ts/resolve-sets (cfo/get-active-token-sets-force tokens-status tokens-lib selected-token-set-id))
+              {})))
 
         resolved-active-tokens-force-set
-        (sd/use-resolved-tokens* active-tokens-force-set)]
+        (sd/use-resolved-tokens* (when-not tokenscript? active-tokens-force-set))]
 
     [:> (mf/provider ctx/tokens-lib) {:value tokens-lib}
      [:> (mf/provider ctx/tokens-status) {:value tokens-status}
@@ -483,6 +522,7 @@
                            :shown (contains? panels :left)
                            :panel left-panel
                            :panel-height left-height
+                           :scroll-store scroll-store
                            :tokens-lib tokens-lib
                            :tokens-status tokens-status
                            :active-tokens active-tokens-force-set

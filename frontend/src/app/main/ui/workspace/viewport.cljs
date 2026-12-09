@@ -31,7 +31,6 @@
    [app.main.ui.workspace.shapes.path.editor :refer [path-editor*]]
    [app.main.ui.workspace.shapes.text.editor :as editor-v1]
    [app.main.ui.workspace.shapes.text.text-edition-outline :refer [text-edition-outline*]]
-   [app.main.ui.workspace.shapes.text.v2-editor :as editor-v2]
    [app.main.ui.workspace.shapes.text.viewport-texts-html :as stvh]
    [app.main.ui.workspace.top-toolbar :refer [top-toolbar*]]
    [app.main.ui.workspace.viewport-wasm :as viewport.wasm]
@@ -169,10 +168,9 @@
         [viewport-ref on-viewport-ref]
         (create-viewport-ref)
 
-        canvas-ref        (mf/use-ref nil)
-
         ;; STATE REFS
         disable-paste-ref (mf/use-ref false)
+        pointer-down-pos-ref (mf/use-ref nil)
         in-viewport-ref   (mf/use-ref false)
 
         ;; STREAMS
@@ -221,7 +219,7 @@
 
         mode-inspect?     (= options-mode :inspect)
 
-        on-click          (actions/on-click hover selected edition path-drawing? drawing-tool space? selrect z?)
+        on-click          (actions/on-click hover selected edition path-drawing? drawing-tool space? selrect z? pointer-down-pos-ref)
         on-context-menu   (actions/on-context-menu hover hover-ids read-only?)
         on-double-click   (actions/on-double-click hover hover-ids selected hover-top-frame-id path-drawing? base-objects edition drawing-tool z? read-only?)
 
@@ -233,6 +231,7 @@
         on-pointer-down   (actions/on-pointer-down @hover selected edition drawing-tool text-editing? path-editing? grid-editing?
                                                    path-drawing? create-comment? space? panning z? read-only?)
 
+        on-pointer-down-at (actions/on-pointer-down-capture pointer-down-pos-ref)
         on-pointer-up     (actions/on-pointer-up disable-paste-ref)
 
         on-pointer-enter  (actions/on-pointer-enter in-viewport-ref)
@@ -242,9 +241,18 @@
         ;; fingers: two move and zoom the canvas, a finger alone gets its
         ;; tool a moment later (see `vtouch/use-touch-handlers`)
         [on-pointer-down on-pointer-move on-pointer-up on-pointer-cancel on-click on-context-menu
-         on-pointer-down-capture on-double-click]
+         on-touch-down-capture on-double-click]
         (vtouch/use-touch-handlers on-pointer-down on-pointer-move on-pointer-up on-click on-context-menu
                                    on-double-click)
+
+        ;; where the press was, for a click to tell it from a drag (see
+        ;; `actions/on-click`), then what a finger on a handle does
+        on-pointer-down-capture
+        (mf/use-fn
+         (mf/deps on-pointer-down-at on-touch-down-capture)
+         (fn [event]
+           (on-pointer-down-at event)
+           (on-touch-down-capture event)))
         on-move-selected  (actions/on-move-selected hover hover-ids selected space? z? read-only?)
         on-menu-selected  (actions/on-menu-selected hover hover-ids selected read-only?)
 
@@ -493,12 +501,8 @@
 
       [:g {:style {:pointer-events (if disable-events? "none" "auto")}}
        (when show-text-editor?
-         (if (features/active-feature? @st/state "text-editor/v2")
-           [:& editor-v2/text-editor {:shape editing-shape
-                                      :canvas-ref canvas-ref
-                                      :modifiers modifiers}]
-           [:& editor-v1/text-editor-svg {:shape editing-shape
-                                          :modifiers modifiers}]))
+         [:& editor-v1/text-editor-svg {:shape editing-shape
+                                        :modifiers modifiers}])
 
        (when show-frame-outline?
          (let [outlined-frame-id
@@ -564,7 +568,9 @@
           {:bounds vbox
            :selected-shapes selected-shapes
            :frame selected-frame
-           :hover-shape @measure-hover
+           ;; The current shape: a rollback may have removed or changed it
+           ;; since the pointer last moved
+           :hover-shape (some->> @measure-hover :id (get base-objects))
            :zoom zoom}])
 
        ;; Show distances during movement with ALT

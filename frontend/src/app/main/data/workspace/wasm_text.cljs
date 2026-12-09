@@ -16,6 +16,8 @@
    [app.common.geom.point :as gpt]
    [app.common.render-wasm.api.select :as wselect]
    [app.common.types.modifiers :as ctm]
+   [app.common.types.shape.layout :as ctl]
+   [app.main.data.changes :as dch]
    [app.main.data.helpers :as dsh]
    [app.main.data.workspace :as-alias dw]
    [app.main.data.workspace.modifiers :as dwm]
@@ -29,13 +31,23 @@
 
 (def debounce-resize-text-time 40)
 
+(defn- keep-layout-fill-size
+  "Keeps the stored size on the axes the parent layout fills, as
+  `commit-resize-text` does."
+  [objects {:keys [selrect] :as shape} size]
+  (if (ctl/any-layout-immediate-child? objects shape)
+    (cond-> size
+      (ctl/fill-width? shape)  (assoc :width (:width selrect))
+      (ctl/fill-height? shape) (assoc :height (:height selrect)))
+    size))
+
 (defn get-wasm-text-new-size
   "Computes the new {width, height} for a text shape from WASM text layout.
-  For :fixed grow-type, updates WASM content and returns current dimensions (no resize)."
-  ([shape]
-   (get-wasm-text-new-size shape (:content shape)))
+  :fixed texts and axes that fill a layout parent keep their current size."
+  ([objects shape]
+   (get-wasm-text-new-size objects shape (:content shape)))
 
-  ([{:keys [id selrect grow-type] :as shape} content]
+  ([objects {:keys [id selrect grow-type] :as shape} content]
    ;; Skip when the WASM context is not ready (e.g. switching renderer while a
    ;; text shape is being edited): there is no design state to query, and
    ;; returning nil makes callers skip the WASM resize/modifier path.
@@ -53,19 +65,22 @@
                        (wasm.api/get-text-dimensions))]
        ;; nil dimension = shape not present in WASM state; skip the resize.
        (when (or (= :fixed grow-type) (some? dimension))
-         {:width  (if (#{:fixed :auto-height} grow-type)
-                    (:width selrect)
-                    (:width dimension))
-          :height (if (= :fixed grow-type)
-                    (:height selrect)
-                    (:height dimension))})))))
+         (keep-layout-fill-size
+          objects
+          shape
+          {:width  (if (#{:fixed :auto-height} grow-type)
+                     (:width selrect)
+                     (:width dimension))
+           :height (if (= :fixed grow-type)
+                     (:height selrect)
+                     (:height dimension))}))))))
 
 (defn resize-wasm-text-modifiers
-  ([shape]
-   (resize-wasm-text-modifiers shape (:content shape)))
+  ([objects shape]
+   (resize-wasm-text-modifiers objects shape (:content shape)))
 
-  ([{:keys [id points selrect] :as shape} content]
-   (when-let [new-size (get-wasm-text-new-size shape content)]
+  ([objects {:keys [id points selrect] :as shape} content]
+   (when-let [new-size (get-wasm-text-new-size objects shape content)]
      (let [width-scale  (/ (:width new-size) (:width selrect))
            height-scale (/ (:height new-size) (:height selrect))
            resize-v     (gpt/point width-scale height-scale)
@@ -92,21 +107,28 @@
      (watch [_ state _]
        (let [objects (dsh/lookup-page-objects state)
              shape   (get objects id)
-             apply-opts (or opts {})
+             ;; Auto-grow size is derived from content; never mark geometry overrides.
+             apply-opts (assoc (or opts {}) :ignore-touched true)
              resize-stream
              (if (and (some? shape)
                       (cfh/text-shape? shape)
                       (not= :fixed (:grow-type shape)))
-               (rx/of (dwm/apply-wasm-modifiers (resize-wasm-text-modifiers shape) apply-opts))
+               (rx/of (dwm/apply-wasm-modifiers (resize-wasm-text-modifiers objects shape) apply-opts))
                (rx/empty))]
          (wrf/with-pending :text-resize [id] resize-stream))))))
 
 (defn- merge-resize-debounce-opts
-  [prev {:keys [undo-group undo-id skip-component-sync?]}]
-  (cond-> (or prev {})
-    (some? undo-group) (assoc :undo-group undo-group)
-    (some? undo-id) (assoc :undo-id undo-id)
-    skip-component-sync? (assoc :skip-component-sync? true)))
+  "Merge the options of a request into its batch. The batch records no undo
+  step, or skips the component sync, only when every request in it asked
+  for that, so a user resize that lands in the same window keeps its undo
+  entry and still reaches the copies."
+  [prev {:keys [undo-group undo-id skip-component-sync? save-undo?]}]
+  (let [prev (or prev {:skip-component-sync? true :save-undo? false})]
+    (cond-> (assoc prev
+                   :skip-component-sync? (and (:skip-component-sync? prev) (boolean skip-component-sync?))
+                   :save-undo?           (or (:save-undo? prev) (not (false? save-undo?))))
+      (some? undo-group) (assoc :undo-group undo-group)
+      (some? undo-id)    (assoc :undo-id undo-id))))
 
 (defn resize-wasm-text-debounce-commit
   []
@@ -114,42 +136,67 @@
     ptk/WatchEvent
     (watch [_ state _]
       (let [ids (get state ::resize-wasm-text-debounce-ids)
-            {:keys [undo-group undo-id skip-component-sync?]} (get state ::resize-wasm-text-debounce-opts)
+            {:keys [undo-group undo-id skip-component-sync? save-undo?]} (get state ::resize-wasm-text-debounce-opts)
             objects (dsh/lookup-page-objects state)
 
-            modifiers
-            (reduce
-             (fn [modifiers id]
-               (let [shape (get objects id)]
-                 (cond-> modifiers
-                   (and (some? shape)
-                        (cfh/text-shape? shape)
-                        (not= :fixed (:grow-type shape)))
-                   (merge (resize-wasm-text-modifiers shape)))))
-             {}
-             ids)
+            resize-modifiers
+            (fn [ids]
+              (reduce
+               (fn [modifiers id]
+                 (let [shape (get objects id)]
+                   (cond-> modifiers
+                     (and (some? shape)
+                          (cfh/text-shape? shape)
+                          (not= :fixed (:grow-type shape)))
+                     (merge (resize-wasm-text-modifiers objects shape)))))
+               {}
+               ids))
 
             ;; When undo-id is present, extend the current undo transaction instead of
             ;; creating a new one, and commit it after the resize (single undo action).
             extend-tx? (some? undo-id)
-            apply-opts (cond-> {}
+            ;; Auto-grow size is derived; hardcode here (debounce caller opts
+            ;; whitelist does not forward :ignore-touched).
+            apply-opts (cond-> {:ignore-touched true}
                          (some? undo-group) (assoc :undo-group undo-group)
                          extend-tx? (assoc :undo-transation? false)
-                         skip-component-sync? (assoc :skip-component-sync? true))]
-        (cond
-          (not (empty? modifiers))
-          (if extend-tx?
-            (rx/concat
-             (rx/of (dwm/apply-wasm-modifiers modifiers apply-opts))
-             (rx/of (dwu/commit-undo-transaction undo-id)))
-            (rx/of (dwm/apply-wasm-modifiers modifiers apply-opts)))
+                         skip-component-sync? (assoc :skip-component-sync? true)
+                         (false? save-undo?) (assoc :save-undo? false))
 
-          extend-tx?
-          ;; No resize needed (e.g. :fixed grow-type) but we must commit the add
-          (rx/of (dwu/commit-undo-transaction undo-id))
+            ;; Texts changed by a pending undo action (a token theme switch)
+            ;; are resized in its history entry, whatever was done since
+            action-ids
+            (-> (group-by #(dch/action-undo-group state #{%}) ids)
+                (dissoc nil))
 
-          :else
-          (rx/empty))))))
+            action-resizes
+            (keep (fn [[action-group ids]]
+                    (let [modifiers (resize-modifiers ids)]
+                      (when (seq modifiers)
+                        (dwm/apply-wasm-modifiers modifiers
+                                                  (assoc apply-opts
+                                                         :undo-group action-group
+                                                         :undo-transation? false)))))
+                  action-ids)
+
+            modifiers
+            (resize-modifiers (remove (into #{} (mapcat val) action-ids) ids))]
+        (rx/concat
+         (rx/from action-resizes)
+         (cond
+           (not (empty? modifiers))
+           (if extend-tx?
+             (rx/concat
+              (rx/of (dwm/apply-wasm-modifiers modifiers apply-opts))
+              (rx/of (dwu/commit-undo-transaction undo-id)))
+             (rx/of (dwm/apply-wasm-modifiers modifiers apply-opts)))
+
+           extend-tx?
+           ;; No resize needed (e.g. :fixed grow-type) but we must commit the add
+           (rx/of (dwu/commit-undo-transaction undo-id))
+
+           :else
+           (rx/empty)))))))
 
 ;; This event will debounce the resize events so, if there are many, they
 ;; are processed at the same time and not one-by-one. This will improve
@@ -167,8 +214,7 @@
          (-> state
              (update ::resize-wasm-text-debounce-ids (fnil conj []) id)
              (update ::resize-wasm-text-reflow-tasks (fnil conj []) reflow-task)
-             (cond-> (seq opts)
-               (update ::resize-wasm-text-debounce-opts merge-resize-debounce-opts opts))
+             (update ::resize-wasm-text-debounce-opts merge-resize-debounce-opts opts)
              (cond-> (nil? (::resize-wasm-text-debounce-event state))
                (assoc ::resize-wasm-text-debounce-event cur-event))))
 
@@ -202,7 +248,7 @@
 (defn resize-wasm-text-debounce
   ([id]
    (resize-wasm-text-debounce id nil))
-  ([id {:keys [undo-group undo-id skip-component-sync?] :as opts}]
+  ([id opts]
    (ptk/reify ::resize-wasm-text-debounce
      ptk/WatchEvent
      (watch [_ state _]
@@ -220,12 +266,8 @@
 
              resize-wasm-stream
              (if fonts-ready?
-               (let [pass-opts (when (or (some? undo-group) (some? undo-id) skip-component-sync?)
-                                 (cond-> {}
-                                   (some? undo-group) (assoc :undo-group undo-group)
-                                   (some? undo-id) (assoc :undo-id undo-id)
-                                   skip-component-sync? (assoc :skip-component-sync? true)))]
-                 (rx/of (resize-wasm-text-debounce-inner id pass-opts)))
+               ;; `merge-resize-debounce-opts` reads only the keys it knows.
+               (rx/of (resize-wasm-text-debounce-inner id opts))
 
                ;; Fonts not loaded; retry after 20 msecs
                (->> (rx/of (resize-wasm-text-debounce id opts))

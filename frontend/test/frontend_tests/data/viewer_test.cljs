@@ -16,6 +16,7 @@
    [app.util.storage :as storage]
    [beicon.v2.core :as rx]
    [cljs.test :as t]
+   [frontend-tests.helpers.async :as async]
    [frontend-tests.helpers.mock :as mock]
    [potok.v2.core :as ptk]))
 
@@ -89,7 +90,15 @@
       (t/is (= (get-in result [:viewer-local :zoom-type]) :fill))
       (t/is (number? (get-in result [:viewer-local :zoom]))))))
 
-(defn- watch-events
+(defn ^:async watch-events
+  "Collect the events a watch emits, waiting for its stream to terminate."
+  [event state]
+  (let [out (atom [])]
+    (await (async/observe (or (ptk/watch event state nil) (rx/empty))
+                          :on-next #(swap! out conj %)))
+    @out))
+
+(defn- watch-events-now
   "Collect the events an event's watch emits synchronously."
   [event state]
   (let [out (atom [])]
@@ -107,19 +116,19 @@
                    (some? zoom-type)
                    (assoc :zoom-type zoom-type))})
 
-(t/deftest update-zoom-querystring-does-not-navigate-when-url-already-matches
+(t/deftest ^:async update-zoom-querystring-does-not-navigate-when-url-already-matches
   (t/testing "zoom type already described by the query string"
-    (t/is (empty? (watch-events dv/update-zoom-querystring
-                                (zoom-state "fit" :fit)))))
+    (t/is (empty? (await (watch-events dv/update-zoom-querystring
+                                       (zoom-state "fit" :fit))))))
 
   (t/testing "no zoom type and no zoom query param"
-    (t/is (empty? (watch-events dv/update-zoom-querystring
-                                (zoom-state nil nil))))))
+    (t/is (empty? (await (watch-events dv/update-zoom-querystring
+                                       (zoom-state nil nil)))))))
 
-(t/deftest update-zoom-querystring-navigates-when-zoom-changes
+(t/deftest ^:async update-zoom-querystring-navigates-when-zoom-changes
   (t/testing "zoom type differs from the query string"
-    (let [events (watch-events dv/update-zoom-querystring
-                               (zoom-state "fit" :fill))
+    (let [events (await (watch-events dv/update-zoom-querystring
+                                      (zoom-state "fit" :fill)))
           {:keys [id params options]} (some-> (first events) deref)]
       (t/is (= 1 (count events)))
       (t/is (= :viewer id))
@@ -127,8 +136,8 @@
       (t/is (true? (::rt/replace options)))))
 
   (t/testing "zoom query param absent, other params preserved"
-    (let [events (watch-events dv/update-zoom-querystring
-                               (zoom-state nil :fit))
+    (let [events (await (watch-events dv/update-zoom-querystring
+                                      (zoom-state nil :fit)))
           {:keys [params]} (some-> (first events) deref)]
       (t/is (= 1 (count events)))
       (t/is (= :fit (:zoom params)))
@@ -136,13 +145,13 @@
       (t/is (= "0" (:index params)))))
 
   (t/testing "zoom type cleared drops the query param"
-    (let [events (watch-events dv/update-zoom-querystring
-                               (zoom-state "fit" nil))
+    (let [events (await (watch-events dv/update-zoom-querystring
+                                      (zoom-state "fit" nil)))
           {:keys [params]} (some-> (first events) deref)]
       (t/is (= 1 (count events)))
       (t/is (not (contains? params :zoom))))))
 
-(t/deftest bundle-fetched-with-zoom-fill-url-does-not-navigate
+(t/deftest ^:async bundle-fetched-with-zoom-fill-url-does-not-navigate
   ;; Regression test for the React "maximum update depth exceeded"
   ;; error (2.18.0-RC5): loading the viewer with a URL that already
   ;; contains `zoom=fill` re-entered the cycle zoom-to-fill →
@@ -150,22 +159,25 @@
   ;; because update-zoom-querystring navigated unconditionally.
   ;; At HEAD the guard breaks the cycle, so a bundle fetch must not
   ;; emit any navigation.
-  (let [state (-> (base-state {:frames [{:selrect {:width 100 :height 100}}]
-                               :index  0})
-                  (assoc-in [:route :query-params :zoom] "fill")
-                  (assoc-in [:route :query-params :page-id] (str page-id)))]
-    (let [events (watch-events (dv/bundle-fetched
-                                {:file {:id page-id
-                                        :data {:pages [page-id]
-                                               :pages-index {page-id {:objects {}}}}}
-                                 :project {}
-                                 :team {:features []}
-                                 :share-links []
-                                 :libraries []
-                                 :users []
-                                 :permissions {}
-                                 :thumbnails {}})
-                               state)
+  (let [state (as-> (base-state {:frames [{:selrect {:width 100 :height 100}}]
+                                 :index  0}) state
+                ;; The router stores the same query map under both keys.
+                (let [query (assoc (rt/get-params state) :zoom "fill")]
+                  (-> state
+                      (assoc-in [:route :params :query] query)
+                      (assoc-in [:route :query-params] query))))]
+    (let [events (await (watch-events (dv/bundle-fetched
+                                       {:file {:id page-id
+                                               :data {:pages [page-id]
+                                                      :pages-index {page-id {:objects {}}}}}
+                                        :project {}
+                                        :team {:features []}
+                                        :share-links []
+                                        :libraries []
+                                        :users []
+                                        :permissions {}
+                                        :thumbnails {}})
+                                      state))
           ;; `update-page-position-data` and `go-to-frame-auto` are part
           ;; of the normal init sequence; the navigation events are the
           ;; ones that can restart the zoom cycle.
@@ -191,14 +203,14 @@
         fetched (dv/bundle-fetched bundle)
         state   (ptk/update fetched {:route {:params {:query query} :query-params query}})]
     (t/testing "the first page goes in the URL, without a step in the history"
-      (let [[nav & more] (watch-events fetched state)
+      (let [[nav & more] (watch-events-now fetched state)
             {:keys [params options]} (some-> nav deref)]
         (t/is (= :app.main.router/navigate (ptk/type nav)))
         (t/is (= (assoc query :page-id page-id) params))
         (t/is (true? (::rt/replace options)))
         (t/is (empty? more) "nothing else until it shows that page")))
     (t/testing "the view mode on that page does not fetch the bundle again"
-      (let [types (map ptk/type (watch-events (dv/initialize {:file-id file-id :page-id page-id}) state))]
+      (let [types (map ptk/type (watch-events-now (dv/initialize {:file-id file-id :page-id page-id}) state))]
         (t/is (some #{::dv/bundle-fetched} types))
         (t/is (not-any? #{:app.main.data.viewer/fetch-bundle} types))))
     (t/testing "the bundle kept goes once the URL has the page"
@@ -212,7 +224,7 @@
   [event state]
   (if (= :app.main.router/navigate (ptk/type event))
     event
-    (some #(navigation % state) (watch-events event state))))
+    (some #(navigation % state) (watch-events-now event state))))
 
 (t/deftest a-link-to-no-board-starts-at-its-first-flow
   (let [[a b c] (map #(uuid/custom 2 %) [1 2 3])
@@ -252,7 +264,7 @@
         (t/is (= state (ptk/update dv/decrease-zoom state)))))
 
     (t/testing "it refits as the viewport resizes"
-      (t/is (= [dv/zoom-to-device] (watch-events dv/refit-zoom state))))))
+      (t/is (= [dv/zoom-to-device] (watch-events-now dv/refit-zoom state))))))
 
 (t/deftest without-a-device-the-zoom-is-as-it-was
   (let [state (device-state "none" 402 874 201 {})]
@@ -264,9 +276,9 @@
     (t/is (= 1.3 (get-in (ptk/update dv/increase-zoom (assoc-in state [:viewer-local :zoom] 1))
                          [:viewer-local :zoom])))
     (t/is (= [dv/zoom-to-fit]
-             (watch-events dv/refit-zoom (assoc-in state [:viewer-local :zoom-type] :fit)))
+             (watch-events-now dv/refit-zoom (assoc-in state [:viewer-local :zoom-type] :fit)))
           "fitted again once the device goes")
-    (t/is (empty? (watch-events dv/refit-zoom state)) "at a zoom of its own it stays"))
+    (t/is (empty? (watch-events-now dv/refit-zoom state)) "at a zoom of its own it stays"))
   (t/is (nil? (dv/device-shown (device-state "auto" 1920 1080 800 {})))
         "automatic leaves a slide alone")
   (t/is (nil? (dv/device-shown (device-state "iphone-island" 402 874 201 {:section "comments"})))
@@ -328,7 +340,7 @@
         set-to (fn [choice finish]
                  (let [event (dv/set-device choice finish)
                        state (ptk/update event state)]
-                   [state (some-> (watch-events (first (watch-events event state)) state) first deref)]))
+                   [state (some-> (watch-events-now (first (watch-events-now event state)) state) first deref)]))
         [picked {:keys [id params options]}] (set-to "macbook" "light")]
     (t/is (= {:choice "macbook" :finish "light" :fit "width"} (dv/device picked)))
     (t/is (= :viewer id))
@@ -341,11 +353,11 @@
     (let [framed (assoc-in state [:route :params :query :device] "ipad")
           event  (dv/set-device "none" "dark")
           after  (ptk/update event framed)
-          {:keys [params]} (some-> (watch-events (first (watch-events event after)) after) first deref)]
+          {:keys [params]} (some-> (watch-events-now (first (watch-events-now event after)) after) first deref)]
       (t/is (not (contains? params :device)) "none drops it"))
     (let [same  (assoc-in state [:route :params :query :device] "ipad")
           after (ptk/update (dv/set-device "ipad" "dark") same)]
-      (t/is (empty? (watch-events (first (watch-events (dv/set-device "ipad" "dark") after)) after))
+      (t/is (empty? (watch-events-now (first (watch-events-now (dv/set-device "ipad" "dark") after)) after))
             "the URL says it already"))))
 
 (t/deftest the-view-mode-keeps-the-device-for-the-next-time
@@ -373,7 +385,7 @@
         state  (device-state "ipad" 834 1194 417 {})
         url    (fn [event state]
                  (let [after (ptk/update event state)]
-                   [after (some-> (watch-events (first (watch-events event after)) after) first deref :params)]))]
+                   [after (some-> (watch-events-now (first (watch-events-now event after)) after) first deref :params)]))]
     (let [[fitted params] (url (dv/set-device-fit "whole") state)]
       (t/is (= "whole" (:fit (dv/device fitted))))
       (t/is (= "whole" (:device-fit params)) "in the URL")
@@ -493,3 +505,83 @@
     (t/is (= 1 (count (:viewer-overlays opened))))
     (t/is (= {list {:offset [0 100] :past [0 0]}} (get-in opened [:viewer-local :scroll :containers]))
           "the screen's list stays scrolled")))
+
+(defn- minimal-bundle
+  [page-ids]
+  {:file {:id (uuid/custom 2 2)
+          :data {:pages (vec page-ids)
+                 :pages-index (into {} (map (fn [id] [id {:objects {}}])) page-ids)}}
+   :project {}
+   :team {:features []}
+   :share-links []
+   :libraries []
+   :users []
+   :permissions {}
+   :thumbnails {}})
+
+(defn- route-without-page-id
+  []
+  (let [query {:file-id (str (uuid/custom 2 2)) :section "interactions" :index "0"}]
+    {:route {:params {:query query} :query-params query}}))
+
+(t/deftest ^:async initialize-without-page-id-fetches-the-bundle
+  ;; The viewer route passes `:page-id nil` when the URL has none; the
+  ;; params check used to reject it before any fetch.
+  (let [events (await (watch-events (dv/initialize {:file-id (uuid/custom 2 2)
+                                                    :page-id nil
+                                                    :share-id nil})
+                                    {}))]
+    ;; then the device of the view mode goes in the URL (Penpot Motion)
+    (t/is (= [::dv/fetch-bundle ::dv/update-device-querystring]
+             (map ptk/type (remove nil? events))))))
+
+(t/deftest ^:async bundle-fetched-without-page-id-names-the-first-page
+  (t/testing "the route is replaced by one naming the first page"
+    (let [first-page (uuid/custom 3 1)
+          events     (await (watch-events (dv/bundle-fetched
+                                           (minimal-bundle [first-page (uuid/custom 3 2)]))
+                                          (route-without-page-id)))
+          {:keys [id params options]} (some-> (first events) deref)]
+      (t/is (= 1 (count events)))
+      (t/is (= :viewer id))
+      (t/is (= first-page (:page-id params)))
+      (t/is (= "interactions" (:section params)))
+      (t/is (true? (::rt/replace options)))))
+
+  (t/testing "a file without pages keeps the route"
+    (let [events      (await (watch-events (dv/bundle-fetched (minimal-bundle []))
+                                           (route-without-page-id)))
+          navigations (filter #(= :app.main.router/navigate (ptk/type %)) events)]
+      (t/is (empty? navigations)))))
+
+;; --- Frame navigation ------------------------------------------------------
+;; The viewer arrows emit `close-thread` and a navigation to the next or
+;; previous index, and nothing at the ends of the sequence.
+
+(t/deftest ^:async select-next-frame-navigates-to-the-next-frame
+  (let [events (await (watch-events dv/select-next-frame
+                                    (base-state {:frames [{} {} {}] :index 1})))
+        {:keys [id params]} (some-> (second events) deref)]
+    (t/is (= 2 (count events)))
+    (t/is (= :app.main.data.comments/close-comment-thread (ptk/type (first events))))
+    (t/is (= :viewer id))
+    (t/is (= 2 (:index params)))
+    (t/is (= (str page-id) (:page-id params)))))
+
+(t/deftest ^:async select-next-frame-stays-on-the-last-frame
+  (t/is (empty? (await (watch-events dv/select-next-frame
+                                     (base-state {:frames [{} {} {}] :index 2}))))))
+
+(t/deftest ^:async select-prev-frame-navigates-to-the-previous-frame
+  (let [events (await (watch-events dv/select-prev-frame
+                                    (base-state {:frames [{} {} {}] :index 1})))
+        {:keys [id params]} (some-> (second events) deref)]
+    (t/is (= 2 (count events)))
+    (t/is (= :app.main.data.comments/close-comment-thread (ptk/type (first events))))
+    (t/is (= :viewer id))
+    (t/is (= 0 (:index params)))
+    (t/is (= (str page-id) (:page-id params)))))
+
+(t/deftest ^:async select-prev-frame-stays-on-the-first-frame
+  (t/is (empty? (await (watch-events dv/select-prev-frame
+                                     (base-state {:frames [{} {} {}] :index 0}))))))

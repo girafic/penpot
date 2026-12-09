@@ -209,6 +209,14 @@
 
   color: var(--color-foreground-primary);
   text-transform: lowercase;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .sign-info {
@@ -317,26 +325,8 @@
 .overlay .dialog-login .sign-info {
   display: flex;
   justify-content: flex-end;
+  gap: var(--sp-l);
   margin-block-start: var(--sp-xxxl);
-}
-
-.overlay .dialog .sign-info,
-.overlay .dialog-login .sign-info {
-  .cancel-button {
-    background: none;
-    cursor: pointer;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    border-radius: $br-8;
-    background-color: var(--color-background-tertiary);
-    border: $b-1 solid var(--color-background-tertiary);
-    color: var(--color-foreground-secondary);
-    padding: var(--sp-s) var(--sp-l);
-    font-size: 0.688rem;
-    text-transform: uppercase;
-    margin-inline-end: var(--sp-l);
-  }
 }
 
 .overlay .dialog {
@@ -374,9 +364,22 @@
   inline-size: 100%;
   text-align: center;
 
-  // Native <a> inside change-section — no class available
-  a {
+  .link {
+    font: inherit;
+    font-weight: 500;
+
+    // A button is a block in its line: the normal line height keeps the box of
+    // the inline link it replaces.
+    line-height: normal;
     color: var(--color-accent-primary);
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 }
 

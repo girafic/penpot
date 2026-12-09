@@ -9,6 +9,7 @@
    [app.common.data :as d]
    [app.common.data.macros :as dm]
    [app.common.files.changes :as cpc]
+   [app.common.logging :as log]
    [app.common.schema :as sm]
    [app.common.time :as ct]
    [app.common.uuid :as uuid]
@@ -16,7 +17,7 @@
    [app.main.data.common :as dc]
    [app.main.data.helpers :as dsh]
    [app.main.data.modal :as modal]
-   [app.main.data.notifications :as ntf]
+   [app.main.data.persistence :as dps]
    [app.main.data.plugins :as dpl]
    [app.main.data.websocket :as dws]
    [app.main.data.workspace :as-alias dw]
@@ -27,9 +28,9 @@
    [app.main.data.workspace.libraries :as dwl]
    [app.main.data.workspace.phone :as dwph]
    [app.main.data.workspace.texts :as dwt]
+   [app.main.repo :as rp]
    [app.main.router :as rt]
    [app.util.globals :refer [global]]
-   [app.util.i18n :refer [tr]]
    [app.util.mouse :as mse]
    [app.util.object :as obj]
    [app.util.rxops :as rxs]
@@ -48,13 +49,31 @@
 (declare handle-library-change)
 (declare handle-pointer-send)
 (declare handle-export-update)
+(declare refresh-team-permissions)
+
+(defn- resubscribed?
+  "True when `event` is a new subscription to `file-id`, which a reload of
+  the open file starts."
+  [file-id event]
+  (and (ptk/type? ::initialize event)
+       (= file-id (:file-id (deref event)))))
 
 (defn initialize
+  "Subscribes to the notifications of `file-id` and its team until the file
+  is left or a new subscription starts. A new subscription to the same file
+  replaces this one, so a reload never doubles the handled messages."
   [team-id file-id]
   (ptk/reify ::initialize
+    IDeref
+    (-deref [_] {:file-id file-id})
+
     ptk/WatchEvent
     (watch [_ state stream]
-      (let [stopper     (rx/filter (ptk/type? ::finalize) stream)
+      (let [stopped-by  (volatile! nil)
+            stopper     (->> stream
+                             (rx/filter #(or (ptk/type? ::finalize %)
+                                             (ptk/type? ::initialize %)))
+                             (rx/tap #(vreset! stopped-by %)))
             profile-id (:profile-id state)
             organization-id (dm/get-in state [:teams team-id :organization :id])
 
@@ -91,6 +110,12 @@
                                   (rx/mapcat #(->> (rx/from initmsg)
                                                    (rx/map dws/send))))
 
+                             ;; A permissions message sent while the socket
+                             ;; was down is lost: read them again
+                             (->> stream
+                                  (rx/filter (ptk/type? ::dws/opened))
+                                  (rx/map #(refresh-team-permissions team-id)))
+
                              ;; Emit presence event for current user;
                              ;; this is because websocket server don't
                              ;; emits this for the same user.
@@ -108,26 +133,96 @@
 
                             (rx/take-until stopper))]
 
-        (rx/concat stream (rx/of (dws/send endmsg)))))))
+        (rx/concat
+         stream
+         ;; The server keeps one file subscription per connection: an
+         ;; unsubscribe sent after the new subscribe would end it
+         (rx/defer #(if (resubscribed? file-id @stopped-by)
+                      (rx/empty)
+                      (rx/of (dws/send endmsg)))))))))
+
+(defn- switch-team-edition
+  "Applies `change-event`, a change of the session permissions in
+  `team-id`. When the open file belongs to that team, the workspace
+  switches to view and comment, or back to edition when `can-edit`."
+  [state team-id change-event can-edit]
+  ;; A change to another team must not touch the open file: only
+  ;; the team that owns it changes what can be done here
+  (if (not= team-id (:current-team-id state))
+    (rx/of change-event)
+    (rx/concat
+     (rx/of :interrupt
+            (dwe/clear-edition-mode)
+            (dwc/set-workspace-read-only false))
+     (->> (rx/of change-event
+                 ::dwt/update-editor-state)
+          ;; Delay so anything that launched :interrupt can finish
+          (rx/delay 100))
+     (if can-edit
+       (rx/of (dwly/set-options-mode :design))
+       (rx/of (modal/hide)
+              (dwly/set-options-mode :inspect)
+              (dpl/close-current-plugin {:close-only-edition-plugins? true}))))))
 
 (defn- handle-change-team-role
-  [{:keys [role] :as msg}]
+  [{:keys [team-id role] :as msg}]
   (ptk/reify ::handle-change-team-role
     ptk/WatchEvent
+    (watch [_ state _]
+      (switch-team-edition state team-id (dc/change-team-role msg) (not= :viewer role)))))
+
+(defn- handle-change-team-permissions
+  [{:keys [team-id permissions] :as msg}]
+  (ptk/reify ::handle-change-team-permissions
+    ptk/WatchEvent
+    (watch [_ state _]
+      (switch-team-edition state team-id
+                           (dc/change-team-permissions msg)
+                           (true? (:can-edit permissions))))))
+
+(def ^:private permission-flags
+  [:is-owner :is-admin :can-edit])
+
+(defn apply-fetched-team-permissions
+  "Applies `permissions`, the current ones of `team-id` read from the
+  backend, when they differ from the session's. The open file switches
+  between view and edition as if the change had been pushed."
+  [team-id permissions]
+  (ptk/reify ::apply-fetched-team-permissions
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [permissions (select-keys permissions permission-flags)
+            current     (select-keys (if (= team-id (:current-team-id state))
+                                       (:permissions state)
+                                       (dm/get-in state [:teams team-id :permissions]))
+                                     permission-flags)
+            change      (dc/change-team-permissions {:team-id team-id
+                                                     :permissions permissions})]
+        (cond
+          (= permissions current)
+          (rx/empty)
+
+          (not= (true? (:can-edit permissions)) (true? (:can-edit current)))
+          (switch-team-edition state team-id change (true? (:can-edit permissions)))
+
+          :else
+          (rx/of change))))))
+
+(defn refresh-team-permissions
+  "Reads the session's permissions in `team-id` again, after a reconnect
+  that may have lost a permissions message, and applies them."
+  [team-id]
+  (ptk/reify ::refresh-team-permissions
+    ptk/WatchEvent
     (watch [_ _ _]
-      (rx/concat
-       (rx/of :interrupt
-              (dwe/clear-edition-mode)
-              (dwc/set-workspace-read-only false))
-       (->> (rx/of (dc/change-team-role msg)
-                   ::dwt/update-editor-state)
-            ;; Delay so anything that launched :interrupt can finish
-            (rx/delay 100))
-       (if (= :viewer role)
-         (rx/of (modal/hide)
-                (dwly/set-options-mode :inspect)
-                (dpl/close-current-plugin {:close-only-edition-plugins? true}))
-         (rx/of (dwly/set-options-mode :design)))))))
+      (->> (rp/cmd! :get-team {:id team-id})
+           (rx/map #(apply-fetched-team-permissions team-id (:permissions %)))
+           ;; The membership messages handle a team the session lost
+           (rx/catch (fn [cause]
+                       (log/warn :hint "unable to refresh the team permissions"
+                                 :team-id (str team-id)
+                                 :cause cause)
+                       (rx/empty)))))))
 
 (defn- process-message
   [{:keys [type] :as msg}]
@@ -143,6 +238,7 @@
     :library-change          (handle-library-change msg)
     :notification            (dc/handle-notification msg)
     :team-role-change        (handle-change-team-role msg)
+    :team-permissions-change (handle-change-team-permissions msg)
     :team-membership-change  (dc/team-membership-change msg)
     :team-organization-change         (dc/handle-change-team-organization msg)
     :organization-change-sso (dc/handle-organization-change-sso msg)
@@ -285,10 +381,7 @@
                            :redo-changes (vec changes)
                            :undo-changes []}))
        (if (:repaired msg)
-         (rx/of (ntf/show {:content (tr "workspace.notifications.file-repaired")
-                           :type :toast
-                           :level :info
-                           :timeout nil}))
+         (rx/of (dps/notify-repaired))
          (rx/empty))
        ;; A use of a local animation style may have missed its sync.
        ;; Wait a moment: the sync of the session that edited the style
@@ -314,13 +407,27 @@
   [:map {:title "handle-file-restored"}
    [:type :keyword]
    [:file-id ::sm/uuid]
-   [:vern :int]])
+   [:vern :int]
+   [:profile-id {:optional true} ::sm/uuid]
+   [:label {:optional true} :string]
+   [:created-at {:optional true} ::ct/inst]])
 
 (def ^:private check-file-restored-params
   (sm/check-fn schema:handle-file-restored))
 
+(defn- restorer-fullname
+  "Name of the user who restored the file, when known: by `profile-id`, or
+  else by the presence of the session that restored it."
+  [state profile-id session-id]
+  (when-let [profile-id (or profile-id
+                            (dm/get-in state [:workspace-presence session-id :profile-id]))]
+    (dm/get-in state [:profiles profile-id :fullname])))
+
 (defn handle-file-restored
-  [{:keys [file-id vern] :as msg}]
+  "Reloads the file a peer restored to an earlier version and tells the
+  user who restored which version, and whether their edits not saved yet
+  were dropped with the replaced version."
+  [{:keys [file-id vern session-id profile-id label created-at] :as msg}]
 
   (assert (check-file-restored-params msg)
           "expected valid parameters")
@@ -332,9 +439,16 @@
             file            (dsh/lookup-file state curr-file-id)
             curr-vern       (:vern file)]
 
-        (when (and (= file-id curr-file-id)
-                   (not= vern curr-vern))
-          (rx/of (ptk/event ::dw/reload-current-file)))))))
+        (if (and (= file-id curr-file-id)
+                 (not= vern curr-vern))
+          (rx/of (ptk/event ::dw/reload-current-file)
+                 (modal/show :file-restored
+                             {:fullname   (restorer-fullname state profile-id session-id)
+                              :label      label
+                              :date       created-at
+                              ;; Made on the replaced version, so the reload drops them
+                              :unsaved    (boolean (seq (dps/pending-file-changes state file)))}))
+          (rx/empty))))))
 
 (def ^:private schema:handle-library-change
   [:map {:title "handle-library-change"}

@@ -551,7 +551,7 @@
   ;; much of it inside at the size a finger needs: they go outside it
   (let [aligns (fn [touch?]
                  (with-redefs [touch/touch-ui (atom touch?)]
-                   (->> (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :rect} 1 false false)
+                   (->> (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :rect} 1 false false false)
                         (keep #(some-> (.-props %) (.-align)))
                         (set))))]
     (t/is (= #{:inside} (aligns false)) "a mouse keeps them on the edges of a shape this large")
@@ -567,7 +567,7 @@
                   (with-redefs [touch/touch-ui (atom touch?)]
                     (into #{}
                           (map #(vector (.-type %) (.-position %)))
-                          (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame} 1 false titled?))))]
+                          (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame} 1 false false titled?))))]
     (t/is (not (contains? (handles true true) [:resize-side :top])) "a finger: no top side under the name")
     (t/is (every? (handles true true) [[:resize-side :bottom] [:resize-side :left] [:resize-side :right]
                                        [:resize-point :top-left] [:resize-point :top-right]])
@@ -577,11 +577,11 @@
     (t/testing "a mouse on a small board, its handles outside it, keeps it too"
       (with-redefs [touch/touch-ui (atom false)]
         (t/is (some #(= [:resize-side :top] [(.-type %) (.-position %)])
-                    (calculate-handlers {:x 0 :y 0 :width 20 :height 20} {:type :frame} 1 false true)))))
+                    (calculate-handlers {:x 0 :y 0 :width 20 :height 20} {:type :frame} 1 false false true)))))
     (t/testing "a finger on a board turned upside down: its name lies along its local bottom"
       (with-redefs [touch/touch-ui (atom true)]
         (t/is (some #(= [:resize-side :top] [(.-type %) (.-position %)])
-                    (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame :rotation 180} 1 false true)))))))
+                    (calculate-handlers {:x 0 :y 0 :width 200 :height 120} {:type :frame :rotation 180} 1 false false true)))))))
 
 (t/deftest the-names-of-boards-selected-together-stay-free-for-a-finger
   ;; two boards side by side, selected together by a frame: the top side
@@ -602,7 +602,7 @@
     (t/is (not (over? (board 0 :rotation 90))) "a turned board's name lies along another side"))
   (with-redefs [touch/touch-ui (atom true)]
     (t/is (not-any? #(= [:resize-side :top] [(.-type %) (.-position %)])
-                    (calculate-handlers {:x 0 :y 0 :width 300 :height 120} {:type :multiple} 1 false true))
+                    (calculate-handlers {:x 0 :y 0 :width 300 :height 120} {:type :multiple} 1 false false true))
           "so the selection of them has no top side for a finger")))
 
 (defn- emitted-by

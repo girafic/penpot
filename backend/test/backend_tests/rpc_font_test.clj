@@ -46,7 +46,7 @@
   "Writes `data` (byte array) to a tempfile and returns a map
   compatible with the upload-chunk :content parameter."
   [^bytes data mtype]
-  (let [tmp (fs/create-tempfile :dir "/tmp/penpot" :prefix "test-font-chunk-")]
+  (let [tmp (fs/create-tempfile :dir (th/get-test-tmp-dir) :prefix "test-font-chunk-")]
     (io/write* tmp data)
     {:filename "chunk"
      :path     tmp
@@ -403,6 +403,51 @@
       (t/is (nil? (:error out)))
       (assert-font-variant-result params (:result out)))))
 
+(t/deftest create-font-variant-persists-variant-name
+  "The optional :variant-name is stored and returned by get-font-variants."
+  (with-mocks [_mock {:target 'app.rpc.quotes/check! :return nil}]
+    (let [prof       (th/create-profile* 1 {:is-active true})
+          team-id    (:default-team-id prof)
+          font-id    (uuid/custom 10 34)
+          font-bytes (-> (io/resource "backend_tests/test_files/font-1.ttf") (io/read*))
+          session-id (upload-font-chunked! prof font-bytes "font/ttf" (* 4 1024 1024))
+          out        (th/command! {::th/type        :create-font-variant
+                                   ::rpc/profile-id (:id prof)
+                                   :team-id         team-id
+                                   :font-id         font-id
+                                   :font-family     "variant-name-font"
+                                   :font-weight     600
+                                   :font-style      "normal"
+                                   :variant-name    "SemiBold"
+                                   :uploads         {"font/ttf" session-id}})]
+      (t/is (th/success? out))
+      (t/is (= "SemiBold" (-> out :result :variant-name)))
+
+      (let [variants (-> (th/command! {::th/type        :get-font-variants
+                                       ::rpc/profile-id (:id prof)
+                                       :team-id         team-id})
+                         :result)
+            variant  (first (filter #(= font-id (:font-id %)) variants))]
+        (t/is (= "SemiBold" (:variant-name variant)))))
+
+    ;; An explicit nil must be accepted (the param is optional).
+    (let [prof       (th/create-profile* 2 {:is-active true})
+          team-id    (:default-team-id prof)
+          font-id    (uuid/custom 10 35)
+          font-bytes (-> (io/resource "backend_tests/test_files/font-1.ttf") (io/read*))
+          session-id (upload-font-chunked! prof font-bytes "font/ttf" (* 4 1024 1024))
+          out        (th/command! {::th/type        :create-font-variant
+                                   ::rpc/profile-id (:id prof)
+                                   :team-id         team-id
+                                   :font-id         font-id
+                                   :font-family     "variant-name-nil"
+                                   :font-weight     400
+                                   :font-style      "normal"
+                                   :variant-name    nil
+                                   :uploads         {"font/ttf" session-id}})]
+      (t/is (th/success? out))
+      (t/is (nil? (-> out :result :variant-name))))))
+
 ;; -----------------------------------------------------------------------
 ;; Error cases
 ;; -----------------------------------------------------------------------
@@ -522,6 +567,26 @@
       (t/is (= :validation (-> out :error ex-data :type)))
       (t/is (= :media-type-not-allowed (-> out :error ex-data :code))))))
 
+(t/deftest create-font-variant-png-bytes-chunked-upload
+  "PNG bytes uploaded in chunks but declared as font/ttf are rejected."
+  (with-mocks [_mock {:target 'app.rpc.quotes/check! :return nil}]
+    (let [prof       (th/create-profile* 1 {:is-active true})
+          team-id    (:default-team-id prof)
+          font-id    (uuid/custom 10 63)
+          png-bytes  (-> (io/resource "backend_tests/test_files/sample.png") (io/read*))
+          session-id (upload-font-chunked! prof png-bytes "font/ttf" (* 4 1024 1024))
+          out        (th/command! {::th/type    :create-font-variant
+                                   ::rpc/profile-id (:id prof)
+                                   :team-id     team-id
+                                   :font-id     font-id
+                                   :font-family "png-as-font"
+                                   :font-weight 400
+                                   :font-style  "normal"
+                                   :uploads     {"font/ttf" session-id}})]
+      (t/is (some? (:error out)))
+      (t/is (= :validation (-> out :error ex-data :type)))
+      (t/is (= :media-type-mismatch (-> out :error ex-data :code))))))
+
 ;; --- Font family name validation / XSS prevention
 
 (t/deftest create-font-variant-with-invalid-family
@@ -544,12 +609,12 @@
         (t/is (th/ex-of-type? (:error out) :validation))
         (t/is (th/ex-of-code? (:error out) :params-validation)))
 
-      ;; name with ' should fail
+      ;; name with " should fail
       (let [session-id (upload-font-chunked! prof data "font/ttf" (* 4 1024 1024))
             params {::th/type :create-font-variant
                     ::rpc/profile-id (:id prof)
                     :team-id team-id :font-id font-id
-                    :font-family "evil'name"
+                    :font-family "evil\"name"
                     :font-weight 400 :font-style "normal"
                     :uploads {"font/ttf" session-id}}
             out    (th/command! params)]
@@ -574,6 +639,17 @@
                     ::rpc/profile-id (:id prof)
                     :team-id team-id :font-id (uuid/custom 10 101)
                     :font-family "Source Sans Pro"
+                    :font-weight 400 :font-style "normal"
+                    :uploads {"font/ttf" session-id}}
+            out    (th/command! params)]
+        (t/is (th/success? out)))
+
+      ;; name with an apostrophe should succeed
+      (let [session-id (upload-font-chunked! prof data "font/ttf" (* 4 1024 1024))
+            params {::th/type :create-font-variant
+                    ::rpc/profile-id (:id prof)
+                    :team-id team-id :font-id (uuid/custom 10 103)
+                    :font-family "Suisse Int'l"
                     :font-weight 400 :font-style "normal"
                     :uploads {"font/ttf" session-id}}
             out    (th/command! params)]
@@ -607,11 +683,11 @@
         (t/is (th/ex-of-type? (:error out) :validation))
         (t/is (th/ex-of-code? (:error out) :params-validation)))
 
-      ;; rename with ' should fail
+      ;; rename with " should fail
       (let [params {::th/type :update-font
                     ::rpc/profile-id (:id prof)
                     :team-id team-id :id font-id
-                    :name "evil'name"}
+                    :name "evil\"name"}
             out    (th/command! params)]
         (t/is (not (th/success? out)))
         (t/is (th/ex-of-type? (:error out) :validation)))
@@ -621,6 +697,14 @@
                     ::rpc/profile-id (:id prof)
                     :team-id team-id :id font-id
                     :name "Valid Font Name"}
+            out    (th/command! params)]
+        (t/is (th/success? out)))
+
+      ;; rename with an apostrophe should succeed
+      (let [params {::th/type :update-font
+                    ::rpc/profile-id (:id prof)
+                    :team-id team-id :id font-id
+                    :name "Suisse Int'l"}
             out    (th/command! params)]
         (t/is (th/success? out))))))
 

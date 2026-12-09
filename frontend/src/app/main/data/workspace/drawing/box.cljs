@@ -21,6 +21,7 @@
    [app.common.types.shape.layout :as ctl]
    [app.common.uuid :as uuid]
    [app.main.data.helpers :as dsh]
+   [app.main.data.persistence.lock :as plk]
    [app.main.data.workspace.drawing.common :as common]
    [app.main.snap :as snap]
    [app.main.streams :as ms]
@@ -94,8 +95,13 @@
     ptk/WatchEvent
     (watch [_ state stream]
       (let [;; heard from now on: the snap of the first point comes
-            ;; before the moves listen, a tap ends meanwhile
-            stopper      (mse/heard-drag-stopper stream)
+            ;; before the moves listen, a tap ends meanwhile; stopped too
+            ;; when the gestures are cancelled because saves fail
+            cancelled?   (volatile! false)
+            stopper      (rx/merge (mse/heard-drag-stopper stream)
+                                   (->> stream
+                                        (rx/filter plk/cancel-gestures?)
+                                        (rx/tap (fn [_] (vreset! cancelled? true)))))
             layout       (get state :workspace-layout)
             zoom         (dm/get-in state [:workspace-local :zoom] 1)
 
@@ -151,5 +157,7 @@
                      (fn [[_ shift? mod? point]]
                        #(update-drawing % initial (cond-> point snap-pixel? (gpt/round-step 1)) shift? mod? snap-pixel?))))))
 
-         (->> (rx/of (common/handle-finish-drawing))
+         (->> (rx/defer #(rx/of (if @cancelled?
+                                  (common/cancel-drawing)
+                                  (common/handle-finish-drawing))))
               (rx/delay 100)))))))

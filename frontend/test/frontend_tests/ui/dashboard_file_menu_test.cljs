@@ -73,15 +73,15 @@
     (t/is (= (tr "labels.rename") (first rows))
           "the file's own actions come first")))
 
-(t/deftest ^:async a-phone-searching-starts-with-an-item
+(t/deftest ^:async a-phone-searching-starts-with-its-items
   (let [rows (await (open-menu true true :search))]
-    (t/is (= [(tr "dashboard.download-binary-file")] rows)
+    (t/is (= [(tr "dashboard.copy-link") (tr "dashboard.download-binary-file")] rows)
           "from a search, none of the file's own actions: no separator above")))
 
-(t/deftest ^:async a-phone-reading-a-file-starts-with-an-item
+(t/deftest ^:async a-phone-reading-a-file-starts-with-its-items
   (let [rows (await (open-menu true false))]
-    (t/is (= [(tr "dashboard.download-binary-file")] rows)
-          "no separator above the one item left")))
+    (t/is (= [(tr "dashboard.copy-link") (tr "dashboard.download-binary-file")] rows)
+          "no separator above the items left")))
 
 (t/deftest ^:async a-desktop-opens-the-file-in-a-new-tab
   (t/is (= (tr "dashboard.open-in-new-tab")

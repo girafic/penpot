@@ -15,6 +15,7 @@
    [app.common.data.macros :as dm]
    [app.common.exceptions :as ex]
    [app.common.features :as cfeat]
+   [app.common.files.helpers :as cfh]
    [app.common.files.migrations :as-alias fmg]
    [app.common.files.tokens :as cfo]
    [app.common.json :as json]
@@ -560,41 +561,42 @@
 
 (defn- size-limiting-stream
   "Wraps an InputStream to enforce a maximum number of decompressed bytes.
-  Raises :validation :max-file-size-reached when the limit is exceeded.
-  `counter` holds the bytes accounted so far: pass a fresh atom for a
-  per-entry cap, or the shared job-wide atom for the cumulative budget.
+  Raises a validation error with `code` when the limit is exceeded.
+  The optional `counter` shares the cumulative budget across entries.
   `entry-name` identifies the entry being read and is included in the
   raised ex-data for triage."
   ^InputStream
-  [^InputStream input ^long max-size counter entry-name]
-  (let [on-read (fn [n]
-                  (when (pos? n)
-                    (when (> (swap! counter + (long n)) max-size)
-                      (ex/raise :type :validation
-                                :code :max-file-size-reached
-                                :hint (str "stream exceeded max size on entry " entry-name ": " max-size)
-                                :path entry-name
-                                :max max-size)))
-                  n)]
-    (proxy [FilterInputStream] [input]
-      (read
-        ([]
-         (let [b (.read input)]
-           (when (pos? b) (on-read 1))
-           b))
-        ([^bytes buf]
-         (on-read (.read input buf 0 (alength buf))))
-        ([^bytes buf off]
-         (on-read (.read input buf (int off) (- (alength buf) (int off)))))
-        ([^bytes buf off len]
-         (on-read (.read input buf (int off) (int len)))))
-      (skip [n]
-        ;; Skipped bytes were already decompressed, so they count against
-        ;; the budget like read bytes do.
-        (let [skipped (.skip input (long n))]
-          (when (pos? skipped)
-            (on-read skipped))
-          skipped)))))
+  ([input max-size code entry-name]
+   (size-limiting-stream input max-size code entry-name (atom 0)))
+  ([^InputStream input max-size code entry-name counter]
+   (let [on-read (fn [n]
+                   (when (pos? n)
+                     (when (> (swap! counter + (long n)) max-size)
+                       (ex/raise :type :validation
+                                 :code code
+                                 :hint (str "stream exceeded max size on entry " entry-name ": " max-size)
+                                 :path entry-name
+                                 :max max-size)))
+                   n)]
+     (proxy [FilterInputStream] [input]
+       (read
+         ([]
+          (let [b (.read input)]
+            (when (not= -1 b) (on-read 1))
+            b))
+         ([^bytes buf]
+          (on-read (.read input buf 0 (alength buf))))
+         ([^bytes buf off]
+          (on-read (.read input buf (int off) (- (alength buf) (int off)))))
+         ([^bytes buf off len]
+          (on-read (.read input buf (int off) (int len)))))
+       (skip [n]
+         ;; Skipped bytes were already decompressed, so they count against
+         ;; the budget like read bytes do.
+         (let [skipped (.skip input (long n))]
+           (when (pos? skipped)
+             (on-read skipped))
+           skipped))))))
 
 (defn- setup-limits
   "Resolve the binfile import limits once per job from cfg, falling back
@@ -624,14 +626,14 @@
         max-size   (::max-text-entry-size cfg)]
     (when (and (not (neg? declared)) (> declared (long max-size)))
       (ex/raise :type :validation
-                :code :max-file-size-reached
+                :code :binfile-text-entry-too-large
                 :hint (str "zip entry exceeds maximum size: " entry-name)
                 :path entry-name
                 :max max-size
                 :found declared))
     (-> (zip-entry-stream input entry)
-        (size-limiting-stream max-size (atom 0) entry-name)
-        (size-limiting-stream (::max-text-total-size cfg) (::accumulated-total-text-size cfg) entry-name)
+        (size-limiting-stream max-size :binfile-text-entry-too-large entry-name)
+        (size-limiting-stream (::max-text-total-size cfg) :binfile-text-total-too-large entry-name (::accumulated-total-text-size cfg))
         (io/reader :encoding "UTF-8"))))
 
 (defn- zip-entry-storage-content
@@ -640,7 +642,7 @@
   [input entry & {:keys [max-size]}]
   (let [stream-fn (fn []
                     (cond-> (zip-entry-stream input entry)
-                      max-size (size-limiting-stream max-size (atom 0) (zip-entry-name entry))))
+                      max-size (size-limiting-stream max-size :binfile-binary-entry-too-large (zip-entry-name entry))))
         hash      (delay (->> (stream-fn)
                               (sto.impl/calculate-hash)))]
     (reify
@@ -770,6 +772,9 @@
         (update :revn d/nilv 1)
         (update :created-at d/nilv timestamp)
         (update :modified-at d/nilv timestamp)
+        ;; Packages from older or custom exporters may lack `:version`; the
+        ;; migration step replaces this default with the current format version.
+        (update :version d/nilv 1)
         (validate-file))))
 
 (defn- read-file-plugin-data
@@ -939,7 +944,10 @@
                    (tap-progress cfg {:section :page :id id :file-id file-id
                                       :current (inc index) :total (count entries)})
                    (when (= id (:id page))
-                     (let [objects (read-file-shapes cfg file-id id)]
+                     (let [objects (read-file-shapes cfg file-id id)
+                           objects (cond-> objects
+                                     (not (cfh/root? (get objects uuid/zero)))
+                                     (assoc uuid/zero (ctp/make-root-shape objects)))]
                        (assoc page :objects objects))))))
          (sort-by :index)
          (reduce (fn [result {:keys [id] :as page}]
@@ -1025,8 +1033,7 @@
                :old-id (str (:id item))
                ::l/sync? true)
 
-        (db/insert! conn :file-media-object params
-                    ::db/on-conflict-do-nothing? (::bfc/overwrite cfg))))
+        (db/insert! conn :file-media-object params)))
 
     (doseq [[index item] (d/enumerate thumbnails)]
       (let [media-id  (bfc/lookup-index (:media-id item))
@@ -1075,24 +1082,52 @@
       file-id')))
 
 (defn- import-file-relations
+  "Import library relations from the manifest, ignoring relations whose
+  endpoints are not both part of the package. Of the rest, skip edges that
+  would close a dependency cycle or link a file to itself (same check as
+  `link-file-to-library`, see `bfc/library-link-status`). Relations are
+  processed in sorted manifest order and the first edge wins: an edge
+  that would close a cycle with previously imported relations is skipped
+  and logged."
   [{:keys [::db/conn ::manifest ::bfc/timestamp] :as cfg}]
-  (let [relations (:relations manifest)]
+  (let [relations (sort-by (fn [[file-id libr-id]] [(str file-id) (str libr-id)])
+                           (:relations manifest))
+        file-ids  (into #{} (map :id) (:files manifest))]
     (doseq [[index [file-id libr-id]] (d/enumerate relations)]
       (tap-progress cfg {:section :relations
-                         :current (inc index) :total (count relations)})
+                         :current (inc index)
+                         :total (count relations)})
 
-      (let [file-id (bfc/lookup-index file-id)
-            libr-id (bfc/lookup-index libr-id)]
+      (if (and (contains? file-ids file-id)
+               (contains? file-ids libr-id))
+        (let [file-id (bfc/lookup-index file-id)
+              libr-id (bfc/lookup-index libr-id)]
+          (case (bfc/library-link-status cfg file-id libr-id)
+            :self-link
+            (l/warn :hint "ignoring self-referencing library link"
+                    :file-id (str file-id)
+                    :lib-id (str libr-id)
+                    ::l/sync? true)
 
-        (when (and file-id libr-id)
-          (l/dbg :hint "create file library link"
-                 :file-id (str file-id)
-                 :lib-id (str libr-id)
-                 ::l/sync? true)
-          (let [rel-params {:file-id file-id
-                            :library-file-id libr-id}]
-            (db/insert! conn :file-library-rel rel-params)
-            (bfc/upsert-file-library-sync! conn (assoc rel-params :synced-at timestamp))))))))
+            :circular
+            (l/warn :hint "ignoring circular library link"
+                    :file-id (str file-id)
+                    :lib-id (str libr-id)
+                    ::l/sync? true)
+
+            :ok
+            (do
+              (l/dbg :hint "create file library link"
+                     :file-id (str file-id)
+                     :lib-id (str libr-id)
+                     ::l/sync? true)
+              (let [rel-params {:file-id file-id
+                                :library-file-id libr-id}]
+                (db/insert! conn :file-library-rel rel-params)
+                (bfc/upsert-file-library-sync! conn (assoc rel-params :synced-at timestamp))))))
+        (l/warn :hint "ignoring invalid file library relation"
+                :file-id (str file-id)
+                :lib-id (str libr-id))))))
 
 (defn- storable-type?
   "Whether `mtype` is a type of the storage objects Penpot writes: one
@@ -1164,7 +1199,7 @@
         (let [max (::max-binary-entry-size cfg)]
           (when (> (sto/get-size content) max)
             (ex/raise :type :validation
-                      :code :max-file-size-reached
+                      :code :binfile-binary-entry-too-large
                       :hint (str "storage object exceeds maximum size: " (sto/get-size content))
                       :path path
                       :max max
@@ -1182,7 +1217,7 @@
         (let [clean   (when (bfc/svg-object? object)
                         (let [limit (::max-binary-entry-size cfg)
                               raw   (with-open [istream (cond-> (zip-entry-stream input (get-zip-entry input path))
-                                                          limit (size-limiting-stream limit (atom 0) path))]
+                                                          limit (size-limiting-stream limit :binfile-binary-entry-too-large path))]
                                       (io/read istream))]
                           (bfc/sanitize-imported-svg object raw)))
               content (if-let [{:keys [bytes hash]} clean]
@@ -1345,56 +1380,6 @@
       {:file-ids   file-ids
        :resolution resolution})))
 
-(defn- invalidate-thumbnails
-  [cfg file-id]
-  (let [storage (sto/resolve cfg ::db/reuse-conn true)
-
-        sql-1
-        (str "update file_tagged_object_thumbnail "
-             "   set deleted_at = now() "
-             " where file_id=? returning media_id")
-
-        sql-2
-        (str "update file_thumbnail "
-             "   set deleted_at = now() "
-             " where file_id=? returning media_id")]
-
-    (run! #(sto/touch-object! storage %)
-          (sequence
-           (keep :media-id)
-           (concat
-            (db/exec! cfg [sql-1 file-id])
-            (db/exec! cfg [sql-2 file-id]))))))
-
-(defn- import-file-and-overwrite*
-  [{:keys [::manifest ::bfc/file-id] :as cfg}]
-
-  (when (not= 1 (count (:files manifest)))
-    (ex/raise :type :validation
-              :code :invalid-condition
-              :hint "unable to perform in-place update with binfile containing more than 1 file"
-              :manifest manifest))
-
-  (bfc/configure-import-transaction cfg)
-
-  (let [ref-file (bfc/get-minimal-file cfg file-id ::db/for-update true)
-        file     (first (get manifest :files))
-        cfg      (assoc cfg ::bfc/overwrite true)]
-
-    (vswap! bfc/*state* update :index assoc (:id file) file-id)
-
-    (binding [bfc/*options* cfg
-              bfc/*reference-file* ref-file]
-
-      (import-storage-objects cfg)
-      (import-file cfg file {:current 1 :total 1})
-
-      (invalidate-thumbnails cfg file-id)
-      (bfm/apply-pending-migrations! cfg)
-
-      {:file-ids   [file-id]
-       :resolution {}})))
-
 (defn- import-files
   [{:keys [::bfc/timestamp ::bfc/input] :or {timestamp (ct/now)} :as cfg}]
 
@@ -1445,9 +1430,7 @@
     (tap-progress cfg {:section :manifest})
 
     (binding [bfc/*state* (volatile! {:media [] :index {}})]
-      (if (::bfc/file-id cfg)
-        (db/tx-run! cfg import-file-and-overwrite*)
-        (db/tx-run! cfg import-files*)))))
+      (db/tx-run! cfg import-files*))))
 
 ;; --- PUBLIC API
 
@@ -1516,6 +1499,12 @@
 (defn import-files!
   [{:keys [::bfc/input] :as cfg}]
 
+  (when (::bfc/file-id cfg)
+    (ex/raise :type :validation
+              :code :not-supported
+              :hint "in-place import is not supported"
+              :file-id (::bfc/file-id cfg)))
+
   (assert
    (and (uuid? (::bfc/profile-id cfg))
         (uuid? (::bfc/project-id cfg)))
@@ -1547,9 +1536,9 @@
 (defn get-manifest
   "Reads and validates the manifest of a `.penpot` file at `path`.
   Runs synchronously on the RPC request thread (before the background
-  import job exists). Limits are resolved from `cfg` like in the import
-  job itself, so the read is bounded by the same decompressed-size
-  limits."
+  import job exists). Limits are resolved from `cfg`, falling back to
+  defaults when the import limit keys are absent. Job creation passes its
+  RPC cfg directly and does not add the keys from `bfc/import-cfg`."
   [cfg path]
   (let [cfg (setup-limits cfg)]
     (with-open [^AutoCloseable input (ZipFile. ^File (fs/file path))]

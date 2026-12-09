@@ -335,6 +335,13 @@ $compact-grip-room: px2rem(12);
 
 // Component: history-content*
 
+// Takes focus when the panel opens, so it needs no focus ring of its own.
+.history-content {
+  block-size: 100%;
+  min-block-size: 0;
+  outline: none;
+}
+
 .history-tab {
   overflow-y: auto;
 }

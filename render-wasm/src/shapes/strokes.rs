@@ -880,7 +880,7 @@ mod tests {
             let effect = stroke.path_effect()?;
             let (mut dashes, _) =
                 effect.filter_path(&line, &skia::StrokeRec::new_hairline(), line.bounds())?;
-            dashes.detach().get_point(1).map(|p| p.x)
+            dashes.detach().points().get(1).map(|p| p.x)
         };
         assert_eq!(first_dash_end(&stroke), Some(6.0));
         // 3 px into the pattern: the rest of the first dash

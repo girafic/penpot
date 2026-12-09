@@ -160,6 +160,14 @@
      (when ^boolean motion-mode?
        [:> audio-effects-menu*])]))
 
+(defn- editing-existing-path?
+  "Whether the path `edition` is being edited. The shape can leave the
+  page while its edit state stays, e.g. deleted by another user or undone;
+  then there is no path to edit."
+  [edit-path edition objects]
+  (and (path.state/editing? edit-path edition)
+       (contains? objects edition)))
+
 (mf/defc design-menu*
   {::mf/private true}
   [{:keys [selected objects page-id file-id shapes]}]
@@ -174,7 +182,7 @@
         (path.state/current-edit-state edit-path edition)
 
         path-editing?
-        (path.state/editing? edit-path edition)
+        (editing-existing-path? edit-path edition objects)
 
         path-content
         (dm/get-in drawing [:object :content])
@@ -309,6 +317,10 @@
         (mf/use-ctx ctx/permissions)
         render-context-lost? (mf/deref refs/render-context-lost?)
 
+        ;; While saves fail the workspace is locked and nothing may be edited
+        save-locked?
+        (some? (mf/deref refs/persistence-lock))
+
         options-mode
         (mf/deref refs/options-mode-global)
 
@@ -354,7 +366,7 @@
            (on-option-tab-change "design")))))
 
     [:div {:class (stl/css :tool-window)}
-     (if (and (:can-edit permissions) (not render-context-lost?))
+     (if (and (:can-edit permissions) (not render-context-lost?) (not save-locked?))
        [:> tab-switcher* {:tabs options-tabs
                           :on-change on-option-tab-change
                           :selected (name options-mode)

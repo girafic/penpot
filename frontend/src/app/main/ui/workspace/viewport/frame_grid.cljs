@@ -167,11 +167,9 @@
 (mf/defc frame-grid*
   {::mf/wrap [mf/memo]}
   [{:keys [zoom transform selected focus vbox clip-rulers] :or {clip-rulers false}}]
-  (let [all-frames    (mf/deref refs/workspace-frames)
-        ;; as the boards change, not at each frame of a pan (the view
-        ;; comes in for the clip at the rulers)
-        frames        (mf/with-memo [all-frames]
-                        (filterv has-grid? all-frames))
+  (let [frames        (mf/deref refs/workspace-frames)
+        frames        (mf/with-memo [frames]
+                        (into [] (filter has-grid?) frames))
         transforming  (when (some? transform) selected)]
 
     [:g.grid-display {:style {:pointer-events "none"}

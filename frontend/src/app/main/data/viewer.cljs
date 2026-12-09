@@ -74,7 +74,7 @@
   [:map {:title "initialize"}
    [:file-id ::sm/uuid]
    [:share-id {:optional true} [:maybe ::sm/uuid]]
-   [:page-id {:optional true} ::sm/uuid]])
+   [:page-id {:optional true} [:maybe ::sm/uuid]]])
 
 (defn can-comment?
   "Whether a viewer with `permissions` sees and writes comments: one who
@@ -471,10 +471,12 @@
 
     ptk/WatchEvent
     (watch [_ state _]
-      (if (nil? (some-> (rt/get-query-param (dm/get-in state [:route :query-params]) :page-id) uuid/parse))
+      (if (and (nil? (some-> (rt/get-query-param (dm/get-in state [:route :query-params]) :page-id) uuid/parse))
+               (some? (-> bundle :file :data :pages first)))
         ;; the boards, the zoom and the links all go by the page of the
         ;; URL: the first one goes in, without a step in the history,
-        ;; and on a phone the canvas of it
+        ;; and on a phone the canvas of it; a file without pages keeps
+        ;; the route
         (let [params (assoc (rt/get-params state)
                             :page-id (-> bundle :file :data :pages first))]
           (rx/of (rt/nav :viewer
