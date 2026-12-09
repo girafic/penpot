@@ -5466,69 +5466,101 @@
                        (dm/get-in timeline [:tracks shape-id :keyframes])))
       :ease))
 
+(defn edit-keyframes
+  "The keyframes an edit of the shapes of `timeline` sets at `time`, as
+  motion mode records an edit on the canvas: one for each animated
+  property it changes, `{:shape-id :property :value :easing}` (with the
+  `:index` of a slot of a paint layer). `before` and `after` are the
+  objects before and after the edit. The value is the one shown at `time`
+  plus the change (for opacity, sizes, radii and the appearance, the new
+  value), shown as `shown-timeline` has it: `timeline` itself, or one
+  with changes not kept yet over it, so that an edit builds on them.
+  Hidden and locked rows set nothing: the edit stays on the shape."
+  ([timeline before after time]
+   (edit-keyframes timeline timeline before after time))
+  ([timeline shown-timeline before after time]
+   (let [board-id (:board-id timeline)
+         shown    (values-at (resolve-animations shown-timeline before) time)
+
+         property-keyframe
+         (fn [shape-id property]
+           (let [old (edit-value before board-id shape-id property)
+                 new (edit-value after board-id shape-id property)]
+             (when-not (or (nil? old) (nil? new) (mth/close? old new))
+               {:shape-id shape-id
+                :property property
+                :value    (cond
+                            (contains? edit-absolute-properties property)
+                            new
+
+                            (= property :rotation)
+                            (+ (get-in shown [shape-id property]) (angle-delta old new))
+
+                            :else
+                            (+ (get-in shown [shape-id property]) (- new old)))
+                :easing   (keyframe-easing-at timeline shape-id property nil time)})))
+
+         slot-keyframe
+         (fn [shape-id property index old new]
+           (when-not (close-value? property old new)
+             (cond-> {:shape-id shape-id
+                      :property property
+                      :value    new
+                      :easing   (keyframe-easing-at timeline shape-id property index time)}
+               (some? index) (assoc :index index))))]
+
+     (into []
+           (mapcat
+            (fn [[shape-id track]]
+              (let [muted    (into (get track :hidden #{}) (get track :locked))
+                    recorded (remove #(contains? muted (slot-key (:property %) (:index %)))
+                                     (:keyframes track))
+                    animated (into #{} (map :property) recorded)
+                    slots    (into #{} (map (juxt :property :index)) recorded)
+                    old      (appearance-slot-values (get before shape-id))
+                    new      (appearance-slot-values (get after shape-id))]
+                (concat
+                 (->> edit-properties
+                      (filter animated)
+                      (keep #(property-keyframe shape-id %)))
+                 (->> (keys new)
+                      (filter slots)
+                      (keep (fn [[property index]]
+                              (slot-keyframe shape-id property index
+                                             (get old [property index])
+                                             (get new [property index])))))))))
+           (:tracks timeline)))))
+
+(defn add-edit-keyframes
+  "`timeline` with `keyframes` of an edit (see `edit-keyframes`) added at
+  `time`, each in place of the one of its slot there."
+  [timeline keyframes time]
+  (reduce (fn [timeline {:keys [shape-id] :as keyframe}]
+            (add-keyframe timeline shape-id (-> keyframe
+                                                (dissoc :shape-id)
+                                                (assoc :time time))))
+          timeline
+          keyframes))
+
+(defn split-edit
+  "The keyframes of an edit (see `edit-keyframes`) by where they go when
+  an edit only changes the keyframes there: `:update`, those whose slot
+  has a keyframe at `time` in `timeline`, and `:pending`, the others."
+  [timeline keyframes time]
+  (let [keyed? (fn [{:keys [shape-id property index]}]
+                 (some #(and (same-slot? % property index) (= (:time %) time))
+                       (dm/get-in timeline [:tracks shape-id :keyframes])))]
+    {:update  (filterv keyed? keyframes)
+     :pending (filterv (complement keyed?) keyframes)}))
+
 (defn record-edit
   "`timeline` with an edit of its shapes recorded at `time`, as motion
   mode does for an edit on the canvas: every animated property the edit
-  changes gets a keyframe there. `before` and `after` are the objects
-  before and after the edit. The keyframe takes the value shown at `time`
-  plus the change (for opacity, sizes, radii and the appearance, the new
-  value). Hidden and locked rows record nothing: the edit stays on the
-  shape."
+  changes gets a keyframe there (see `edit-keyframes`). `before` and
+  `after` are the objects before and after the edit. Hidden and locked
+  rows record nothing: the edit stays on the shape."
   [timeline before after time]
-  (let [board-id (:board-id timeline)
-        shown    (values-at (resolve-animations timeline before) time)
-
-        record
-        (fn [timeline shape-id property]
-          (let [old (edit-value before board-id shape-id property)
-                new (edit-value after board-id shape-id property)]
-            (if (or (nil? old) (nil? new) (mth/close? old new))
-              timeline
-              (add-keyframe timeline shape-id
-                            {:time time
-                             :property property
-                             :value (cond
-                                      (contains? edit-absolute-properties property)
-                                      new
-
-                                      (= property :rotation)
-                                      (+ (get-in shown [shape-id property]) (angle-delta old new))
-
-                                      :else
-                                      (+ (get-in shown [shape-id property]) (- new old)))
-                             :easing (keyframe-easing-at timeline shape-id property nil time)}))))
-
-        record-slot
-        (fn [timeline shape-id property index old new]
-          (if (close-value? property old new)
-            timeline
-            (add-keyframe timeline shape-id
-                          (cond-> {:time time
-                                   :property property
-                                   :value new
-                                   :easing (keyframe-easing-at timeline shape-id property index time)}
-                            (some? index) (assoc :index index)))))]
-
-    (reduce-kv
-     (fn [timeline shape-id track]
-       (let [muted    (into (get track :hidden #{}) (get track :locked))
-             recorded (remove #(contains? muted (slot-key (:property %) (:index %)))
-                              (:keyframes track))
-             animated (into #{} (map :property) recorded)
-             slots    (into #{} (map (juxt :property :index)) recorded)
-             timeline (->> edit-properties
-                           (filter animated)
-                           (reduce #(record %1 shape-id %2) timeline))
-             old      (appearance-slot-values (get before shape-id))
-             new      (appearance-slot-values (get after shape-id))]
-         (reduce (fn [timeline [property index]]
-                   (record-slot timeline shape-id property index
-                                (get old [property index])
-                                (get new [property index])))
-                 timeline
-                 (filter slots (keys new)))))
-     timeline
-     (:tracks timeline))))
+  (add-edit-keyframes timeline (edit-keyframes timeline before after time) time))
 
 (defn- same-paint-layers?
   "Whether `a` and `b` have as many fills, strokes and shadows, so an

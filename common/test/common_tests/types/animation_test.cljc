@@ -4641,6 +4641,57 @@
     (t/is (nil? (recorded (cta/record-edit (cta/toggle-slot-flag tl rid :hidden :x nil) objects after 500) rid :x 500)))
     (t/is (nil? (recorded (cta/record-edit (cta/toggle-slot-flag tl rid :locked :x nil) objects after 500) rid :x 500)))))
 
+(t/deftest edit-keyframes-are-what-record-edit-adds
+  (let [{:keys [rect objects] :as scene} (board-and-rect)
+        rid   (:id rect)
+        tl    (-> (edit-timeline scene :x 0 200)
+                  (cta/add-keyframe rid {:time 0 :property :opacity :value 1})
+                  (cta/add-keyframe rid {:time 1000 :property :opacity :value 0}))
+        after (-> (moved objects [rid] 30 0)
+                  (assoc-in [rid :opacity] 0.3))
+        kfs   (cta/edit-keyframes tl objects after 500)]
+    (t/is (= #{:x :opacity} (into #{} (map :property) kfs)))
+    (t/is (every? #(= rid (:shape-id %)) kfs))
+    ;; the same keyframes, each with an id of its own
+    (let [without-ids (fn [tl] (mapv #(dissoc % :id) (get-in tl [:tracks rid :keyframes])))]
+      (t/is (= (without-ids (cta/record-edit tl objects after 500))
+               (without-ids (cta/add-edit-keyframes tl kfs 500)))))
+    (t/testing "a property the edit leaves alone sets nothing"
+      (t/is (= [:opacity] (mapv :property (cta/edit-keyframes tl objects (assoc-in objects [rid :opacity] 0.3) 500))))
+      (t/is (empty? (cta/edit-keyframes tl objects objects 500))))
+    (t/testing "hidden and locked rows set nothing"
+      (t/is (= [:opacity] (mapv :property (cta/edit-keyframes (cta/toggle-slot-flag tl rid :locked :x nil)
+                                                              objects after 500)))))))
+
+(t/deftest an-edit-builds-on-the-values-of-another-timeline-shown
+  (let [{:keys [rect objects] :as scene} (board-and-rect)
+        rid   (:id rect)
+        tl    (edit-timeline scene :x 0 200)
+        ;; shown: a change not kept yet put x at 150 at 500
+        shown (cta/add-keyframe tl rid {:time 500 :property :x :value 150})
+        after (moved objects [rid] 30 0)]
+    (t/is (close? 180 (:value (first (cta/edit-keyframes tl shown objects after 500)))))
+    (t/testing "the timing comes from the timeline itself"
+      (t/is (= :ease (:easing (first (cta/edit-keyframes tl shown objects after 500))))))))
+
+(t/deftest split-edit-keeps-apart-the-keyframes-already-there
+  (let [{:keys [rect objects] :as scene} (board-and-rect)
+        rid   (:id rect)
+        tl    (-> (edit-timeline scene :x 0 200)
+                  (cta/add-keyframe rid {:time 0 :property :opacity :value 1})
+                  (cta/add-keyframe rid {:time 1000 :property :opacity :value 0}))
+        after (-> (moved objects [rid] 30 0)
+                  (assoc-in [rid :opacity] 0.3))]
+    (t/testing "between keyframes, all go apart"
+      (let [{:keys [update pending]} (cta/split-edit tl (cta/edit-keyframes tl objects after 500) 500)]
+        (t/is (empty? update))
+        (t/is (= #{:x :opacity} (into #{} (map :property) pending)))))
+    (t/testing "on a keyframe of one of them, that one changes it"
+      (let [tl (cta/add-keyframe tl rid {:time 500 :property :x :value 90})
+            {:keys [update pending]} (cta/split-edit tl (cta/edit-keyframes tl objects after 500) 500)]
+        (t/is (= [:x] (mapv :property update)))
+        (t/is (= [:opacity] (mapv :property pending)))))))
+
 (t/deftest record-edit-of-the-board-leaves-its-layers
   (let [{:keys [board rect objects] :as scene} (board-and-rect)
         rid (:id rect)
