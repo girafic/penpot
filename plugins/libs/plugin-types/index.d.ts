@@ -4767,6 +4767,29 @@ export interface Timeline {
   exportSettings: TimelineExportSettings;
 
   /**
+   * Exports the board as an animation and gives the file, as the export
+   * panel exports it: with the export settings (see `exportSettings`),
+   * the options given taking their place for this export only. It runs
+   * in the page the plugin runs in: the canvas draws the frames meanwhile
+   * and the export panel shows how far it is. The page of the board has
+   * to be the one open, with the WASM renderer, and one export runs at a
+   * time.
+   * @param options The settings to export with instead of the saved
+   * ones, and `download` to have the browser download the file too.
+   * @return A promise of the file. It fails when another export runs, the
+   * page of the board is not the one open, the WASM renderer is off, the
+   * board plays nothing, the format is not one the board offers, the
+   * animation has too many frames or the browser cannot encode it.
+   *
+   * @example
+   * ```js
+   * const file = await board.timeline.export({ format: 'gif', fps: 15 });
+   * console.log(file.name, file.mimeType, file.data.length);
+   * ```
+   */
+  export(options?: TimelineExportOptions): Promise<TimelineExportFile>;
+
+  /**
    * Adds a marker. The timeline grows to hold it.
    * @param marker Its time and name (`Marker N` by default).
    *
@@ -6096,6 +6119,48 @@ export interface CopyAnimationResult {
    * or resize: the copy turns, scales or resizes them around it.
    */
   readonly pivotKept: number;
+}
+
+/**
+ * The options of `Timeline.export`: export settings to use instead of the
+ * saved ones (see `TimelineExportSettings`), and whether the browser
+ * downloads the file too.
+ */
+export interface TimelineExportOptions extends TimelineExportSettings {
+  /**
+   * Whether the browser downloads the file too, as the export panel
+   * does. `false` by default.
+   */
+  download?: boolean;
+}
+
+/**
+ * An animation `Timeline.export` exported.
+ */
+export interface TimelineExportFile {
+  /**
+   * The bytes of the file.
+   */
+  data: Uint8Array;
+
+  /**
+   * Its name, after the board, with its extension: `Intro.mp4`, or a
+   * `.zip` for an image sequence or a sprite sheet.
+   */
+  name: string;
+
+  /**
+   * Its media type: `video/mp4`, `image/gif`, `application/json`,
+   * `application/zip` and so on.
+   */
+  mimeType: string;
+
+  /**
+   * What the file had to go without: `fitted to 3840 × 2160` when the
+   * video was made as large as the browser encodes, `audio dropped` when
+   * the browser encodes no sound of the format.
+   */
+  notes: string[];
 }
 
 /**

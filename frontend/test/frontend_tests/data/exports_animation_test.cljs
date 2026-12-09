@@ -2661,3 +2661,19 @@
             (.catch (fn [cause] (t/is false (ex-message cause))))
             (.finally (finish done'))))
       done)))
+
+;; FOR THE PLUGIN API
+
+(t/deftest an-export-is-busy-while-one-runs
+  (t/is (false? (dea/export-busy? {})))
+  (t/is (true? (dea/export-busy? {:export-animation {:in-progress true}})) "in place")
+  (t/is (true? (dea/export-busy? {:export-animation {:job {:job-id (uuid/next)}}})) "in a tab"))
+
+(t/deftest the-file-of-an-export-is-named-as-its-download
+  (t/is (= "Intro-2.mp4" (dea/file-name {:name "Intro 2" :ext ".mp4"})))
+  (t/is (= "animation.zip" (dea/file-name {:name nil :ext ".zip"}))))
+
+(t/deftest the-notes-of-an-export-in-words
+  (t/is (= ["fitted to 4092 × 2302" "audio dropped"]
+           (dea/note-texts {:status :ok :fitted [4092 2302] :audio-dropped true})))
+  (t/is (= [] (dea/note-texts {:status :ok}))))

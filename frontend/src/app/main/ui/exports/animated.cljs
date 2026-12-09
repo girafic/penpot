@@ -96,29 +96,15 @@
                :disabled? (boolean cancelling?)}
         paused? (assoc :note ["workspace.options.export.tab-paused"])))))
 
-(defn- board-size
-  [board]
-  (let [{:keys [width height]} (:selrect board)]
-    [(mth/round (or width 0)) (mth/round (or height 0))]))
+(def ^:private board-size daf/board-size)
 
-(defn frame-count
-  "How many frames an export of `timeline` at `fps` has: its frames (see
-  `cta/frame-times`), and in ping-pong those back to the start, but the
-  first when it loops (`loop?`, see `cta/ping-pong-frames`)."
-  [timeline fps loop?]
-  (let [n (count (cta/frame-times (or (:duration timeline) 0) fps))]
-    (if (= :ping-pong (cta/playback-mode timeline))
-      (+ n (max 0 (- n (if loop? 2 1))))
-      n)))
+(def frame-count
+  "How many frames an export of a timeline has (see `daf/frame-count`)."
+  daf/frame-count)
 
-(defn sprite-sheet
-  "The grid of the sprite sheet of `board` (see `cta/sprite-grid`), its
-  `timeline` at `fps` and `scale`, laid out as `layout`, looping or not."
-  [board timeline fps scale layout loop?]
-  (let [[w h] (board-size board)]
-    (cta/sprite-grid (frame-count timeline fps loop?)
-                     (mth/round (* w scale)) (mth/round (* h scale))
-                     layout)))
+(def sprite-sheet
+  "The grid of the sprite sheet of a board (see `daf/sprite-sheet`)."
+  daf/sprite-sheet)
 
 (defn issues-shown
   "The issues `kinds` of `format` the panel lists with the export settings
@@ -322,26 +308,14 @@
         on-outline
         (mf/use-fn (mf/deps on-change) #(on-change {:outline (dom/checked? (dom/get-target %))}))
 
+        ;; the boards it shows, one too, named in the params: the
+        ;; workspace would export its active board, the root of the
+        ;; first shape selected, which may be another
         on-export-click
         (mf/use-fn
-         (mf/deps on-export format quality fps scale loop? audio? svg-opts export-boards
-                  image layout sound)
+         (mf/deps on-export export boards formats)
          (fn []
-           (on-export (cond-> (merge {:format format
-                                      :quality quality
-                                      :fps fps
-                                      :scale scale
-                                      :loop? loop?
-                                      :audio? audio?
-                                      ;; the boards it shows, one too: the
-                                      ;; workspace would export its active
-                                      ;; board, the root of the first shape
-                                      ;; selected, which may be another
-                                      :boards export-boards}
-                                     svg-opts)
-                        (= format :sequence) (assoc :image-format image)
-                        (= format :sprite)   (assoc :sprite-layout layout)
-                        (= format :audio)    (assoc :audio-format sound)))))
+           (on-export (daf/export-params export boards formats))))
 
         ;; the tab of the job said nothing: open it again, in this click,
         ;; or export here

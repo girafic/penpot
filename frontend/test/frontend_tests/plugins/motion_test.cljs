@@ -24,6 +24,7 @@
    [app.common.uuid :as uuid]
    [app.main.data.changes :as dch]
    [app.main.data.workspace.tokens.propagation :as dwtp]
+   [app.main.features :as features]
    [app.main.repo :as rp]
    [app.main.store :as st]
    [app.plugins.api :as api]
@@ -1980,3 +1981,39 @@
         (t/is (= #{:layout-row-gap} (into #{} (map :property) (:keyframes (stored-track store context board board)))))
         (t/is (mth/close? 14 (.valueAt timeline board "rowGap" 500)) "the gap plays")
         (t/is (mth/close? 5 (.valueAt timeline rect "topMargin" 500)) "the margin plays")))))
+
+(t/deftest an-export-through-the-plugin-refuses-what-it-cannot-do
+  (t/async
+    done
+    (thw/setup-wasm-mocks!)
+    (let [[store ^js context] (setup true)
+          [^js board ^js rect] (board-with-rect context)
+          ^js timeline         (.addTimeline board)
+          _                    (.addKeyframe timeline rect #js {:property "opacity" :time 0 :value 1})
+          refused              (fn [label pattern promise]
+                                 (-> promise
+                                     (.then (fn [_] (t/is false label)))
+                                     (.catch (fn [cause] (t/is (re-find pattern (str cause)) label)))))]
+      (-> (refused "options that are no object" #"should be an object" (.export timeline "gif"))
+          (.then #(refused "a format it does not know" #"format should be one of"
+                           (.export timeline #js {:format "tiff"})))
+          (.then #(refused "a download that is no boolean" #"downloads it"
+                           (.export timeline #js {:download "yes"})))
+          ;; the checks run as it is called
+          (.then #(refused "without the WASM renderer" #"WASM renderer"
+                           (with-redefs [features/active-feature? (fn [_ feature] (= feature "animation/v1"))]
+                             (.export timeline))))
+          (.then #(refused "a format the board does not offer" #"cannot be exported as audio"
+                           (.export timeline #js {:format "audio"})))
+          (.then (fn []
+                   (ptk/emit! store #(assoc % :export-animation {:in-progress true}))
+                   (refused "while another export runs" #"Another animation export is running"
+                            (.export timeline #js {:format "mp4"}))))
+          (.then (fn []
+                   (t/is (= {:in-progress true} (:export-animation @store)) "that one goes on")
+                   (ptk/emit! store #(dissoc % :export-animation))))
+          (.catch (fn [cause] (t/is (nil? cause) (str cause))))
+          (.finally (fn []
+                      (thw/teardown-wasm-mocks!)
+                      (done)
+                      nil))))))

@@ -76,6 +76,90 @@
   (let [file (:audio-format export)]
     (if (some #{file} cta/export-audio-formats) file :wav)))
 
+(def svg-options
+  "The options of an SVG export, by their key in the params of an export
+  (see `dea/run-export`) and the key of each in the export settings of a
+  board (see `cta/schema:export`): the names of its layers as ids, a
+  bounding box, its texts as outlines."
+  {:ids? :ids :bbox? :bbox :outline? :outline})
+
+(defn board-size
+  "The size of `board` in whole pixels, `[width height]`."
+  [board]
+  (let [{:keys [width height]} (:selrect board)]
+    [(mth/round (or width 0)) (mth/round (or height 0))]))
+
+(defn frame-count
+  "How many frames an export of `timeline` at `fps` has: its frames (see
+  `cta/frame-times`), and in ping-pong those back to the start, but the
+  first when it loops (`loop?`, see `cta/ping-pong-frames`)."
+  [timeline fps loop?]
+  (let [n (count (cta/frame-times (or (:duration timeline) 0) fps))]
+    (if (= :ping-pong (cta/playback-mode timeline))
+      (+ n (max 0 (- n (if loop? 2 1))))
+      n)))
+
+(defn sprite-sheet
+  "The grid of the sprite sheet of `board` (see `cta/sprite-grid`), its
+  `timeline` at `fps` and `scale`, laid out as `layout`, looping or not."
+  [board timeline fps scale layout loop?]
+  (let [[w h] (board-size board)]
+    (cta/sprite-grid (frame-count timeline fps loop?)
+                     (mth/round (* w scale)) (mth/round (* h scale))
+                     layout)))
+
+(defn export-params
+  "The params of an export (see `dea/export-animation`) of `boards` with
+  their `timelines` (by board id) as the export settings `export` say
+  (see `cta/schema:export`), as the export panel makes them: the format
+  set, or the first of `formats` (those offered) when it is not one of
+  them; its quality, frame rate, looping and sound; the options of an
+  SVG; the kind of the pictures of a sequence, the layout of a sprite
+  sheet or the file of the sound alone; each board at the scale its size
+  gives it (`:boards`), and the `:scale` of the first."
+  [export boards formats]
+  (let [format (let [format (:format export)]
+                 (if (some #{format} formats) format (first formats)))
+        size   (get export :size "1")
+        scaled (mapv (fn [board]
+                       (let [[w h] (board-size board)]
+                         {:board-id (:id board) :scale (cta/export-size-scale size w h)}))
+                     boards)]
+    (cond-> (merge {:format  format
+                    :quality (get export :quality :high)
+                    :fps     (get export :fps 30)
+                    :scale   (:scale (first scaled))
+                    :loop?   (get export :loop true)
+                    ;; MP4 and WebM carry the sound of the audio clips, unless left out
+                    :audio?  (get export :audio true)
+                    :boards  scaled}
+                   (into {} (map (fn [[option key]] [option (get export key false)])) svg-options))
+      (= format :sequence) (assoc :image-format (image-format export))
+      (= format :sprite)   (assoc :sprite-layout (sprite-layout export))
+      (= format :audio)    (assoc :audio-format (audio-format export)))))
+
+(defn export-refusal
+  "Why an export of `boards` with their `timelines` (by board id) as
+  `params` (see `export-params`) cannot start, nil when it can:
+  `:too-many-frames`, more frames than `cta/max-export-frames` in a format
+  made of them, or `:sprite-too-large` (see `cta/sprite-too-large?`)."
+  [params boards timelines]
+  (let [{:keys [format fps loop? sprite-layout]} params
+        by-id (into {} (map (juxt :id identity)) boards)]
+    (cond
+      (and (contains? raster-formats format)
+           (some #(> (count (cta/frame-times (or (:duration (get timelines (:id %))) 0) fps))
+                     cta/max-export-frames)
+                 boards))
+      :too-many-frames
+
+      (and (= format :sprite)
+           (some (fn [{:keys [board-id scale]}]
+                   (cta/sprite-too-large?
+                    (sprite-sheet (get by-id board-id) (get timelines board-id) fps scale sprite-layout loop?)))
+                 (:boards params)))
+      :sprite-too-large)))
+
 (defn format-label
   "How the format `format` is named in the menu of the export panel; with
   the export settings `export` (see `cta/schema:export`), how the file it

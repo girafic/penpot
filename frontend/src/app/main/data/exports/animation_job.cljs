@@ -30,8 +30,8 @@
   "The options of an SVG export, by the key of each in the export settings
   of a board (see `cta/schema:export`) and in the URL of the tab of a job
   (see `encode-params`): the names of its layers as ids, a bounding box,
-  its texts as outlines."
-  {:ids? :ids :bbox? :bbox :outline? :outline})
+  its texts as outlines (see `daf/svg-options`)."
+  daf/svg-options)
 
 (def format-options
   "The options of the formats that name a kind, by the key of each in the

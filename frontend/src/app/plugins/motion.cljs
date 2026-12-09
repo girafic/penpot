@@ -34,6 +34,9 @@
    [app.common.types.token :as cto]
    [app.common.uuid :as uuid]
    [app.main.data.changes :as dch]
+   [app.main.data.exports.animation :as dea]
+   [app.main.data.exports.animation-formats :as daf]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.audio :as dwaa]
    [app.main.data.workspace.tokens.propagation :as dwtp]
    [app.main.features :as features]
@@ -1894,6 +1897,83 @@
             (add-audio-clip! plugin-id file-id page-id board-id name bytes
                              (cm/canonical-audio-type mime-type)
                              (mth/round (d/nilv start 0)) lane))))
+
+      ;; The board as a file, as the export panel exports it, in the page
+      ;; of the plugin (see `dea/export-file!`): with its export settings,
+      ;; those of `options` taking their place for this export only, and
+      ;; downloaded too with `download`.
+      :export
+      (fn [options]
+        (js/Promise.
+         (fn [resolve reject]
+           (let [options   (if (nil? options) #js {} options)
+                 settings  (when (object? options) (parse-export options))
+                 download? (when (object? options) (obj/get options "download"))
+                 state     @st/state
+                 timeline  (locate)
+                 fail      #(u/reject-not-valid reject :export %)]
+             (cond
+               (not (object? options))
+               (fail "The options should be an object")
+
+               (string? settings)
+               (fail settings)
+
+               (and (some? download?) (not (boolean? download?)))
+               (fail "Whether the browser downloads it should be true or false")
+
+               (not (r/check-permission plugin-id "content:read"))
+               (fail "Plugin doesn't have 'content:read' permission")
+
+               (nil? timeline)
+               (fail "The board has no timeline")
+
+               (not (features/active-feature? state "render-wasm/v1"))
+               (fail "Exporting an animation needs the WASM renderer")
+
+               (not= page-id (:current-page-id state))
+               (fail "The page of the board should be the one open")
+
+               :else
+               (let [page    (u/locate-page file-id page-id)
+                     board   (dm/get-in page [:objects board-id])
+                     played  (dwa/board-export-timeline page (:files state) board-id)
+                     export  (merge export-defaults (:export timeline) settings)
+                     formats (dea/export-formats (:objects page) played true)
+                     params  (daf/export-params export [board] formats)
+                     refusal (daf/export-refusal params [board] {board-id played})]
+                 (cond
+                   (not (some #{(:format export)} formats))
+                   (fail (dm/str "The board cannot be exported as " (name (:format export))
+                                 ", it can as " (str/join ", " (map name formats))))
+
+                   (= :too-many-frames refusal)
+                   (fail (dm/str "The animation has more than " cta/max-export-frames
+                                 " frames at this frame rate"))
+
+                   (= :sprite-too-large refusal)
+                   (fail "The sprite sheet would be too large")
+
+                   :else
+                   (-> (dea/export-file! params :download? (true? download?))
+                       (.then (fn [result]
+                                (case (:status result)
+                                  :ok
+                                  (.then (.arrayBuffer ^js (:blob result))
+                                         (fn [buffer]
+                                           (resolve #js {:data (js/Uint8Array. buffer)
+                                                         :name (dea/file-name result)
+                                                         :mimeType (:mtype result)
+                                                         :notes (clj->js (dea/note-texts result))})))
+
+                                  :unavailable
+                                  (fail (dm/str "The browser cannot encode " (name (:format params))))
+
+                                  (fail "Nothing plays on the board"))))
+                       (.catch (fn [cause]
+                                 (fail (if (= :export-busy (:type (ex-data cause)))
+                                         "Another animation export is running"
+                                         (or (ex-message cause) "The export failed")))))))))))))
 
       ;; As the export panel sets them and offers them again; a partial
       ;; object changes only what it has.

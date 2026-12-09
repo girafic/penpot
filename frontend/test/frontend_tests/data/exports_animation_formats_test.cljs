@@ -116,3 +116,48 @@
   (t/is (= [:lottie :dotlottie] (daf/offered-formats false false)))
   (t/is (= daf/formats (daf/offered-formats true true)))
   (t/is (not-any? #{:audio} (daf/offered-formats true false)) "no clips, no sound"))
+
+;; THE PARAMS OF AN EXPORT, AS THE PANEL AND THE PLUGIN API MAKE THEM
+
+(def ^:private board
+  {:id (random-uuid) :selrect {:width 400 :height 300}})
+
+(t/deftest the-params-follow-the-export-settings
+  (let [params (daf/export-params {:format :gif :fps 15 :size "2" :loop false :quality :low}
+                                  [board] daf/formats)]
+    (t/is (= :gif (:format params)))
+    (t/is (= 15 (:fps params)))
+    (t/is (= :low (:quality params)))
+    (t/is (false? (:loop? params)))
+    (t/is (= 2 (:scale params)) "the size as a scale")
+    (t/is (= [{:board-id (:id board) :scale 2}] (:boards params)))
+    (t/is (= {:ids? false :bbox? false :outline? false} (select-keys params [:ids? :bbox? :outline?]))
+          "the options of an SVG, off")))
+
+(t/deftest the-params-take-the-defaults-of-the-panel
+  (let [params (daf/export-params {} [board] daf/formats)]
+    (t/is (= {:format :mp4 :quality :high :fps 30 :scale 1 :loop? true :audio? true}
+             (select-keys params [:format :quality :fps :scale :loop? :audio?])))))
+
+(t/deftest a-format-not-offered-falls-back-to-the-first
+  (t/is (= :lottie (:format (daf/export-params {:format :mp4} [board] [:lottie :dotlottie])))))
+
+(t/deftest the-params-name-the-kinds-of-their-format
+  (t/is (= :webp (:image-format (daf/export-params {:format :sequence :image-format :webp} [board] daf/formats))))
+  (t/is (= :row (:sprite-layout (daf/export-params {:format :sprite :sprite-layout :row} [board] daf/formats))))
+  (t/is (= :m4a (:audio-format (daf/export-params {:format :audio :audio-format :m4a} [board] daf/formats))))
+  (t/is (not (contains? (daf/export-params {:format :mp4 :image-format :webp} [board] daf/formats) :image-format))
+        "only the kind of the format"))
+
+(t/deftest an-export-refuses-too-many-frames-or-a-sheet-too-large
+  (let [short-tl {:duration 1000}
+        long-tl  {:duration 120000}
+        timeline #(hash-map (:id board) %)]
+    (t/is (nil? (daf/export-refusal (daf/export-params {:format :mp4} [board] daf/formats) [board] (timeline short-tl))))
+    (t/is (= :too-many-frames
+             (daf/export-refusal (daf/export-params {:format :mp4 :fps 30} [board] daf/formats) [board] (timeline long-tl))))
+    (t/is (nil? (daf/export-refusal (daf/export-params {:format :lottie} [board] daf/formats) [board] (timeline long-tl)))
+          "markup has no frames to count")
+    (t/is (= :sprite-too-large
+             (daf/export-refusal (daf/export-params {:format :sprite :fps 60 :size "4"} [board] daf/formats)
+                                 [board] (timeline {:duration 10000}))))))

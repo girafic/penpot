@@ -2432,12 +2432,12 @@
   "A promise of the export of the `:boards` of `params` (the panel names
   those it shows, one too; several go into a ZIP named after the file,
   see `run-exports`), else of the active board, run in the workspace
-  tab, downloaded: the canvas renders in full quality
-  meanwhile and shows the animation at the playhead again after. It
-  starts once its texts are laid out with their faces (see
+  tab, downloaded unless `download?` is false: the canvas renders in full
+  quality meanwhile and shows the animation at the playhead again after.
+  It starts once its texts are laid out with their faces (see
   `texts-laid-out`), with the file as it is then: what was edited
   meanwhile goes along, as WASM draws it so."
-  [state params]
+  [state params & {:keys [download?] :or {download? true}}]
   (let [bridge    (or (:bridge params) (default-bridge))
         was-fast  (begin-full-quality! bridge)
         boards    (or (not-empty (:boards params))
@@ -2471,7 +2471,7 @@
              promise)))
         (.then
          (fn [result]
-           (when (= :ok (:status result))
+           (when (and download? (= :ok (:status result)))
              (download-result result))
            result))
         (.finally
@@ -2495,17 +2495,30 @@
         (rx/empty)
         (rx/of (start-export-animation params))))))
 
+(defn- export-state
+  "The state of an export of `format` as it starts (see
+  `refs/export-animation`), which the panel shows."
+  [format]
+  {:in-progress true
+   :current 0
+   :total 0
+   :percent 0
+   :cancelling? false
+   :format format})
+
+(defn- export-started
+  [format]
+  (ptk/reify ::export-started
+    ptk/UpdateEvent
+    (update [_ state]
+      (assoc state :export-animation (export-state format)))))
+
 (defn- start-export-animation
   [{:keys [format] :as params}]
   (ptk/reify ::start-export-animation
     ptk/UpdateEvent
     (update [_ state]
-      (assoc state :export-animation {:in-progress true
-                                      :current 0
-                                      :total 0
-                                      :percent 0
-                                      :cancelling? false
-                                      :format format}))
+      (assoc state :export-animation (export-state format)))
 
     ptk/WatchEvent
     (watch [_ state _]
@@ -2525,6 +2538,46 @@
                      (rx/of (ntf/error (or (ex-message cause)
                                            (tr "workspace.options.export.codec-unavailable")))
                             (finish-export-state))))))))))))
+
+(defn export-busy?
+  "Whether an animated export runs, in place or in a tab of its own (see
+  `export-animation`, `deaw/start-export-job`)."
+  [state]
+  (contains? state :export-animation))
+
+(defn export-file!
+  "A promise of the export of the `:boards` of `params` (see
+  `daf/export-params`) run in the workspace tab, as `export-animation`
+  runs it in place, the export panel showing how far it is: its result
+  (see `run-export`), the file downloaded too when `download?`. It
+  rejects with `:export-busy` while another export runs."
+  [params & {:keys [download?]}]
+  (let [state @st/state]
+    (if (export-busy? state)
+      (js/Promise.reject (ex-info "An animation export is running" {:type :export-busy}))
+      (do
+        (st/emit! (export-started (:format params)))
+        (-> (export-in-place state params :download? (true? download?))
+            (.finally #(st/emit! (finish-export-state))))))))
+
+(defn file-name
+  "The name of the file of an export `result` (see `run-export`), with
+  its extension, as its download has it."
+  [{:keys [name ext]}]
+  (safe-filename name ext))
+
+(defn note-texts
+  "What an export ending with `result` had to go without (see
+  `export-notes`), in words of the plugin API: `fitted to W × H`, `audio
+  dropped`."
+  [result]
+  (into []
+        (keep (fn [[kind w h]]
+                (case kind
+                  :fitted        (dm/str "fitted to " w " × " h)
+                  :audio-dropped "audio dropped"
+                  nil)))
+        (:notes (export-notes result))))
 
 (defn cancel-in-place!
   "Cancel the export run in the workspace tab, if one runs (see
