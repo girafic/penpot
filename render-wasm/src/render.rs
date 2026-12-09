@@ -1083,13 +1083,12 @@ pub(crate) struct RenderState {
     /// Cleared at the beginning of a render pass; set to true after we clear Cache the first
     /// time we are about to blit a tile into Cache for this pass.
     pub cache_cleared_this_render: bool,
-    /// True if the current tile had shapes assigned to it when we
-    /// started rendering it. Lets us distinguish a genuinely empty
-    /// tile (skip composite, just clear) from a tile whose walker
-    /// finished its work in a previous PAF and is now being resumed
-    /// (must composite to present the work). Reset when current_tile
-    /// changes.
-    pub current_tile_had_shapes: bool,
+    /// Whether the current tile still has to go on the canvas (see
+    /// `TileOwed`): a genuinely empty tile does not (skip composite, just
+    /// clear), nor one already on it; one whose walker began it in a
+    /// previous PAF and finishes now does (must composite to present the
+    /// work). Set anew when current_tile changes.
+    pub current_tile_owed: TileOwed,
     /// During interactive transforms we keep `Target` between rAFs. Seed the
     /// interactive backdrop exactly once per gesture (first rAF) so we don't
     /// repeatedly overwrite tiles that have already been updated.
@@ -1351,7 +1350,7 @@ impl RenderState {
             preview_mode: false,
             export_context: None,
             cache_cleared_this_render: false,
-            current_tile_had_shapes: false,
+            current_tile_owed: TileOwed::default(),
             interactive_target_seeded: false,
             preserve_target_during_render: false,
             settling_transform: false,
@@ -5830,9 +5829,9 @@ impl RenderState {
                     let tile_rect = self.get_current_tile_bounds()?;
                     // Composite if the walker did work in this PAF (`!is_empty`) OR
                     // the tile has unfinished work from a previous PAF
-                    // (`current_tile_had_shapes` was set when we populated pending_nodes
-                    // for this tile).
-                    if !is_empty || self.current_tile_had_shapes {
+                    // (`current_tile_owed` was set when we populated pending_nodes
+                    // for this tile), once: see `TileOwed`.
+                    if self.current_tile_owed.take(!is_empty) {
                         current_clean = false;
                         if self.options.is_interactive_transform() {
                             // During drag, avoid snapshot-based caching. Draw Current directly
@@ -5874,11 +5873,11 @@ impl RenderState {
             // let's check if there are more pending nodes
             if let Some(next_tile) = self.pending_tiles.pop() {
                 self.group_reach.clear();
-                // Reset for the new tile. We'll flip it to true if the
-                // tile has shapes, so a later "is_empty=true" reflects
-                // a resumed-from-yield case rather than a genuinely
-                // empty tile.
-                self.current_tile_had_shapes = false;
+                // Reset for the new tile. It is owed if the tile has
+                // shapes, so a later "is_empty=true" reflects a
+                // resumed-from-yield case rather than a genuinely empty
+                // tile.
+                self.current_tile_owed = TileOwed::default();
                 self.tile_atlas_flushed = false;
                 // Every tile walks from the root shapes with depth zero. Only a
                 // drained walk reaches here; an interrupted one returns Partial.
@@ -5948,9 +5947,7 @@ impl RenderState {
                 }
 
                 self.update_render_context(next_tile);
-                if !valid_ids.is_empty() {
-                    self.current_tile_had_shapes = true;
-                }
+                self.current_tile_owed = TileOwed::begin(!valid_ids.is_empty());
 
                 self.pending_nodes
                     .extend(valid_ids.into_iter().map(NodeRenderState::unwalked));
@@ -6676,9 +6673,62 @@ fn changes_most_tiles(request: PassRequest) -> bool {
         && request.uncached * 2 >= request.visible
 }
 
+/// Whether the current tile of a walk still has to go on the canvas (see
+/// `render_shape_tree_partial`): a tile begun with shapes does, also when
+/// the walk of it ends in a later frame without drawing there (it drew
+/// before it stopped); a tile without them does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileOwed(bool);
+
+impl TileOwed {
+    /// A tile the walk begins, `has_shapes` or not.
+    pub fn begin(has_shapes: bool) -> Self {
+        Self(has_shapes)
+    }
+
+    /// Whether the tile goes on the canvas after a walk of it that drew
+    /// (`drew`) or not. Once on it, it is owed no more: the walk comes back
+    /// to the last visible tile when a sync render goes on with the
+    /// interest ring, and putting it there again would draw the cleared
+    /// `Current` over it, which empties it where the draw replaces pixels
+    /// (`BlendMode::Src`), as the masked passes of the view mode draw their
+    /// tiles into the backbuffer.
+    pub fn take(&mut self, drew: bool) -> bool {
+        let composite = drew || self.0;
+        self.0 = false;
+        composite
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_goes_on_the_canvas_once_for_what_it_drew() {
+        // the last visible tile: its walk draws it, and a sync render comes
+        // back to it on its way to the interest ring
+        let mut owed = TileOwed::begin(true);
+        assert!(owed.take(true), "what it drew goes on the canvas");
+        assert!(!owed.take(false), "the cleared Current does not, over it");
+        assert!(owed.take(true), "what it draws again does");
+    }
+
+    #[test]
+    fn a_tile_a_frame_stopped_in_goes_on_the_canvas_when_its_walk_ends() {
+        // it drew before the frame stopped; the next one ends it drawing
+        // nothing more
+        let mut owed = TileOwed::begin(true);
+        assert!(owed.take(false));
+        assert!(!owed.take(false));
+    }
+
+    #[test]
+    fn a_tile_without_shapes_does_not_go_on_the_canvas_empty() {
+        let mut owed = TileOwed::begin(false);
+        assert!(!owed.take(false));
+        assert_eq!(TileOwed::default(), TileOwed::begin(false));
+    }
 
     #[test]
     fn a_text_in_3d_draws_one_way_at_its_baselines_as_they_fall() {
