@@ -7313,6 +7313,9 @@ msgstr "Leader"
 msgid "workspace.animation.follow-choose"
 msgstr "Choose a layer"
 
+msgid "workspace.animation.layer-search"
+msgstr "Choose or search a layer"
+
 #: src/app/main/ui/workspace/sidebar/options/menus/motion.cljs
 msgid "workspace.animation.follow-pick"
 msgstr "Pick the leader on the canvas or in the layers"

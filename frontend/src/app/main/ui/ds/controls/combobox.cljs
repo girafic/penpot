@@ -30,6 +30,7 @@
    [:class {:optional true} :string]
    [:max-length {:optional true} :int]
    [:placeholder {:optional true} :string]
+   [:aria-label {:optional true} :string]
    [:disabled {:optional true} :boolean]
    [:default-selected {:optional true} :string]
    [:select-only {:optional true} :boolean]
@@ -39,7 +40,7 @@
 
 (mf/defc combobox*
   {::mf/schema schema:combobox}
-  [{:keys [id options class placeholder disabled has-error default-selected select-only max-length empty-to-end on-change] :rest props}]
+  [{:keys [id options class placeholder aria-label disabled has-error default-selected select-only max-length empty-to-end on-change] :rest props}]
   (let [;; NOTE: we use mfu/bean here for transparently handle
         ;; options provide as clojure data structures or javascript
         ;; plain objects and lists.
@@ -303,6 +304,7 @@
                 :class (stl/css :input)
                 :auto-complete "off"
                 :aria-autocomplete (if select-only "none" "both")
+                :aria-label aria-label
                 :aria-expanded is-open
                 :aria-controls listbox-id
                 :aria-activedescendant focused-id

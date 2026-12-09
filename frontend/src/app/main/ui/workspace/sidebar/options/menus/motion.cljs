@@ -41,6 +41,7 @@
    [app.main.ui.ds.foundations.assets.icon :as i]
    [app.main.ui.hooks :as hooks]
    [app.main.ui.workspace.sidebar.options.menus.interactions :refer [prototype-pill*]]
+   [app.main.ui.workspace.sidebar.options.menus.layer-select :as ls :refer [layer-select*]]
    [app.main.ui.workspace.timeline.easing :as easing :refer [easing-menu* easing-curve-editor*]]
    [app.util.dom :as dom]
    [app.util.i18n :refer [tr]]
@@ -1260,9 +1261,7 @@
         leaders   (mf/with-memo [objects timeline shape-id layer?]
                     (when layer? (cltl/follow-leaders objects timeline shape-id)))
         options   (mf/with-memo [leaders objects]
-                    (into [{:id "" :label (tr "workspace.animation.follow-choose")}]
-                          (map (fn [id] {:id (dm/str id) :label (dm/get-in objects [id :name])}))
-                          leaders))
+                    (ls/layer-options objects leaders))
         ;; the layer whose section the + opened
         open*     (mf/use-state nil)
         open?     (or (some? follow) (= shape-id (deref open*)))
@@ -1342,11 +1341,12 @@
          [:div {:class (stl/css :follow-rows)}
           [:> animation-row* {:label (tr "workspace.animation.follow-leader")}
            [:div {:class (stl/css :follow-leader)}
-            [:> select* {:class (stl/css :follow-leader-select)
-                         :options options
-                         :default-selected (if (some? follow) (dm/str (:leader follow)) "")
-                         :aria-label (tr "workspace.animation.follow-leader")
-                         :on-change on-leader}]
+            [:> layer-select* {:class (stl/css :follow-leader-select)
+                               :options options
+                               :selected (if (some? follow) (dm/str (:leader follow)) "")
+                               :placeholder (tr "workspace.animation.layer-search")
+                               :aria-label (tr "workspace.animation.follow-leader")
+                               :on-change on-leader}]
             [:> icon-button* {:variant "ghost"
                               :aria-label (tr "workspace.animation.follow-pick")
                               :aria-pressed picking?
@@ -1575,11 +1575,12 @@
        [:*
         [:> animation-row* {:label (tr "workspace.animation.link-source")}
          [:div {:class (stl/css :follow-leader)}
-          [:> select* {:class (stl/css :follow-leader-select)
-                       :options sources
-                       :default-selected (if (some? source) (dm/str source) "")
-                       :aria-label (tr "workspace.animation.link-source")
-                       :on-change on-source}]
+          [:> layer-select* {:class (stl/css :follow-leader-select)
+                             :options sources
+                             :selected (if (some? source) (dm/str source) "")
+                             :placeholder (tr "workspace.animation.layer-search")
+                             :aria-label (tr "workspace.animation.link-source")
+                             :on-change on-source}]
           [:> icon-button* {:variant "ghost"
                             :aria-label (tr "workspace.animation.link-pick")
                             :aria-pressed picking?
@@ -1682,9 +1683,7 @@
                     riding? (into #{:x :y}))
         sources   (mf/with-memo [objects timeline layer?]
                     (when layer?
-                      (into [{:id "" :label (tr "workspace.animation.link-choose")}]
-                            (map (fn [id] {:id (dm/str id) :label (dm/get-in objects [id :name])}))
-                            (cltl/link-sources objects timeline))))
+                      (ls/layer-options objects (cltl/link-sources objects timeline))))
         ;; the property a draft is for, of the layer its + was pressed on
         draft*    (mf/use-state nil)
         draft     (let [[id property] (deref draft*)]
@@ -1980,9 +1979,7 @@
         paths     (mf/with-memo [objects timeline shape-id layer?]
                     (when layer? (cltl/ride-paths objects timeline shape-id)))
         options   (mf/with-memo [paths objects]
-                    (into [{:id "" :label (tr "workspace.animation.follow-choose")}]
-                          (map (fn [id] {:id (dm/str id) :label (dm/get-in objects [id :name])}))
-                          paths))
+                    (ls/layer-options objects paths))
         ;; the layer whose section the + opened
         open*     (mf/use-state nil)
         open?     (or (some? ridden) (= shape-id (deref open*)))
@@ -2070,11 +2067,12 @@
          [:div {:class (stl/css :follow-rows)}
           [:> animation-row* {:label (tr "workspace.animation.path-follow-path")}
            [:div {:class (stl/css :follow-leader)}
-            [:> select* {:class (stl/css :follow-leader-select)
-                         :options options
-                         :default-selected (if (some? ridden) (dm/str (:path ridden)) "")
-                         :aria-label (tr "workspace.animation.path-follow-path")
-                         :on-change on-path}]
+            [:> layer-select* {:class (stl/css :follow-leader-select)
+                               :options options
+                               :selected (if (some? ridden) (dm/str (:path ridden)) "")
+                               :placeholder (tr "workspace.animation.layer-search")
+                               :aria-label (tr "workspace.animation.path-follow-path")
+                               :on-change on-path}]
             [:> icon-button* {:variant "ghost"
                               :aria-label (tr "workspace.animation.path-follow-pick")
                               :aria-pressed picking?
@@ -2133,9 +2131,7 @@
         goals     (mf/with-memo [objects timeline shape-id chain?]
                     (when chain? (cltl/reach-goals objects timeline shape-id)))
         options   (mf/with-memo [goals objects]
-                    (into [{:id "" :label (tr "workspace.animation.follow-choose")}]
-                          (map (fn [id] {:id (dm/str id) :label (dm/get-in objects [id :name])}))
-                          goals))
+                    (ls/layer-options objects goals))
         ;; the layer whose section the + opened
         open*     (mf/use-state nil)
         open?     (or (some? ik) (= shape-id (deref open*)))
@@ -2222,11 +2218,12 @@
             [:*
              [:> animation-row* {:label (tr "workspace.animation.reach-goal")}
               [:div {:class (stl/css :follow-leader)}
-               [:> select* {:class (stl/css :follow-leader-select)
-                            :options options
-                            :default-selected (if (some? ik) (dm/str (:goal ik)) "")
-                            :aria-label (tr "workspace.animation.reach-goal")
-                            :on-change on-goal}]
+               [:> layer-select* {:class (stl/css :follow-leader-select)
+                                  :options options
+                                  :selected (if (some? ik) (dm/str (:goal ik)) "")
+                                  :placeholder (tr "workspace.animation.layer-search")
+                                  :aria-label (tr "workspace.animation.reach-goal")
+                                  :on-change on-goal}]
                [:> icon-button* {:variant "ghost"
                                  :aria-label (tr "workspace.animation.reach-pick")
                                  :aria-pressed picking?
