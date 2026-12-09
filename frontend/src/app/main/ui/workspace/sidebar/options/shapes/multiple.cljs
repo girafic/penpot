@@ -42,7 +42,8 @@
    [rumext.v2 :as mf]))
 
 (def ^:private ref:motion-timeline
-  (l/derived dwa/current-timeline st/state))
+  ;; with the changes pending at the playhead (see `dwa/pending`)
+  (l/derived dwa/posed-timeline st/state))
 
 (def ^:private ref:playhead
   (l/derived dwa/shown-playhead st/state))

@@ -119,6 +119,8 @@
       (d/update-vals timelines #(ctas/sync-timeline % objects (:current-file-id state) {(:id style) style} (:id style))))
     timelines))
 
+(declare pending with-pending)
+
 (defn- shown-timelines
   "The timelines the canvas shows at the playhead: only the one of the
   active board plays, with the ones of the component copies in it, which
@@ -127,11 +129,16 @@
   (see `preview-animation-style`)."
   [state]
   (let [board-id  (active-board-id state)
-        timelines (with-style-preview state (get-timelines state))]
+        timelines (with-style-preview state (get-timelines state))
+        objects   (dsh/lookup-page-objects state)
+        ;; with the changes pending at the playhead (see `pending`)
+        pending   (pending state)]
     (if (some? board-id)
-      (merge (select-keys timelines [board-id])
-             (copy-timelines (dsh/lookup-page-objects state) timelines
-                             (dsh/lookup-libraries state) board-id))
+      (cond-> (merge (select-keys timelines [board-id])
+                     (copy-timelines objects timelines
+                                     (dsh/lookup-libraries state) board-id))
+        (and (some? pending) (contains? timelines board-id))
+        (update board-id with-pending pending objects))
       {})))
 
 (defn animated-board-ids
@@ -432,6 +439,162 @@
     ptk/EffectEvent
     (effect [_ _ _]
       (swap! storage/user assoc ::row-height height))))
+
+(declare apply-preview)
+
+(def keying-modes
+  "How an edit in motion mode keys the properties it changes that are
+  animated already (see `keying`)."
+  #{:always :rec-only})
+
+(defn keying
+  "How an edit in motion mode keys the properties it changes that are
+  animated already, as the user last chose: `:always`, as After Effects
+  (an edit keys them at the playhead, recording or not), or `:rec-only`,
+  as Blender (while not recording, an edit changes the keyframes at the
+  playhead only; its other changes show at the playhead, not kept, until
+  it moves, see `pending`). Recording, both key all an edit changes."
+  [state]
+  (let [mode (or (dm/get-in state [:workspace-animation :keying])
+                 (get storage/user ::keying))]
+    (if (contains? keying-modes mode) mode :always)))
+
+(defn keys-pending?
+  "Whether an edit in `state` leaves the changes of animated properties
+  between keyframes pending (see `pending`) rather than keying them: as
+  Blender keys (see `keying`), while not recording."
+  [state]
+  (and (= :rec-only (keying state))
+       (not (dm/get-in state [:workspace-animation :auto-keyframe?] false))))
+
+(defn set-keying
+  "Key edits as `mode` says (see `keying`), kept for the next time. The
+  changes pending go (see `pending`)."
+  [mode]
+  (ptk/reify ::set-keying
+    ptk/UpdateEvent
+    (update [_ state]
+      (-> state
+          (assoc-in [:workspace-animation :keying] mode)
+          (update :workspace-animation dissoc :pending)))
+
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (apply-preview)))
+
+    ptk/EffectEvent
+    (effect [_ _ _]
+      (swap! storage/user assoc ::keying mode))))
+
+(defn pending
+  "The changes of animated properties that edits left at the playhead and
+  no keyframe keeps yet (see `keying`): `{:board-id :time :slots
+  {[shape-id property index] value}}`, nil without any. They count while
+  the active board and the playhead are where they were left; moving the
+  playhead, playing, undo, redo or another board drop them."
+  [state]
+  (let [pending (dm/get-in state [:workspace-animation :pending])]
+    (when (and (some? pending)
+               (seq (:slots pending))
+               (motion-mode? state)
+               (= (:board-id pending) (active-board-id state))
+               (= (:time pending) (playhead state)))
+      pending)))
+
+(defn with-pending
+  "`timeline` with the changes `pending` holds (see `pending`) as
+  keyframes at their time, each with the timing of the segment it splits:
+  what shows the layers at the playhead shows them so. `objects` holds
+  the paths whose outlines are pending."
+  [timeline pending objects]
+  (if (or (nil? timeline) (empty? (:slots pending)))
+    timeline
+    (let [time (:time pending)]
+      (reduce-kv
+       (fn [tl [shape-id property index] value]
+         (if (= :content property)
+           (if-let [shape (get objects shape-id)]
+             (cta/set-outline-at tl shape time value)
+             tl)
+           (cta/add-keyframe tl shape-id
+                             (cond-> (merge {:time time :property property :value value}
+                                            (cta/split-timing tl shape-id property index time))
+                               (some? index) (assoc :index index)))))
+       timeline
+       (:slots pending)))))
+
+(defn posed-timeline
+  "The timeline of the active board as the layers show at the playhead:
+  with the changes pending there (see `pending`)."
+  [state]
+  (let [timeline (current-timeline state)]
+    (if-let [pending (pending state)]
+      (with-pending timeline pending (dsh/lookup-page-objects state))
+      timeline)))
+
+(defn- add-pending
+  "`state` with the keyframes of an edit (see `cta/edit-keyframes`)
+  pending at the playhead of the active board, over those pending there."
+  [state keyframes]
+  (let [slots (reduce (fn [slots {:keys [shape-id property index value]}]
+                        (assoc slots [shape-id property index] value))
+                      (or (:slots (pending state)) {})
+                      keyframes)]
+    (assoc-in state [:workspace-animation :pending]
+              {:board-id (active-board-id state)
+               :time     (playhead state)
+               :slots    slots})))
+
+(defn- pend
+  "Leave the keyframes of an edit (see `cta/edit-keyframes`) pending at
+  the playhead (see `pending`)."
+  [keyframes]
+  (ptk/reify ::pend
+    ptk/UpdateEvent
+    (update [_ state]
+      (add-pending state keyframes))))
+
+(defn- drop-pending
+  "`state` without the changes pending (see `pending`), all of them or
+  those of the slots `slots` (`[shape-id property index]`)."
+  ([state]
+   (update state :workspace-animation dissoc :pending))
+  ([state slots]
+   (let [left (apply dissoc (dm/get-in state [:workspace-animation :pending :slots]) slots)]
+     (if (empty? left)
+       (drop-pending state)
+       (assoc-in state [:workspace-animation :pending :slots] left)))))
+
+(defn- clear-pending
+  []
+  (ptk/reify ::clear-pending
+    ptk/UpdateEvent
+    (update [_ state]
+      (drop-pending state))))
+
+(defn- forget-pending-slots
+  "Drop the changes pending in the slots `slots` (`[shape-id property
+  index]`, see `pending`), which keyframes keep now."
+  [slots]
+  (ptk/reify ::forget-pending-slots
+    ptk/UpdateEvent
+    (update [_ state]
+      (drop-pending state slots))))
+
+(defn forget-pending
+  "Drop the changes pending at the playhead (see `pending`): the layers
+  show the animation there again."
+  []
+  (ptk/reify ::forget-pending
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if (some? (dm/get-in state [:workspace-animation :pending]))
+        (rx/concat
+         (rx/of (clear-pending))
+         (if (some? (dm/get-in state [:workspace-animation :preview]))
+           (rx/of (apply-preview))
+           (rx/empty)))
+        (rx/empty)))))
 
 (defn- item-at
   [items index]
@@ -1325,8 +1488,10 @@
   at `time` of one of the properties not locked in it; `:animated?`,
   whether one of them animates them while not all are keyed; `:locked?`,
   whether all of those that have them are locked in them, which then
-  count for `:keyed` and `:animated?`."
-  [timeline objects shape-ids properties index time]
+  count for `:keyed` and `:animated?`; `:pending?`, whether one of them
+  has a change of them pending at `time` that no keyframe keeps yet (in
+  `pending`, see `dwa/pending`)."
+  [timeline objects shape-ids properties index time & {:keys [pending]}]
   (let [fitting  (filterv (fn [id]
                             (let [shape (get objects id)]
                               (and (some? shape)
@@ -1353,14 +1518,20 @@
                               (not= :all keyed)
                               (some (fn [id] (some #(cta/animated-property? timeline id % index) properties))
                                     counted)))
-     :locked? (boolean (and (seq fitting) (empty? ids)))}))
+     :locked? (boolean (and (seq fitting) (empty? ids)))
+     :pending? (boolean (and (some? pending)
+                             (= time (:time pending))
+                             (some (fn [id]
+                                     (some #(contains? (:slots pending) [id % index]) properties))
+                                   ids)))}))
 
 (defn toggle-keyframes
   "Toggle the keyframes of `properties` of the layers `shape-ids` (or of
   the one `shape-ids` names) at the playhead, as their diamond does (see
   `keyframe-state`): when each layer it keys has one there, remove them;
   otherwise add them to the layers that have none, with the value each
-  property shows there, so the animation is unchanged. One undo step.
+  property shows there, so the animation is unchanged, or the change
+  pending there, which they keep then (see `pending`). One undo step.
   Locked properties keep their keyframes, those a layer does not have
   (see `cta/fits-keyframe?`) get none, and an outline its row has no room
   for (see `ctao/row-takes?`) stays out, with a warning."
@@ -1379,7 +1550,11 @@
              time      (playhead state)
              {:keys [ids keyed]}
              (when (some? tl)
-               (keyframe-state tl objects shape-ids properties index time))]
+               (keyframe-state tl objects shape-ids properties index time))
+             ;; the values shown there, with the changes pending there,
+             ;; which the keyframes added keep (see `pending`)
+             waiting   (pending state)
+             posed     (cond-> tl (some? waiting) (with-pending waiting objects))]
          (if (seq ids)
            (let [open     #(remove (fn [property] (cta/slot-flag? tl % :locked property index)) properties)
                  ;; each layer: its keyframes there, removed when all
@@ -1397,7 +1572,7 @@
                        [tl refused?]
 
                        :else
-                       (let [values  (row-values tl objects shape properties index time)
+                       (let [values  (row-values posed objects shape properties index time)
                              ;; the properties the shape has, with a value:
                              ;; the menus of a group show those of its layers
                              fitting (filterv #(and (cta/fits-keyframe? shape {:property % :index index})
@@ -1417,6 +1592,10 @@
                  [tl' refused?] (reduce step [tl false] ids)
                  changed? (not= tl tl')
                  events   (cond-> []
+                            (and changed? (some? waiting))
+                            (conj (forget-pending-slots (for [id ids property properties]
+                                                          [id property index])))
+
                             changed?
                             (conj (commit-timeline it state (:board-id tl') tl')
                                   (apply-preview))
@@ -1487,25 +1666,47 @@
 (defn set-values-at-playhead
   "Set `property` of the layers `ids` to `value` at the playhead: the
   value of the keyframe each has there, or a new keyframe with the timing
-  of the segment it splits, in one undo step. A locked keyframe keeps
-  its value (see `cta/update-keyframe`)."
+  of the segment it splits, in one undo step; as Blender keys, not
+  recording, a layer animating it with no keyframe there gets none, the
+  value pending there instead (see `keying`). A locked keyframe keeps its
+  value (see `cta/update-keyframe`)."
   [ids property value]
   (ptk/reify ::set-values-at-playhead
     ptk/WatchEvent
     (watch [it state _]
       (if-let [tl (current-or-new-timeline state)]
-        (let [time (playhead state)
-              tl'  (reduce (fn [tl id]
-                             (if-let [keyframe (keyframe-at tl id property time)]
-                               (cta/update-keyframe tl id (:id keyframe) #(assoc % :value value))
-                               (cta/add-keyframe tl id (merge {:time time :property property :value value}
-                                                              (cta/split-timing tl id property nil time)))))
-                           tl
-                           ids)]
-          (if (= tl tl')
-            (rx/empty)
-            (rx/of (commit-timeline it state (:board-id tl') tl')
-                   (apply-preview))))
+        (let [time    (playhead state)
+              ;; as Blender keys, not recording, a property animated
+              ;; with no keyframe here waits (see `keying`)
+              waits   (when (keys-pending? state)
+                        (into []
+                              (comp (filter #(and (nil? (keyframe-at tl % property time))
+                                                  (cta/animated-property? tl % property nil)
+                                                  (not (cta/slot-flag? tl % :locked property nil))))
+                                    (map (fn [id] {:shape-id id :property property :value value})))
+                              ids))
+              waiting (into #{} (map :shape-id) waits)
+              tl'     (reduce (fn [tl id]
+                                (if-let [keyframe (keyframe-at tl id property time)]
+                                  (cta/update-keyframe tl id (:id keyframe) #(assoc % :value value))
+                                  (cta/add-keyframe tl id (merge {:time time :property property :value value}
+                                                                 (cta/split-timing tl id property nil time)))))
+                              tl
+                              (remove waiting ids))]
+          (rx/concat
+           (if (seq waits)
+             (rx/of (pend waits))
+             (rx/empty))
+           (cond
+             (not= tl tl')
+             (rx/of (commit-timeline it state (:board-id tl') tl')
+                    (apply-preview))
+
+             (seq waits)
+             (rx/of (apply-preview))
+
+             :else
+             (rx/empty))))
         (rx/empty)))))
 
 (defn set-at-playhead
@@ -3008,7 +3209,9 @@
   (ptk/reify ::set-active-board
     ptk/UpdateEvent
     (update [_ state]
-      (update state :workspace-animation switch-playhead board-id))
+      ;; another board drops the changes pending at the playhead
+      (cond-> (update state :workspace-animation switch-playhead board-id)
+        (not= board-id (active-board-id state)) (drop-pending)))
 
     ptk/WatchEvent
     (watch [_ state _]
@@ -3136,8 +3339,11 @@
     ptk/UpdateEvent
     (update [_ state]
       ;; a seek shows the way there; only playback goes back (see
-      ;; `show-frame`)
-      (update state :workspace-animation assoc :playhead (max 0 (int time)) :direction 1))
+      ;; `show-frame`); moved, it drops the changes pending at the
+      ;; playhead (see `pending`)
+      (let [time (max 0 (int time))]
+        (cond-> (update state :workspace-animation assoc :playhead time :direction 1)
+          (not= time (playhead state)) (drop-pending))))
 
     ptk/WatchEvent
     (watch [_ _ _]
@@ -3166,9 +3372,11 @@
   (ptk/reify ::show-frame
     ptk/UpdateEvent
     (update [_ state]
-      (update state :workspace-animation assoc
-              :playhead (max 0 (int time))
-              :direction direction))
+      ;; playing drops the changes pending at the playhead
+      (-> (update state :workspace-animation assoc
+                  :playhead (max 0 (int time))
+                  :direction direction)
+          (drop-pending)))
 
     ptk/WatchEvent
     (watch [_ _ _]
@@ -3356,6 +3564,10 @@
   `toggle-timeline-maximized`)."
   []
   (ptk/reify ::close-timeline
+    ptk/UpdateEvent
+    (update [_ state]
+      (drop-pending state))
+
     ptk/WatchEvent
     (watch [_ _ _]
       (rx/of (dock-timeline)
@@ -3619,7 +3831,8 @@
                 ;; on a keyframe its own outline, not the one matched to
                 ;; the others (see `ctao/matched-outlines`)
                 value (or (:value (keyframe-at tl id :content time))
-                          (-> (cta/resolve-animations tl objects)
+                          ;; with the outline pending there (see `pending`)
+                          (-> (cta/resolve-animations (posed-timeline state) objects)
                               (update :tracks select-keys [id])
                               (cta/values-at time)
                               (dm/get-in [id :content]))
@@ -3651,18 +3864,32 @@
            (let [time     (playhead state)
                  new-row? (not (some #(= :content (:property %))
                                      (:keyframes (cta/get-track tl id))))
+                 ;; as Blender keys, not recording, an outline animated
+                 ;; with no keyframe here waits, unless its edit was
+                 ;; asked for (see `keying`, `request-outline-edit`)
+                 waits?   (and (keys-pending? state)
+                               (not new-row?)
+                               (nil? (keyframe-at tl id :content time))
+                               (not= id (dm/get-in state [:workspace-animation :outline-edit-id])))
                  at-0     (when (and new-row? (pos? time)) (ctao/outline-value shape nil))
                  tl       (cond-> tl
                             (some? at-0) (cta/set-outline-at shape 0 at-0))
                  track    (cta/get-track tl id)
                  value    (ctao/outline-value (assoc shape :content content) track)]
              ;; the outline at 0 of a new row and the edit, both or none
-             (if (and (or (nil? at-0) (some? (keyframe-at tl id :content 0)))
-                      (outline-takes? tl id time value))
+             (cond
+               waits?
+               (rx/of (pend [{:shape-id id :property :content :value value}])
+                      (apply-preview))
+
+               (and (or (nil? at-0) (some? (keyframe-at tl id :content 0)))
+                    (outline-takes? tl id time value))
                (let [tl (cond-> (cta/set-outline-at tl shape time value)
                           fixed? (cta/set-outline-fixed id time true))]
                  (rx/of (commit-timeline it state (:board-id tl) tl (uuid/next))
                         (apply-preview)))
+
+               :else
                (rx/of (outline-too-large))))
            (rx/empty)))))))
 
@@ -3727,7 +3954,8 @@
 
 (defn- record-canvas-edit
   "Record the edit a commit made on the canvas as keyframes at the
-  playhead (see `cta/record-edit`), with auto-keyframe on also in the
+  playhead (see `cta/edit-keyframes`), or pending there as Blender keys
+  while not recording (see `keying`), with auto-keyframe on also in the
   properties it changes that are not animated yet (see
   `cta/record-unanimated`), which gives a board without animation its
   timeline. They join the undo group of the edit, so both undo together.
@@ -3742,14 +3970,29 @@
                 before  (with-attrs objects undo-changes)
                 after   (with-attrs objects redo-changes)
                 time    (playhead state)
-                tl'     (cond-> (cta/record-edit tl before after time)
+                ;; an edit builds on the changes pending at the playhead
+                shown   (if-let [waiting (pending state)]
+                          (with-pending tl waiting objects)
+                          tl)
+                edit    (cta/edit-keyframes tl shown before after time)
+                ;; as Blender keys, not recording: the keyframes there
+                ;; change, the other changes wait (see `keying`)
+                {kept :update waits :pending}
+                (if (keys-pending? state)
+                  (cta/split-edit tl edit time)
+                  {:update edit})
+                tl'     (cond-> (cta/add-edit-keyframes tl kept time)
                           auto? (cta/record-unanimated before after
                                                        (auto-keyframe-ids state tl redo-changes)
                                                        time))]
-            (if (= tl tl')
-              (rx/of (apply-preview))
-              (rx/of (commit-timeline it state (:board-id tl) tl' undo-group)
-                     (apply-preview))))
+            (rx/concat
+             (if (seq waits)
+               (rx/of (pend waits))
+               (rx/empty))
+             (if (= tl tl')
+               (rx/of (apply-preview))
+               (rx/of (commit-timeline it state (:board-id tl) tl' undo-group)
+                      (apply-preview)))))
           (rx/empty))))))
 
 (defn- restore-preview
@@ -3787,6 +4030,11 @@
                                       (some #(= :mod-obj (:type %)) redo-changes))
                                (record-canvas-edit commit)
                                (restore-preview)))))
+              ;; Undo and redo drop the changes pending at the playhead
+              ;; (see `pending`), as moving it does.
+              (->> stream
+                   (rx/filter #(contains? #{::dwu/undo ::dwu/redo} (ptk/type %)))
+                   (rx/map (fn [_] (forget-pending))))
               ;; An edit ends by dropping its modifiers, the animation
               ;; shown with them.
               (->> stream

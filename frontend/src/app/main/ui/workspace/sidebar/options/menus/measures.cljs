@@ -258,6 +258,10 @@
 (def ^:private ref:timeline
   (l/derived dwa/current-timeline st/state))
 
+(def ^:private ref:posed-timeline
+  ;; with the changes pending at the playhead (see `dwa/pending`)
+  (l/derived dwa/posed-timeline st/state))
+
 (def ^:private ref:objects
   (l/derived :objects refs/workspace-page))
 
@@ -391,10 +395,11 @@
   [{:keys [shape-ids]}]
   (let [playhead (mf/deref ref:playhead)
         timeline (mf/deref ref:timeline)
+        posed    (mf/deref ref:posed-timeline)
         objects  (mf/deref ref:objects)
-        values   (mf/with-memo [timeline objects playhead]
-                   (when (some? timeline)
-                     (-> (cta/resolve-animations timeline objects)
+        values   (mf/with-memo [posed objects playhead]
+                   (when (some? posed)
+                     (-> (cta/resolve-animations posed objects)
                          (cta/values-at playhead))))
         keyed    (fn [property]
                    (when (some? timeline)
