@@ -39,6 +39,12 @@ export abstract class AbstractPluginTask<TParams = any, TResult extends PluginTa
     public readonly params: TParams;
 
     /**
+     * Timeout, in seconds, for this task, in place of the server's default task timeout;
+     * undefined for the default (for a task known to run long, such as an animation export).
+     */
+    public timeoutSecs?: number;
+
+    /**
      * Creates a new plugin task instance.
      *
      * @param task - The name of the task to execute

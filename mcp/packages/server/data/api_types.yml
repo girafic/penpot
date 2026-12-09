@@ -19713,6 +19713,7 @@ Timeline:
             options?: CopyAnimationOptions,
         ): CopyAnimationResult | null;
         exportSettings: TimelineExportSettings;
+        export(options?: TimelineExportOptions): Promise<TimelineExportFile>;
         addMarker(marker: MarkerProps): Marker;
         addAudioClip(
             name: string,
@@ -20001,6 +20002,38 @@ Timeline:
         const [first, ...rest] = board.children;
         timeline.addAnimationStyle(first, 'slide-up');
         timeline.copyAnimation(first, rest, { stagger: 80 });
+        ```
+      export: |-
+        ```
+        export(options?: TimelineExportOptions): Promise<TimelineExportFile>
+        ```
+
+        Exports the board as an animation and gives the file, as the export
+        panel exports it: with the export settings (see `exportSettings`),
+        the options given taking their place for this export only. It runs
+        in the page the plugin runs in: the canvas draws the frames meanwhile
+        and the export panel shows how far it is. The page of the board has
+        to be the one open, with the WASM renderer, and one export runs at a
+        time.
+
+        Parameters
+
+        * options: TimelineExportOptions
+
+          The settings to export with instead of the saved
+          ones, and `download` to have the browser download the file too.
+
+        Returns Promise<TimelineExportFile>
+
+        A promise of the file. It fails when another export runs, the
+        page of the board is not the one open, the WASM renderer is off, the
+        board plays nothing, the format is not one the board offers, the
+        animation has too many frames or the browser cannot encode it.
+
+        Example
+        ```
+        const file = await board.timeline.export({ format: 'gif', fps: 15 });
+        console.log(file.name, file.mimeType, file.data.length);
         ```
       addMarker: |-
         ```
@@ -21936,6 +21969,196 @@ CopyAnimationResult:
 
         How many targets kept their own pivot because they already turn, scale
         or resize: the copy turns, scales or resizes them around it.
+TimelineExportOptions:
+  overview: |-
+    Interface TimelineExportOptions
+    ===============================
+
+    The options of `Timeline.export`: export settings to use instead of the
+    saved ones (see `TimelineExportSettings`), and whether the browser
+    downloads the file too.
+
+    ```
+    interface TimelineExportOptions {
+        download?: boolean;
+        format?: TimelineExportFormat;
+        quality?: "low" | "medium" | "high";
+        fps?: number;
+        size?: TimelineExportSize;
+        loop?: boolean;
+        audio?: boolean;
+        includeIds?: boolean;
+        includeBoundingBox?: boolean;
+        outlineText?: boolean;
+        imageFormat?: "png" | "webp" | "jpg";
+        spriteLayout?: "row" | "column" | "grid";
+        audioFormat?: "wav" | "m4a";
+    }
+    ```
+
+    Hierarchy (View Summary)
+
+    * TimelineExportSettings
+      + TimelineExportOptions
+
+    Referenced by: Timeline
+  members:
+    Properties:
+      download: |-
+        ```
+        download?: boolean
+        ```
+
+        Whether the browser downloads the file too, as the export panel
+        does. `false` by default.
+      format: |-
+        ```
+        format?: TimelineExportFormat
+        ```
+
+        The file: a video (`mp4`, `webm`), an animated image (`gif`, `avif`),
+        the frames as numbered pictures in a ZIP (`sequence`, see
+        `imageFormat`) or as one sprite sheet with its JSON and CSS in a ZIP
+        (`sprite`, see `spriteLayout`), an animated `svg`, a Lottie animation
+        as JSON (`lottie`) or as a dotLottie archive with its images as files
+        (`dotlottie`), or the sound of the audio clips alone (`audio`, see
+        `audioFormat`; only for a timeline with audio clips). `mp4` by
+        default.
+      quality: |-
+        ```
+        quality?: "low" | "medium" | "high"
+        ```
+
+        How good a video, an animated image, the JPG or WebP pictures of an
+        image sequence or an M4A sound look or sound, and so how big its file
+        is. `high` by default.
+      fps: |-
+        ```
+        fps?: number
+        ```
+
+        Frames per second of a video, an animated image, an image sequence
+        or a sprite sheet, 1 to 120. 30 by default.
+      size: |-
+        ```
+        size?: TimelineExportSize
+        ```
+
+        How big it is: a factor of the board up to 10 (`0.5`, `1`, `2`,
+        `3.5`) or a width or height in pixels up to 8192 (`w1920`, `h720`).
+        `1` by default. It takes what the export panel takes (`3,5`, `3.5x`,
+        `512w`, `720h`) and keeps it as above.
+      loop: |-
+        ```
+        loop?: boolean
+        ```
+
+        Whether a GIF, an AVIF or the CSS of a sprite sheet plays over and
+        over. `true` by default.
+      audio: |-
+        ```
+        audio?: boolean
+        ```
+
+        Whether an MP4 or WebM video has the sound of the audio clips of the
+        timeline. `true` by default; the other formats have no sound.
+      includeIds: |-
+        ```
+        includeIds?: boolean
+        ```
+
+        Whether an SVG gives each layer, and the board, its name as its
+        `id` attribute (made a valid XML name, the second layer of a name
+        `<name>_2` and so on), as the "Include id attribute" option of Figma.
+        `false` by default.
+      includeBoundingBox: |-
+        ```
+        includeBoundingBox?: boolean
+        ```
+
+        Whether an SVG starts with a bounding box: an empty rectangle over
+        the board, as the "Include bounding box" option of Figma. `false`
+        by default.
+      outlineText: |-
+        ```
+        outlineText?: boolean
+        ```
+
+        Whether an SVG has its texts as the outlines of their glyphs instead
+        of text with its fonts, as the "Outline text" option of Figma: a
+        smaller file that looks the same everywhere, whose text cannot be
+        selected. The characters, words or lines of a text animated by them
+        are outlines anyway. `false` by default.
+      imageFormat: |-
+        ```
+        imageFormat?: "png" | "webp" | "jpg"
+        ```
+
+        The pictures of an image sequence: `png` (with transparency), `jpg`
+        (none: where the board shows through, its fill color, white when it
+        has none) or `webp`, which not every browser writes (Safari does
+        not). `png` by default.
+      spriteLayout: |-
+        ```
+        spriteLayout?: "row" | "column" | "grid"
+        ```
+
+        How a sprite sheet lays out the frames, from its top left: a `grid`
+        as square as it gets, one `row` or one `column`. `grid` by default.
+      audioFormat: |-
+        ```
+        audioFormat?: "wav" | "m4a"
+        ```
+
+        The file of the sound alone: `wav` (16-bit stereo) or `m4a` (AAC,
+        which not every browser encodes). `wav` by default.
+TimelineExportFile:
+  overview: |-
+    Interface TimelineExportFile
+    ============================
+
+    An animation `Timeline.export` exported.
+
+    ```
+    interface TimelineExportFile {
+        data: Uint8Array;
+        name: string;
+        mimeType: string;
+        notes: string[];
+    }
+    ```
+
+    Referenced by: Timeline
+  members:
+    Properties:
+      data: |-
+        ```
+        data: Uint8Array
+        ```
+
+        The bytes of the file.
+      name: |-
+        ```
+        name: string
+        ```
+
+        Its name, after the board, with its extension: `Intro.mp4`, or a
+        `.zip` for an image sequence or a sprite sheet.
+      mimeType: |-
+        ```
+        mimeType: string
+        ```
+
+        Its media type: `video/mp4`, `image/gif`, `application/json`,
+        `application/zip` and so on.
+      notes: |-
+        ```
+        notes: string[]
+        ```
+
+        What the file had to go without: `fitted to 3840 × 2160` when the
+        video was made as large as the browser encodes, `audio dropped` when
+        the browser encodes no sound of the format.
 TimelineExportSettings:
   overview: |-
     Interface TimelineExportSettings
@@ -21960,6 +22183,11 @@ TimelineExportSettings:
         audioFormat?: "wav" | "m4a";
     }
     ```
+
+    Hierarchy (View Summary)
+
+    * TimelineExportSettings
+      + TimelineExportOptions
 
     Referenced by: Timeline
   members:
@@ -32065,7 +32293,7 @@ TimelineExportFormat:
 
     The file formats of an animation export, see `TimelineExportSettings`.
 
-    Referenced by: TimelineExportSettings
+    Referenced by: TimelineExportOptions, TimelineExportSettings
   members: {}
 TimelineExportSize:
   overview: |-
@@ -32080,7 +32308,7 @@ TimelineExportSize:
     of the board (`'2'`, `'3.5'`), a width (`'w1920'`) or a height (`'h720'`)
     in pixels.
 
-    Referenced by: TimelineExportSettings
+    Referenced by: TimelineExportOptions, TimelineExportSettings
   members: {}
 TimelinePlayback:
   overview: |-

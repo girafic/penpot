@@ -97,6 +97,8 @@ Annotations: Don't add text elements to the design that just repeat a shape's na
 The `Image` type is a legacy type. Images are now typically embedded in a `Fill`, with `fillImage` set to an
 `ImageData` object, i.e. the `fills` property of of a shape (e.g. a `Rectangle`) will contain a fill where `fillImage` is set.
 Use the `export_shape` and `import_image` tools to export and import images.
+Use the `export_animation` tool to export the animation of a board (its timeline) as a video, GIF, Lottie, SVG,
+image sequence, sprite sheet or sound file.
 
 # Layout Systems
 
@@ -502,6 +504,11 @@ The animation of a board: `board.timeline` (type: `Timeline`, or `null` when it 
     or WebM video (the other formats have none); `includeIds` gives each layer of an SVG its name as `id`,
     `includeBoundingBox` puts an empty rectangle over the board first, `outlineText` has its texts as the outlines of
     their glyphs instead of text with fonts
+  * `export(options?): Promise<{data: Uint8Array, name, mimeType, notes}>` - Exports the board as an animation file,
+    as the export panel does, in the user's browser (the canvas draws the frames meanwhile): with `exportSettings`,
+    the settings in `options` taking their place for this export only, and `download: true` to have the browser
+    download it too. The page of the board must be the one open; one export runs at a time. To get the file to the
+    user or onto disk, prefer the `export_animation` tool
   * `Keyframe` and `PresetAnimation` objects have writable settings (`time`, `value`, `easing`, `start`, ...) and `remove()`
 
 Components: animating the main of a component (its board's timeline) animates every copy of it, in any board, where

@@ -473,19 +473,18 @@ export class PluginBridge implements TaskDispatchHost {
         this.startTaskTimeout(task);
     }
 
-    /** Arms the shared execution timeout for a locally or remotely dispatched task. */
+    /**
+     * Arms the execution timeout for a locally or remotely dispatched task: the task's own,
+     * if it has one, else the shared one.
+     */
     private startTaskTimeout(task: AbstractPluginTask<any, any>, onTimeout?: () => void): void {
+        const timeoutSecs = task.timeoutSecs ?? this.taskTimeoutSecs;
         // Set up a timeout to reject the task if no response is received
         const timeoutHandle = setTimeout(() => {
-            if (
-                this.rejectPendingTask(
-                    task.id,
-                    new Error(`Task ${task.id} timed out after ${this.taskTimeoutSecs} seconds`)
-                )
-            ) {
+            if (this.rejectPendingTask(task.id, new Error(`Task ${task.id} timed out after ${timeoutSecs} seconds`))) {
                 onTimeout?.();
             }
-        }, this.taskTimeoutSecs * 1000);
+        }, timeoutSecs * 1000);
 
         this.taskTimeouts.set(task.id, timeoutHandle);
         this.logger.info(`Sent task ${task.id}`);

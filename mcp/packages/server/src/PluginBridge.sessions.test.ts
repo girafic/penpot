@@ -203,3 +203,28 @@ test("a task fails at once when its plugin connection closes before answering", 
     // well within the 1s task timeout of these tests
     assert.ok(Date.now() - started < 500);
 });
+
+/** connects a plugin session that never answers a task */
+async function connectSilent(sessionId: string) {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}?userToken=alice`);
+    sockets.push(socket);
+    await once(socket, "open");
+    const initialized = once(socket, "message", { signal: AbortSignal.timeout(1500) });
+    socket.send(JSON.stringify({ type: "initialize", session: { sessionId, fileId: "file-1", fileName: "Design" } }));
+    await initialized;
+    return socket;
+}
+
+test("a task with a timeout of its own times out after it, not after the default", async () => {
+    await connectSilent("tab-1");
+    const task = new PluginTask("test", {});
+    task.timeoutSecs = 0.1;
+    const started = Date.now();
+    await assert.rejects(bridge.executePluginTask(task, "tab-1"), /timed out after 0.1 seconds/);
+    assert.ok(Date.now() - started < 900, "before the default of 1 s");
+});
+
+test("a task without one times out after the default", async () => {
+    await connectSilent("tab-1");
+    await assert.rejects(bridge.executePluginTask(new PluginTask("test", {}), "tab-1"), /timed out after 1 seconds/);
+});

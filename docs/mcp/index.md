@@ -103,6 +103,7 @@ Current tools in **local MCP**:
 * `high_level_overview`
 * `penpot_api_info`
 * `export_shape`
+* `export_animation`, which exports the animation of a board (its timeline) as a video, GIF, Lottie, SVG, image sequence, sprite sheet or sound file
 * `import_image`
 * `submit_feedback`, only when the server has `PENPOT_MCP_BACKEND_URI` set (see the [configuration guide](/technical-guide/configuration/#mcp))
 
@@ -112,6 +113,7 @@ Because **remote MCP** does not expose local file-system access:
 
 * `import_image` from local paths is not available.
 * `export_shape` is available, but limited compared to local mode (for example, no direct export to local file paths).
+* `export_animation` is available, but the file goes to your browser's downloads instead of a local file path.
 
 <div class="advice">
 

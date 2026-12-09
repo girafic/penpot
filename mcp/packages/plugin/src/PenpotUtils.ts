@@ -8,8 +8,25 @@ import type {
     Rectangle,
     Shape,
     Text,
+    TimelineExportOptions,
     VariantContainer,
 } from "@penpot/plugin-types";
+
+/**
+ * An animation exported for the MCP server (see `PenpotUtils.exportAnimation`).
+ */
+export interface AnimationExport {
+    /** the name of the file, with its extension */
+    name: string;
+    /** its media type */
+    mimeType: string;
+    /** its size in bytes */
+    size: number;
+    /** what it had to go without */
+    notes: string[];
+    /** its bytes in BASE64; none when the browser downloaded it */
+    base64?: string;
+}
 
 export class PenpotUtils {
     /**
@@ -461,6 +478,51 @@ export class PenpotUtils {
             default:
                 throw new Error(`Unsupported export mode: ${mode}`);
         }
+    }
+
+    /**
+     * Encodes a byte array as a base64 string.
+     *
+     * @param bytes - The bytes to encode
+     * @returns The base64-encoded string
+     */
+    public static byteArrayToBase64(bytes: Uint8Array): string {
+        // in chunks: a spread of millions of arguments overflows the stack
+        const chunkSize = 0x8000;
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+    }
+
+    /**
+     * Exports the animation of the given board, as the export panel does, for the MCP server.
+     *
+     * This function is used internally by the ExportAnimationTool in the MCP server. The bytes
+     * go as BASE64, a third larger, where a `Uint8Array` would become an object with a key per
+     * byte in JSON.
+     *
+     * @param board - The board whose timeline to export
+     * @param options - The export settings to use instead of the saved ones; with `download`,
+     *   the browser downloads the file and its bytes are not given
+     * @returns The name, media type, size and notes of the file, and its bytes unless downloaded
+     */
+    public static async exportAnimation(board: Board, options: TimelineExportOptions = {}): Promise<AnimationExport> {
+        const timeline = board.timeline;
+        if (!timeline) {
+            throw new Error(`The board "${board.name}" has no timeline`);
+        }
+        // Updates are asynchronous in Penpot, so wait a tick to ensure any pending updates are applied before export.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const file = await timeline.export(options);
+        return {
+            name: file.name,
+            mimeType: file.mimeType,
+            size: file.data.length,
+            notes: file.notes,
+            base64: options.download ? undefined : PenpotUtils.byteArrayToBase64(file.data),
+        };
     }
 
     /**
