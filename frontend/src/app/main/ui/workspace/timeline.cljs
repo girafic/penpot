@@ -170,6 +170,42 @@
   (see `app.main.ui.workspace.viewport.actions/scale-per-pixel`)."
   0.0057)
 
+(def ^:private row-height-per-drag-pixel
+  "How many px taller a pixel of Ctrl/Cmd + middle-drag up makes the
+  rows; down, shorter."
+  0.25)
+
+(defn middle-drag-zoom
+  "The zoom of the time axis once a Ctrl/Cmd + middle-drag has moved `dx`
+  px right of where it started at `zoom`: in to the right, out to the
+  left, as fast as the wheel zooms (see `zoom-per-pixel`), within the
+  zooms the timeline has."
+  [zoom dx]
+  (mth/clamp (* zoom (mth/pow (+ 1 zoom-per-pixel) dx)) min-zoom max-zoom))
+
+(defn middle-drag-row-height
+  "The height of the rows once a Ctrl/Cmd + middle-drag has moved `dy` px
+  below where it started at `height`: shorter down, taller up, within the
+  heights the rows have."
+  [height dy]
+  (mth/clamp (mth/round (- height (* row-height-per-drag-pixel dy)))
+             lanes/default-row-height
+             lanes/max-row-height))
+
+(defn middle-drag-scroll
+  "Where a view scrolled to `scroll` as a middle-drag started scrolls to
+  once the drag has moved `d` px: what it shows follows the pointer."
+  [scroll d]
+  (max 0 (- scroll d)))
+
+(defn- zoom-keys
+  "The names of the keys the tips of the zoom sliders give: Ctrl/Cmd, as
+  the platform names it, and Alt/Option."
+  []
+  (if (cfg/check-platform? :macos)
+    {:mod ds/mac-command :alt ds/mac-option}
+    {:mod "Ctrl" :alt "Alt"}))
+
 ;; The zoom slider is logarithmic, so each step zooms by the same factor.
 (defn- slider->zoom
   [value]
@@ -2034,7 +2070,8 @@
 
      [:div {:class (stl/css :toolbar-end)}
       [:div {:class (stl/css :slider-control)
-             :title (tr "workspace.animation.row-height")}
+             :title (let [{:keys [mod alt]} (zoom-keys)]
+                      (tr "workspace.animation.row-height-hint" alt mod))}
        [:> i/icon* {:icon-id i/text-lineheight :size "s"}]
        [:input {:type "range"
                 :class (stl/css :zoom-slider :row-height-slider)
@@ -2048,7 +2085,8 @@
                 :aria-label (tr "workspace.animation.row-height")
                 :on-change on-row-height-change}]]
       [:div {:class (stl/css :slider-control)
-             :title (tr "workspace.animation.zoom")}
+             :title (let [{:keys [mod]} (zoom-keys)]
+                      (tr "workspace.animation.zoom-hint" mod mod))}
        ;; the icon of the row height, across: the width of the time
        [:> i/icon* {:icon-id i/text-lineheight :size "s" :class (stl/css :zoom-icon)}]
        [:input {:type "range"
@@ -2237,6 +2275,9 @@
 
         scroll-ref   (mf/use-ref nil)
         observer-ref (mf/use-ref nil)
+        ;; the rows, the ruler and the lanes, which a middle-drag pans or
+        ;; zooms
+        body-ref     (mf/use-ref nil)
 
         on-scroll-node
         (mf/use-fn
@@ -2359,17 +2400,18 @@
         ;; Scroll position to apply once the new zoom is laid out.
         anchor-ref (mf/use-ref nil)
 
+        ;; The zoom `new-zoom`, the playhead (or the time `anchor`) kept
+        ;; where it is on screen.
         set-zoom
         (mf/use-fn
          (mf/deps zoom span origin duration latest axis-width)
-         (fn [new-zoom]
+         (fn [new-zoom & [anchor]]
            (let [new-zoom (mth/clamp new-zoom min-zoom max-zoom)
                  from     (content-zoom duration zoom span)
                  to       (content-zoom duration new-zoom (- (axis-span duration new-zoom latest) origin))
-                 playhead (dwa/playhead @st/state)]
-             ;; Keep the playhead at the same place on screen.
+                 at       (or anchor (dwa/playhead @st/state))]
              (when-let [^js node (mf/ref-val scroll-ref)]
-               (let [x (* (/ (- playhead origin) (max 1 span)) axis-width)]
+               (let [x (* (/ (- at origin) (max 1 span)) axis-width)]
                  (mf/set-ref-val! anchor-ref (+ (.-scrollLeft node)
                                                 (* x (- (/ to from) 1))))))
              (reset! zoom* new-zoom))))
@@ -3939,6 +3981,97 @@
                (some-> @frame js/cancelAnimationFrame)
                (some-> @rows-frame js/cancelAnimationFrame)))))
 
+    ;; A middle-drag pans the timeline, as on the canvas: the rows and the
+    ;; time axis follow the pointer. With Ctrl/Cmd held as it starts, it
+    ;; zooms instead: right zooms the time axis in about the time it
+    ;; started at (left out), up makes the rows taller (down shorter), at
+    ;; the pace of the wheel, once per frame. The listener takes the press
+    ;; before the lanes, the labels and the ruler see it, so a middle press
+    ;; never drags a bar or a keyframe nor scrubs, and it keeps the browser
+    ;; from scrolling by itself or pasting.
+    (mf/with-effect [(some? timeline)]
+      (when-let [^js body (mf/ref-val body-ref)]
+        (let [drag  (volatile! nil)
+              frame (volatile! nil)
+
+              apply-drag!
+              (fn []
+                (vreset! frame nil)
+                (when-let [{:keys [mode dx dy zoom height scroll-x scroll-y anchor y]} @drag]
+                  (if (= mode :zoom)
+                    (let [{:keys [set-zoom]}       (mf/ref-val zoom-state-ref)
+                          {:keys [set-row-height]} (mf/ref-val row-state-ref)]
+                      (set-zoom (middle-drag-zoom zoom dx) anchor)
+                      (set-row-height (middle-drag-row-height height dy) y))
+                    (when-let [^js node (mf/ref-val scroll-ref)]
+                      (set! (.-scrollLeft node) (middle-drag-scroll scroll-x dx))
+                      (set! (.-scrollTop node) (middle-drag-scroll scroll-y dy))))))
+
+              on-down
+              (fn [^js event]
+                (when (= 1 (.-button event))
+                  (dom/prevent-default event)
+                  (dom/stop-propagation event)
+                  (let [^js node   (mf/ref-val scroll-ref)
+                        ^js canvas (mf/ref-val canvas-ref)]
+                    (when (and (some? node) (some? canvas))
+                      (let [zoom? (kbd/mod? event)
+                            geo   (assoc (mf/ref-val geo-ref)
+                                         :scroll-x (.-scrollLeft node)
+                                         :scroll-y (.-scrollTop node))
+                            left  (:left (dom/get-bounding-rect canvas))
+                            top   (:top (dom/get-bounding-rect node))]
+                        (.setPointerCapture body (.-pointerId event))
+                        (.setAttribute body "data-middle-drag" (if zoom? "zoom" "pan"))
+                        (vreset! drag {:mode     (if zoom? :zoom :pan)
+                                       :x0       (.-clientX event)
+                                       :y0       (.-clientY event)
+                                       :dx       0
+                                       :dy       0
+                                       :zoom     (:zoom (mf/ref-val zoom-state-ref))
+                                       :height   (:row-height (mf/ref-val row-state-ref))
+                                       :scroll-x (.-scrollLeft node)
+                                       :scroll-y (.-scrollTop node)
+                                       ;; the time under the press, which a zoom keeps there
+                                       :anchor   (lanes/x->time geo (- (.-clientX event) left))
+                                       ;; and the row
+                                       :y        (- (.-clientY event) top)}))))))
+
+              on-move
+              (fn [^js event]
+                (when-let [{:keys [x0 y0]} @drag]
+                  (vswap! drag assoc
+                          :dx (- (.-clientX event) x0)
+                          :dy (- (.-clientY event) y0))
+                  (when (nil? @frame)
+                    (vreset! frame (js/requestAnimationFrame apply-drag!)))))
+
+              on-end
+              (fn [^js event]
+                (when (some? @drag)
+                  (dom/prevent-default event)
+                  (vreset! drag nil)
+                  (.removeAttribute body "data-middle-drag")))
+
+              ;; the click a middle press ends with: no paste, no new tab
+              on-aux
+              (fn [^js event]
+                (when (= 1 (.-button event))
+                  (dom/prevent-default event)))
+
+              listeners [["pointerdown" on-down #js {:capture true}]
+                         ["pointermove" on-move #js {}]
+                         ["pointerup" on-end #js {}]
+                         ["pointercancel" on-end #js {}]
+                         ["lostpointercapture" on-end #js {}]
+                         ["auxclick" on-aux #js {}]]]
+          (doseq [[type f opts] listeners]
+            (.addEventListener body type f opts))
+          #(do (doseq [[type f opts] listeners]
+                 (.removeEventListener body type f opts))
+               (vreset! drag nil)
+               (some-> @frame js/cancelAnimationFrame)))))
+
     ;; While sound records, its clip grows: the lanes draw again
     ;; meanwhile, whether the animation plays or not.
     (mf/with-effect [(:since audio-recording)]
@@ -4015,7 +4148,8 @@
                                  :span span
                                  :playing? playing?}]
 
-         [:div {:class (stl/css :timeline-body)}
+         [:div {:class (stl/css :timeline-body)
+                :ref body-ref}
           [:div {:class (stl/css :timeline-main)}
            [:div {:class (stl/css :timeline-scroll)
                   :ref on-scroll-node

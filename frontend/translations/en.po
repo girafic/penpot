@@ -7599,6 +7599,12 @@ msgstr "Zoom"
 msgid "workspace.animation.row-height"
 msgstr "Row height"
 
+msgid "workspace.animation.row-height-hint"
+msgstr "Row height (%s + wheel, or %s + middle-drag up and down)"
+
+msgid "workspace.animation.zoom-hint"
+msgstr "Zoom (%s + wheel, or %s + middle-drag left and right; middle-drag pans)"
+
 msgid "workspace.animation.labels-resize"
 msgstr "Drag to resize the names, double-click to reset"
 

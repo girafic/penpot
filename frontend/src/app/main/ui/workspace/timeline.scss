@@ -405,6 +405,17 @@ $header-height: $ruler-height + $row-height;
   display: flex;
   flex-direction: row;
   overflow: hidden;
+
+  // while a middle-drag pans or zooms it, whatever the pointer is over
+  &[data-middle-drag="pan"],
+  &[data-middle-drag="pan"] * {
+    cursor: grabbing;
+  }
+
+  &[data-middle-drag="zoom"],
+  &[data-middle-drag="zoom"] * {
+    cursor: zoom-in;
+  }
 }
 
 .timeline-main {
