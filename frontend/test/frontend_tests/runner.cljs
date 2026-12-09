@@ -241,6 +241,7 @@
    [frontend-tests.ui.text-attrs-multiple-test]
    [frontend-tests.ui.text-units-svg-test]
    [frontend-tests.ui.tilt-tool-test]
+   [frontend-tests.ui.timeline-keying-test]
    [frontend-tests.ui.timeline-lanes-test]
    [frontend-tests.ui.timeline-middle-drag-test]
    [frontend-tests.ui.timeline-recording-test]
@@ -536,6 +537,7 @@
    'frontend-tests.ui.text-attrs-multiple-test
    'frontend-tests.ui.text-units-svg-test
    'frontend-tests.ui.tilt-tool-test
+   'frontend-tests.ui.timeline-keying-test
    'frontend-tests.ui.timeline-lanes-test
    'frontend-tests.ui.timeline-middle-drag-test
    'frontend-tests.ui.timeline-recording-test

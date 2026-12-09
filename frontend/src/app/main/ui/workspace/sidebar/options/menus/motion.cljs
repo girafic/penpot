@@ -76,6 +76,9 @@
 (def ^:private ref:timeline
   (l/derived dwa/current-timeline st/state))
 
+(def ^:private ref:pending
+  (l/derived dwa/pending st/state))
+
 (defn- use-layers
   "The layers whose design rows show a keyframe diamond (see
   `ctx/motion-shape-ids`), as shapes; it renders again when they change."
@@ -98,27 +101,32 @@
   playhead of the layers the design tab shows (see `ctx/motion-shape-ids`
   and `dwa/toggle-keyframes`), unless they are locked. Its looks (see
   `dwa/keyframe-state`): filled when each of them has a keyframe there,
-  half filled when some have, hollow with a dot when animated without
-  one there (see `cta/animated-property?`), hollow and grey when not
-  animated. Renders nothing outside motion mode, nor when none of them
-  fits a layer (see `fits?`)."
+  half filled when some have, in the colour of a warning when a change
+  of them waits there with no keyframe to keep it (see `dwa/pending`),
+  hollow with a dot when animated without one there (see
+  `cta/animated-property?`), hollow and grey when not animated. Renders
+  nothing outside motion mode, nor when none of them fits a layer (see
+  `fits?`)."
   [{:keys [properties index]}]
   (let [shape-ids (mf/use-ctx ctx/motion-shape-ids)
         shapes    (use-layers)
         playhead  (mf/deref ref:playhead)
         timeline  (mf/deref ref:timeline)
+        waiting   (mf/deref ref:pending)
         ;; the whole page, for the boards they are in: `shapes` renders
         ;; it again when they change
         objects   (deref refs/workspace-page-objects)
 
-        {:keys [ids keyed animated? locked?]}
-        (dwa/keyframe-state timeline objects shape-ids properties index playhead)
+        {:keys [ids keyed animated? locked? pending?]}
+        (dwa/keyframe-state timeline objects shape-ids properties index playhead :pending waiting)
 
         active?   (= :all keyed)
         partial?  (= :some keyed)
-        animated? (and animated? (= :none keyed))
+        pending?  (and pending? (not active?))
+        animated? (and animated? (= :none keyed) (not pending?))
         several?  (> (count ids) 1)
         title     (cond
+                    pending?               (tr "workspace.animation.keyframe-pending")
                     (and several? active?) (tr "workspace.animation.remove-keyframes-layers" (count ids))
                     several?               (tr "workspace.animation.add-keyframes-layers" (count ids))
                     active?                (tr "workspace.animation.remove-keyframe")
@@ -133,6 +141,7 @@
                 :class (stl/css-case :keyframe-toggle true
                                      :active active?
                                      :partial partial?
+                                     :pending pending?
                                      :animated animated?)
                 :aria-description (cond
                                     partial?  (tr "workspace.animation.keyed-some")

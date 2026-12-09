@@ -7186,6 +7186,32 @@ msgstr "Select a shape to add a keyframe"
 msgid "workspace.animation.auto-keyframe"
 msgstr "Auto-record keyframes"
 
+msgid "workspace.animation.keying-options"
+msgstr "Keyframe options"
+
+msgid "workspace.animation.keying-label"
+msgstr "A change of an animated property takes a keyframe"
+
+msgid "workspace.animation.keying-always"
+msgstr "Always"
+
+msgid "workspace.animation.keying-rec-only"
+msgstr "Only with REC"
+
+msgid "workspace.animation.keying-always-hint"
+msgstr ""
+"Like After Effects: a change at the playhead keys the property there, "
+"with REC on or off."
+
+msgid "workspace.animation.keying-rec-only-hint"
+msgstr ""
+"Like Blender: with REC off, a change on a keyframe updates it, and a "
+"change between keyframes shows until the playhead moves. Click its "
+"diamond to key it."
+
+msgid "workspace.animation.keyframe-pending"
+msgstr "Changed, not keyed: click to key it"
+
 msgid "workspace.animation.rec"
 msgstr "REC"
 

@@ -53,6 +53,7 @@
    [app.main.ui.workspace.sidebar.options.menus.motion :as motion]
    [app.main.ui.workspace.timeline.audio-lane :refer [use-lane-rename]]
    [app.main.ui.workspace.timeline.easing :refer [easing-editor* ref:easing-clipboard]]
+   [app.main.ui.workspace.timeline.keying-options :refer [keying-button*]]
    [app.main.ui.workspace.timeline.keys :as tlk]
    [app.main.ui.workspace.timeline.lanes :as lanes]
    [app.main.ui.workspace.timeline.recording :refer [recording-controls* recording-row-index]]
@@ -2026,6 +2027,9 @@
                :on-click on-toggle-recording}
       [:span {:class (stl/css :rec-dot)}]
       (tr "workspace.animation.rec")]
+     ;; how an edit keys what is animated already, as After Effects or
+     ;; as Blender
+     [:> keying-button*]
 
      [:> current-time* {:unit unit :fps fps :duration duration :playing? playing?}]
 

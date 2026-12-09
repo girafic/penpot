@@ -1,0 +1,72 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS INC
+
+@use "ds/_borders.scss" as *;
+@use "ds/_sizes.scss" as *;
+@use "ds/mixins.scss" as *;
+
+// The arrow right beside REC.
+.keying-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: $sz-16;
+  block-size: $sz-32;
+  padding: 0;
+  border: none;
+  border-radius: $br-4;
+  background-color: transparent;
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+
+  @include pointer-hover(".active") {
+    background-color: var(--color-background-tertiary);
+    color: var(--color-accent-primary);
+  }
+}
+
+// The options: above the button that opens them, as the timeline is at
+// the bottom of the window.
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-set);
+}
+
+.popover {
+  position: fixed;
+  z-index: var(--z-index-set);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-m);
+  inline-size: $sz-284;
+  padding: var(--sp-m);
+  border: $b-1 solid var(--panel-border-color);
+  border-radius: $br-8;
+  background-color: var(--color-background-primary);
+  box-shadow: var(--el-shadow-dark);
+  transform: translate(-50%, calc(-100% - var(--sp-s)));
+  outline: none;
+}
+
+.title {
+  color: var(--color-foreground-primary);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-xs);
+}
+
+.label,
+.hint {
+  color: var(--color-foreground-secondary);
+}
+
+.hint {
+  margin: 0;
+}

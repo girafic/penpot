@@ -47,6 +47,17 @@
     background: radial-gradient(circle, var(--color-accent-primary) 0 px2rem(1.5), transparent px2rem(2));
   }
 
+  // a change waiting at the playhead with no keyframe to keep it (see
+  // `dwa/pending`): hollow, in the colour of a warning, with a dot
+  &.pending .diamond {
+    border-color: var(--color-accent-warning);
+    background: radial-gradient(
+      circle,
+      var(--color-accent-warning) 0 px2rem(1.5),
+      transparent px2rem(2)
+    );
+  }
+
   // some of the layers keyed at the playhead: its left half filled (the
   // square turns a quarter of a right angle, so its corner to corner
   // gradient runs left to right)
