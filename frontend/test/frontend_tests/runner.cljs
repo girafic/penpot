@@ -17,6 +17,7 @@
    [frontend-tests.data.animation-morph-test]
    [frontend-tests.data.animation-multi-test]
    [frontend-tests.data.animation-path-test]
+   [frontend-tests.data.animation-pivot-test]
    [frontend-tests.data.animation-playback-test]
    [frontend-tests.data.animation-styles-test]
    [frontend-tests.data.animation-tilt-test]
@@ -421,6 +422,7 @@
    'frontend-tests.data.animation-morph-test
    'frontend-tests.data.animation-multi-test
    'frontend-tests.data.animation-path-test
+   'frontend-tests.data.animation-pivot-test
    'frontend-tests.data.animation-playback-test
    'frontend-tests.data.animation-styles-test
    'frontend-tests.data.animation-tilt-test

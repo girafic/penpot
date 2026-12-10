@@ -3966,6 +3966,38 @@
                        (= board-id (cfh/get-shape-id-root-frame objects %))))
              (dsh/lookup-selected state))))
 
+(defn- keep-path-shifts
+  "`{shape-id [dx dy]}`: how far an edit moved each of `ids` in the board
+  of `timeline`, as its X and Y keyframes count (see
+  `cta/position-change`), for the layers it moved."
+  [timeline before after ids]
+  (into {}
+        (keep (fn [id]
+                (when-let [[dx dy :as delta] (cta/position-change timeline before after id)]
+                  (when-not (and (mth/almost-zero? dx) (mth/almost-zero? dy))
+                    [id delta]))))
+        ids))
+
+(defn- shift-pending
+  "Move the X and Y changes pending at the playhead (see `pending`) of
+  the layers of `shifts` (see `keep-path-shifts`) along with their rows."
+  [shifts]
+  (ptk/reify ::shift-pending
+    ptk/UpdateEvent
+    (update [_ state]
+      (if (pending state)
+        (update-in state [:workspace-animation :pending :slots]
+                   (fn [slots]
+                     (reduce-kv (fn [slots [shape-id property index :as slot] value]
+                                  (let [[dx dy] (get shifts shape-id)
+                                        delta   (case property :x dx :y dy nil)]
+                                    (if (and (some? delta) (nil? index) (number? value))
+                                      (assoc slots slot (+ value delta))
+                                      slots)))
+                                slots
+                                slots)))
+        state))))
+
 (defn- record-canvas-edit
   "Record the edit a commit made on the canvas as keyframes at the
   playhead (see `cta/edit-keyframes`), or pending there as Blender keys
@@ -3973,33 +4005,54 @@
   properties it changes that are not animated yet (see
   `cta/record-unanimated`), which gives a board without animation its
   timeline. They join the undo group of the edit, so both undo together.
-  The preview shows the shapes as the edit left them either way."
-  [{:keys [redo-changes undo-changes undo-group]}]
+  The preview shows the shapes as the edit left them either way.
+
+  A commit tagged `::keep-path` changes the layers for the whole
+  animation: the X and Y keyframes of those it moved (and their changes
+  pending) move as far, so their paths stay, instead of keying their X
+  and Y at the playhead."
+  [{:keys [redo-changes undo-changes undo-group tags]}]
   (ptk/reify ::record-canvas-edit
     ptk/WatchEvent
     (watch [it state _]
       (let [auto? (auto-keyframe? state)]
         (if-let [tl (if auto? (current-or-new-timeline state) (current-timeline state))]
-          (let [objects (dsh/lookup-page-objects state)
-                before  (with-attrs objects undo-changes)
-                after   (with-attrs objects redo-changes)
-                time    (playhead state)
+          (let [objects    (dsh/lookup-page-objects state)
+                before     (with-attrs objects undo-changes)
+                after      (with-attrs objects redo-changes)
+                time       (playhead state)
+                keep-path? (contains? tags ::keep-path)
+                waiting    (pending state)
                 ;; an edit builds on the changes pending at the playhead
-                shown   (if-let [waiting (pending state)]
-                          (with-pending tl waiting objects)
-                          tl)
-                edit    (cta/edit-keyframes tl shown before after time)
+                shown      (if waiting
+                             (with-pending tl waiting objects)
+                             tl)
+                edit       (cond->> (cta/edit-keyframes tl shown before after time)
+                             keep-path? (filterv #(not (contains? #{:x :y} (:property %)))))
+                shifts     (when keep-path?
+                             (keep-path-shifts tl before after
+                                               (into (set (keys (:tracks tl)))
+                                                     (map first)
+                                                     (keys (:slots waiting)))))
                 ;; as Blender keys, not recording: the keyframes there
                 ;; change, the other changes wait (see `keying`)
                 {kept :update waits :pending}
                 (if (keys-pending? state)
                   (cta/split-edit tl edit time)
                   {:update edit})
-                tl'     (cond-> (cta/add-edit-keyframes tl kept time)
-                          auto? (cta/record-unanimated before after
-                                                       (auto-keyframe-ids state tl redo-changes)
-                                                       time))]
+                tl'        (cond-> (cta/add-edit-keyframes tl kept time)
+                             auto? (cta/record-unanimated before after
+                                                          (auto-keyframe-ids state tl redo-changes)
+                                                          time
+                                                          (when keep-path? {:skip #{:x :y}}))
+                             (seq shifts)
+                             (as-> tl' (reduce-kv (fn [tl' id [dx dy]] (cta/shift-position-rows tl' id dx dy))
+                                                  tl'
+                                                  shifts)))]
             (rx/concat
+             (if (seq shifts)
+               (rx/of (shift-pending shifts))
+               (rx/empty))
              (if (seq waits)
                (rx/of (pend waits))
                (rx/empty))

@@ -604,9 +604,13 @@
 
 (defn update-dimensions
   "Change size of shapes, from the sidebar options form
-  (will ignore pixel snap)"
+  (will ignore pixel snap). Options: `:origins`, `{id point}`, the point
+  each shape grows from (see `ctm/change-dimensions-modifiers`, by
+  default its top-left); `:ignore-lock?` to leave the other side of a
+  shape with a locked proportion; `:tags` for the commit (see
+  `dwsh/update-shapes`)."
   ([ids attr value] (update-dimensions ids attr value nil))
-  ([ids attr value {:keys [no-wasm?] :as options}]
+  ([ids attr value {:keys [no-wasm? origins ignore-lock?] :as options}]
    (assert (number? value))
    (assert (every? uuid? ids)
            "expected valid coll of uuids")
@@ -625,7 +629,10 @@
 
              get-modifier
              (fn [shape]
-               (let [modifiers (ctm/change-dimensions-modifiers shape attr value)]
+               (let [modifiers (ctm/change-dimensions-modifiers
+                                shape attr value
+                                {:ignore-lock? (boolean ignore-lock?)
+                                 :origin (get origins (:id shape))})]
                  ;; For text shapes, also update grow-type based on the resize
                  (if (cfh/text-shape? shape)
                    (let [{sr-width :width sr-height :height} (:selrect shape)

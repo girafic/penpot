@@ -10,10 +10,12 @@
   wheel, scrub) must collapse to a handful of commits, and the trailing
   flush must land the exact final value."
   (:require
+   [app.common.geom.point :as gpt]
    [app.common.geom.rect :as grc]
    [app.common.test-helpers.compositions :as ctho]
    [app.common.test-helpers.files :as cthf]
    [app.common.test-helpers.shapes :as cths]
+   [app.main.data.changes :as dch]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.transforms :as-alias dwt]
    [beicon.v2.core :as rx]
@@ -188,6 +190,32 @@
            ;; At most 3 flushes; the trailing one commits both pending
            ;; attributes, hence 4 commit events.
            (t/is (<= @commits 4))))))))
+
+;; A resize about a point (motion mode's pivot) keeps its point and tags
+;; its commits through the burst.
+(t/deftest update-dimensions-burst-keeps-its-origin-and-tags
+  (t/async
+    done
+    (let [file    (-> (cthf/sample-file :file1)
+                      (ctho/add-rect :rect1 :x 0 :y 0 :width 100 :height 100))
+          store   (ths/setup-store file)
+          rect1   (cths/get-shape file :rect1)
+          options {:origins {(:id rect1) (gpt/point 50 50)} :tags #{::kept}}
+          tags    (atom [])
+          _       (->> (ptk/input-stream store)
+                       (rx/filter dch/commit?)
+                       (rx/tap #(swap! tags conj (:tags (deref %))))
+                       (rx/subs! (fn [_] nil)))
+          events  (burst 20 (fn [i] (dw/update-dimensions-coalesced [(:id rect1)] :width (+ 100 i) options)))]
+      (run-store-timed
+       store done events flush-wait-ms
+       (fn [new-state]
+         (let [file'  (ths/get-file-from-state new-state)
+               rect   (-> (cths/get-shape file' :rect1) :points grc/points->rect)]
+           (t/is (< (js/Math.abs (- 120 (:width rect))) 1e-6))
+           (t/is (< (js/Math.abs (+ 10 (:x rect))) 1e-6) "grown about the middle")
+           (t/is (seq @tags))
+           (t/is (every? #(contains? % ::kept) @tags))))))))
 
 ;; --- Rotation (increase-rotation-coalesced) ----------------------------
 

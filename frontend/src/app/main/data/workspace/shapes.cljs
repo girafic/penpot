@@ -222,7 +222,7 @@
     {:as props
      :keys [reg-objects? save-undo? stack-undo? attrs ignore-tree page-id
             ignore-touched undo-group with-objects? changed-sub-attr changed-item-index translation?
-            skip-grid-reassignment? skip-component-sync? resize-ids]
+            skip-grid-reassignment? skip-component-sync? resize-ids tags]
      :or {reg-objects? false
           save-undo? true
           stack-undo? false
@@ -266,7 +266,11 @@
                    (cond-> undo-group
                      (pcb/set-undo-group undo-group))
                    (pcb/set-translation? translation?)
-                   (pcb/set-skip-component-sync? skip-component-sync?))
+                   (pcb/set-skip-component-sync? skip-component-sync?)
+                   ;; what the commit means, for those that watch commits
+                   ;; (see `dch/commit-changes`)
+                   (cond-> (seq tags)
+                     (update :tags (fnil into #{}) tags)))
 
                changed-objects
                (pcb/lookup-objects changes)

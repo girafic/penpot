@@ -4781,6 +4781,23 @@
       (t/is (= tl (cta/shift-position-rows tl rid 0 0)))
       (t/is (= tl (cta/shift-position-rows tl (uuid/next) 10 10))))))
 
+(t/deftest record-unanimated-skips-what-it-is-told
+  (let [{:keys [board rect objects]} (board-and-rect)
+        rid (:id rect)
+        tl  (cta/make-timeline {:board-id (:id board) :duration 1000})
+        tl' (cta/record-unanimated tl objects (moved objects [rid] 30 40) [rid] 500 {:skip #{:x}})]
+    (t/is (empty? (cta/property-keyframes tl' rid :x)))
+    (t/is (keyframes-are? (times-and-values tl' rid :y) [0 500] [100 140]))))
+
+(t/deftest position-change-counts-as-the-keyframes-do
+  (let [{:keys [board rect objects]} (board-and-rect)
+        rid (:id rect)
+        tl  (cta/make-timeline {:board-id (:id board) :duration 1000})]
+    (t/is (= [30.0 -20.0] (mapv double (cta/position-change tl objects (moved objects [rid] 30 -20) rid))))
+    (t/testing "moving the board with it, nothing"
+      (t/is (= [0.0 0.0] (mapv double (cta/position-change tl objects (moved objects [rid (:id board)] 30 -20) rid)))))
+    (t/is (nil? (cta/position-change tl objects objects (uuid/next))))))
+
 (t/deftest record-unanimated-leaves-the-animated-properties
   (let [{:keys [rect objects] :as scene} (board-and-rect)
         rid (:id rect)

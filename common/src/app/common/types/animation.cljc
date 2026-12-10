@@ -5479,6 +5479,18 @@
                     :camera-x :camera-y :camera-z :camera-pan :camera-tilt :camera-roll)
       (when (= :frame (:type shape)) (camera-rest shape property)))))
 
+(defn position-change
+  "How far an edit moved the shape `shape-id` in the board of `timeline`,
+  as its X and Y keyframes count (relative to the board, see
+  `edit-value`): `[dx dy]`, nil when it is not in both `before` and
+  `after`, the objects before and after the edit."
+  [timeline before after shape-id]
+  (let [board-id (:board-id timeline)
+        value    #(edit-value %1 board-id shape-id %2)
+        [x0 y0 x1 y1] [(value before :x) (value before :y) (value after :x) (value after :y)]]
+    (when (and (some? x0) (some? y0) (some? x1) (some? y1))
+      [(- x1 x0) (- y1 y0)])))
+
 (defn- keyframe-easing-at
   "The easing of the keyframe of the slot of `property` and `index` of
   `shape-id` at `time`, for a keyframe that takes its place."
@@ -5612,66 +5624,70 @@
   records nothing (but its type style, its words as they were), nor does
   a path reshaped (moved, turned or resized it records as any layer, see
   `ctao/outline-change`) or a boolean whose outline changes, nor fills,
-  strokes and shadows added or removed."
-  [timeline before after shape-ids time]
-  (let [board-id (:board-id timeline)
+  strokes and shadows added or removed. Properties in `skip` record
+  nothing."
+  ([timeline before after shape-ids time]
+   (record-unanimated timeline before after shape-ids time nil))
+  ([timeline before after shape-ids time {:keys [skip]}]
+   (let [board-id (:board-id timeline)
 
-        record
-        (fn [timeline shape-id property index old new]
-          (record-value timeline shape-id property index old new time))]
+         record
+         (fn [timeline shape-id property index old new]
+           (record-value timeline shape-id property index old new time))]
 
-    (reduce
-     (fn [timeline shape-id]
-       (let [old-shape (get before shape-id)
-             new-shape (get after shape-id)
-             animated  (into #{}
-                             (map (juxt :property :index))
-                             (dm/get-in timeline [:tracks shape-id :keyframes]))]
-         (if (or (nil? old-shape) (nil? new-shape)
-                 (cond
-                   (and (= :path (:type old-shape)) (= :path (:type new-shape)))
-                   (and (not= (:content old-shape) (:content new-shape))
-                        (= :reshape (ctao/outline-change old-shape new-shape)))
+     (reduce
+      (fn [timeline shape-id]
+        (let [old-shape (get before shape-id)
+              new-shape (get after shape-id)
+              animated  (into #{}
+                              (map (juxt :property :index))
+                              (dm/get-in timeline [:tracks shape-id :keyframes]))]
+          (if (or (nil? old-shape) (nil? new-shape)
+                  (cond
+                    (and (= :path (:type old-shape)) (= :path (:type new-shape)))
+                    (and (not= (:content old-shape) (:content new-shape))
+                         (= :reshape (ctao/outline-change old-shape new-shape)))
 
-                   ;; its words as they were, its type style records
-                   (and (= :text (:type old-shape)) (= :text (:type new-shape)))
-                   (not= (txt/content->text (:content old-shape))
-                         (txt/content->text (:content new-shape)))
+                    ;; its words as they were, its type style records
+                    (and (= :text (:type old-shape)) (= :text (:type new-shape)))
+                    (not= (txt/content->text (:content old-shape))
+                          (txt/content->text (:content new-shape)))
 
-                   :else
-                   (not= (:content old-shape) (:content new-shape))))
-           timeline
-           (let [timeline
-                 (reduce (fn [timeline property]
-                           (let [old (edit-value before board-id shape-id property)
-                                 new (edit-value after board-id shape-id property)]
-                             (cond
-                               (or (contains? animated [property nil])
-                                   (close-value? property old new))
-                               timeline
+                    :else
+                    (not= (:content old-shape) (:content new-shape))))
+            timeline
+            (let [timeline
+                  (reduce (fn [timeline property]
+                            (let [old (edit-value before board-id shape-id property)
+                                  new (edit-value after board-id shape-id property)]
+                              (cond
+                                (or (contains? skip property)
+                                    (contains? animated [property nil])
+                                    (close-value? property old new))
+                                timeline
 
-                               ;; it turns the short way, as it does on the canvas
-                               (= property :rotation)
-                               (record timeline shape-id property nil old (+ old (angle-delta old new)))
+                                ;; it turns the short way, as it does on the canvas
+                                (= property :rotation)
+                                (record timeline shape-id property nil old (+ old (angle-delta old new)))
 
-                               :else
-                               (record timeline shape-id property nil old new))))
-                         timeline
-                         edit-properties)
-                 old (appearance-slot-values old-shape)
-                 new (appearance-slot-values new-shape)]
-             (if (same-paint-layers? old-shape new-shape)
-               (reduce (fn [timeline [property index :as slot]]
-                         (if (or (contains? animated slot)
-                                 (close-value? property (get old slot) (get new slot))
-                                 (not (auto-stroke-slot? new-shape slot)))
-                           timeline
-                           (record timeline shape-id property index (get old slot) (get new slot))))
-                       timeline
-                       (keys new))
-               timeline)))))
-     timeline
-     shape-ids)))
+                                :else
+                                (record timeline shape-id property nil old new))))
+                          timeline
+                          edit-properties)
+                  old (appearance-slot-values old-shape)
+                  new (appearance-slot-values new-shape)]
+              (if (same-paint-layers? old-shape new-shape)
+                (reduce (fn [timeline [property index :as slot]]
+                          (if (or (contains? animated slot)
+                                  (close-value? property (get old slot) (get new slot))
+                                  (not (auto-stroke-slot? new-shape slot)))
+                            timeline
+                            (record timeline shape-id property index (get old slot) (get new slot))))
+                        timeline
+                        (keys new))
+                timeline)))))
+      timeline
+      shape-ids))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; MAINTENANCE
