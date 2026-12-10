@@ -361,3 +361,73 @@
         rest     (get-in (objects-of (fths/get-file-from-state state)) [id :selrect])]
     (t/is (close-boxes? {:x 0 :y 200 :width 100 :height 50} rest) "from its left")
     (t/is (not-any? #(contains? (:tags %) ::dwa/keep-path) commits))))
+
+;; MOVING THE PIVOT
+
+(defn- posed-points
+  "The corners of `label` of `file` as its timeline of board A shows it
+  at `time`."
+  [file label time]
+  (let [objects  (objects-of file)
+        timeline (get-in (thf/current-page file) [:timelines (thi/id :board-a)])]
+    (:points (dwa/shape-at timeline objects (get objects (thi/id label)) time))))
+
+(defn- close-corners?
+  [a b]
+  (and (= (count a) (count b)) (every? true? (map close-points? a b))))
+
+(defn- with-timeline
+  "`file` with the timeline `timeline` on board A."
+  [file timeline]
+  (thf/apply-changes file (-> (pcb/empty-changes nil)
+                              (pcb/with-page (thf/current-page file))
+                              (pcb/set-timeline (thi/id :board-a) timeline))))
+
+(t/deftest ^:async a-pivot-moved-at-rest-only-moves-the-pivot
+  (let [file            (sizing-file #(keys-of % :a :rotation 0 90))
+        [state made] (await (run-motion file 0 [:a] [(dwa/set-track-origin (thi/id :a) 0 0.5)]))
+        file'           (fths/get-file-from-state state)]
+    (t/is (= (get-in (objects-of file) [(thi/id :a) :selrect])
+             (get-in (objects-of file') [(thi/id :a) :selrect]))
+          "the layer stays")
+    (t/is (= 1 (count made)) "the pivot alone")))
+
+(t/deftest ^:async a-pivot-moved-where-the-layer-is-turned-keeps-it-there
+  (let [file            (sizing-file #(keys-of % :a :rotation 0 90))
+        id              (thi/id :a)
+        [state made] (await (run-motion file 1000 [:a] [(dwa/set-track-origin id 0 0.5)]))
+        file'           (fths/get-file-from-state state)
+        moved           (first (filter #(some (fn [change] (= :mod-obj (:type change))) (:redo-changes %)) made))
+        before          (get-in (objects-of file) [id :selrect])
+        after           (get-in (objects-of file') [id :selrect])]
+    (t/is (= {:x 0.0 :y 0.5} (get-in (thf/current-page file') [:timelines (thi/id :board-a) :tracks id :origin])))
+    (t/is (not (close-points? before after)) "the layer at rest moves")
+    (t/is (close-corners? (posed-points file :a 1000) (posed-points file' :a 1000))
+          "where it is turned, it stays")
+    (t/is (contains? (:tags moved) ::dwa/keep-path))
+    (t/is (apply = (map :undo-group made)) "one undo step")
+    (t/testing "recording, no X or Y keyframes"
+      (let [wstate (workspace-state file' 1000 :always true)
+            events (await (emitted (#'dwa/record-canvas-edit moved) wstate))]
+        (t/is (empty? (commits events)))))))
+
+(t/deftest ^:async a-pivot-moved-moves-the-path-along
+  (doseq [keying [:always :rec-only]]
+    (let [file            (sizing-file #(-> (keys-of % :a :rotation 0 90)
+                                            (keys-of :a :x 100 200)
+                                            (keys-of :a :y 100 100)))
+          id              (thi/id :a)
+          [state made] (await (run-motion file 1000 [:a] [(dwa/set-track-origin id 0 0.5)]))
+          file'           (fths/get-file-from-state state)
+          moved           (first (filter #(some (fn [change] (= :mod-obj (:type change))) (:redo-changes %)) made))
+          dx              (- (get-in (objects-of file') [id :selrect :x]) 100)
+          dy              (- (get-in (objects-of file') [id :selrect :y]) 100)
+          wstate          (workspace-state file' 1000 keying false)
+          events          (await (emitted (#'dwa/record-canvas-edit moved) wstate))
+          tl              (await (timeline-after events wstate file'))
+          file''          (with-timeline file' tl)]
+      (t/is (= [0 1000] (mapv first (values tl :a :x))) (str "none added, " keying))
+      (t/is (every? true? (map close? (mapv second (values tl :a :x)) [(+ 100 dx) (+ 200 dx)])))
+      (t/is (every? true? (map close? (mapv second (values tl :a :y)) [(+ 100 dy) (+ 100 dy)])))
+      (t/is (close-corners? (posed-points file :a 1000) (posed-points file'' :a 1000))
+            "where it is turned, it stays"))))

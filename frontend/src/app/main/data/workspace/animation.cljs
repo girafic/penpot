@@ -17,6 +17,7 @@
    [app.common.exceptions :as ex]
    [app.common.files.changes-builder :as pcb]
    [app.common.files.helpers :as cfh]
+   [app.common.geom.point :as gpt]
    [app.common.geom.shapes :as gsh]
    [app.common.geom.tilt :as gtl]
    [app.common.logic.timelines :as cltl]
@@ -30,6 +31,7 @@
    [app.common.types.animation-paint :as ctap]
    [app.common.types.animation-style :as ctas]
    [app.common.types.animation-text-style :as ctat]
+   [app.common.types.modifiers :as ctm]
    [app.common.types.path.morph :as morph]
    [app.common.types.shape :as cts]
    [app.common.types.shape-tree :as ctst]
@@ -2220,19 +2222,53 @@
                    (apply-preview))))
         (rx/empty)))))
 
+(defn- move-keeping-path
+  "Move the layer `shape-id` by `delta` for its whole animation: its X
+  and Y keyframes move along (see `::keep-path`)."
+  [shape-id delta]
+  (ptk/reify ::move-keeping-path
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [objects    (dsh/lookup-page-objects state)
+            modif-tree (dwm/build-modif-tree [shape-id] objects (constantly (ctm/move-modifiers delta)))
+            options    {:ignore-snap-pixel true :undo-transation? false :tags #{::keep-path}}]
+        (if (features/active-feature? state "render-wasm/v1")
+          (rx/of (dwm/apply-wasm-modifiers modif-tree options))
+          (rx/of (dwm/apply-modifiers (assoc options :modifiers modif-tree))))))))
+
 (defn set-track-origin
   "Set the scale/rotation pivot of `shape-id` (normalized 0–1): a board
   with no animation yet gets its timeline. The one it has without one
-  (see `cta/track-origin`) is stored as none."
+  (see `cta/track-origin`) is stored as none. Where the layer is turned
+  or scaled at the playhead, as it shows there (see `posed-timeline`),
+  another pivot would make it jump: it moves back by as much for its
+  whole animation, its path too (see `cltl/pivot-shift` and
+  `move-keeping-path`), so it stays where it is there, whatever the
+  keying; at rest it then lies elsewhere. One undo step. Outside motion
+  mode, where the canvas shows the layers at rest, only the pivot
+  changes."
   [shape-id ox oy]
   (ptk/reify ::set-track-origin
     ptk/WatchEvent
     (watch [it state _]
       (if-let [tl (current-or-new-timeline state)]
-        (let [shape (get (dsh/lookup-page-objects state) shape-id)
-              tl'   (cta/set-track-origin tl shape-id ox oy shape)]
-          (rx/of (commit-timeline it state (:board-id tl') tl')
-                 (apply-preview)))
+        (let [objects (dsh/lookup-page-objects state)
+              shape   (get objects shape-id)
+              tl'     (cta/set-track-origin tl shape-id ox oy shape)
+              ;; in motion mode, where the canvas shows the layers posed
+              shift   (when (and (some? shape) (dwam/motion-mode? state))
+                        (cltl/pivot-shift (or (posed-timeline state) tl) objects shape-id
+                                          (cta/track-origin (cta/get-track tl' shape-id) shape)
+                                          (playhead state)))
+              undo-id (js/Symbol)]
+          (if (and (some? shift) (>= (gpt/length shift) 0.01))
+            (rx/of (dwu/start-undo-transaction undo-id)
+                   (commit-timeline it state (:board-id tl') tl')
+                   (move-keeping-path shape-id (gpt/negate shift))
+                   (dwu/commit-undo-transaction undo-id)
+                   (apply-preview))
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (apply-preview))))
         (rx/empty)))))
 
 (defn set-keyframe-value
