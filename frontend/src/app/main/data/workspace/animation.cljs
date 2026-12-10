@@ -523,6 +523,20 @@
        timeline
        (:slots pending)))))
 
+(defn with-pending-at
+  "`timelines` (by board id) as the canvas shows them at `playhead`: the
+  one of the board of the changes `waiting` (see `pending`) with them,
+  when they wait at that time (see `with-pending`; `objects` holds the
+  paths whose outlines wait). The selection of the canvas is drawn on
+  them, where the canvas draws the layers (see `shown-timelines`)."
+  [timelines waiting playhead objects]
+  (let [board-id (:board-id waiting)]
+    (if (and (seq (:slots waiting))
+             (= playhead (:time waiting))
+             (contains? timelines board-id))
+      (update timelines board-id with-pending waiting objects)
+      timelines)))
+
 (defn posed-timeline
   "The timeline of the active board as the layers show at the playhead:
   with the changes pending there (see `pending`)."

@@ -210,6 +210,21 @@
     (t/is (nil? (dwa/pending (updated state events))))
     (t/is (empty? (await (emitted (dwa/forget-pending) (updated state events)))) "with none, nothing")))
 
+;; THE SELECTION
+
+(t/deftest the-selection-shows-a-pending-change-where-the-canvas-does
+  (let [timelines (:timelines (thf/current-page (turning-file)))
+        waiting   {:board-id (thi/id :board-a) :time 500 :slots {[(thi/id :a) :rotation nil] 55}}
+        board-a   #(get % (thi/id :board-a))]
+    (t/is (nil? (rotation-at (board-a timelines) 500)) "no keyframe there on the page")
+    (t/is (= 55 (rotation-at (board-a (dwa/with-pending-at timelines waiting 500 {})) 500))
+          "at their time the change shows")
+    (t/is (identical? timelines (dwa/with-pending-at timelines waiting 600 {}))
+          "at another time the animation")
+    (t/is (identical? timelines (dwa/with-pending-at timelines (assoc waiting :board-id (thi/id :b)) 500 {}))
+          "nor on a board the canvas does not show")
+    (t/is (identical? timelines (dwa/with-pending-at timelines nil 500 {})) "with none, the same")))
+
 ;; THE DIAMOND
 
 (t/deftest the-diamond-of-a-pending-change-says-so

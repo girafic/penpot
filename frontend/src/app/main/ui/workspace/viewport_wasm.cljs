@@ -21,6 +21,7 @@
    [app.main.data.event :as ev]
    [app.main.data.modal :as modal]
    [app.main.data.workspace :as dw]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.transforms :as dwt]
    [app.main.data.workspace.variants :as dwv]
    [app.main.features :as features]
@@ -78,15 +79,17 @@
 
 (def ^:private ref:motion-rest
   "Whether the animation plays, the board it plays and, while it rests,
-  its playhead and whether that shows the way back of ping-pong: all the
-  viewport reads of it, so playback does not render it again each
-  frame."
+  its playhead, whether that shows the way back of ping-pong and the
+  changes waiting there: all the viewport reads of it, so playback does
+  not render it again each frame."
   (l/derived (fn [anim]
                (let [playing? (boolean (:playing? anim))]
                  {:playing? playing?
                   :board-id (get-in anim [:preview :board-id])
                   :playhead (when-not playing? (get anim :playhead 0))
-                  :back?    (and (not playing?) (neg? (get anim :direction 1)))}))
+                  :back?    (and (not playing?) (neg? (get anim :direction 1)))
+                  ;; the changes waiting to be keyed (see `dwa/pending`)
+                  :pending  (when-not playing? (get anim :pending))}))
              refs/workspace-animation =))
 
 ;; --- Viewport
@@ -226,9 +229,12 @@
 
         animation         (mf/deref ref:motion-rest)
         page-timelines    (get page :timelines)
-        ;; only the board the timeline plays shows its animation
-        timelines         (mf/with-memo [page-timelines (:board-id animation)]
-                            (select-keys page-timelines [(:board-id animation)]))
+        ;; only the board the timeline plays shows its animation, with
+        ;; the changes waiting at the playhead, as the canvas draws them
+        timelines         (mf/with-memo [page-timelines (:board-id animation) (:pending animation)
+                                         (:playhead animation) objects]
+                            (let [shown (select-keys page-timelines [(:board-id animation)])]
+                              (dwa/with-pending-at shown (:pending animation) (or (:playhead animation) 0) objects)))
 
         ;; In motion mode, while paused, the selection shows the selected
         ;; shapes where the animation puts them, like hovering and clicking
