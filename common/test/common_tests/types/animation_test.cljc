@@ -4740,6 +4740,47 @@
     (t/testing "only the shapes given"
       (t/is (= tl (cta/record-unanimated tl objects after [] 500))))))
 
+(t/deftest record-value-plays-the-change
+  (let [{:keys [board rect]} (board-and-rect)
+        rid (:id rect)
+        tl  (cta/make-timeline {:board-id (:id board) :duration 1000})]
+    (t/testing "the value before at the start, the new one at the time"
+      (let [tl' (cta/record-value tl rid :width nil 100 200 500)]
+        (t/is (keyframes-are? (times-and-values tl' rid :width) [0 500] [100 200]))
+        (t/is (cta/valid-timeline? tl'))))
+    (t/testing "at the start, only the new value"
+      (t/is (keyframes-are? (times-and-values (cta/record-value tl rid :width nil 100 200 0) rid :width)
+                            [0] [200])))
+    (t/testing "a slot of a paint layer"
+      (t/is (= [[0 "#000000"] [500 "#ff0000"]]
+               (times-and-values (cta/record-value tl rid :fill-color 0 "#000000" "#ff0000" 500)
+                                 rid :fill-color 0))))))
+
+(t/deftest shift-position-rows-moves-the-path
+  (let [{:keys [rect] :as scene} (board-and-rect)
+        rid (:id rect)
+        tl  (-> (edit-timeline scene :x 0 200)
+                (cta/add-keyframe rid {:time 0 :property :y :value 10})
+                (cta/add-keyframe rid {:time 1000 :property :y :value 20})
+                (cta/add-keyframe rid {:time 0 :property :rotation :value 0})
+                (cta/add-keyframe rid {:time 1000 :property :rotation :value 90}))]
+    (t/testing "every X and Y keyframe by as much"
+      (let [tl' (cta/shift-position-rows tl rid -50 30)]
+        (t/is (keyframes-are? (times-and-values tl' rid :x) [0 1000] [-50 150]))
+        (t/is (keyframes-are? (times-and-values tl' rid :y) [0 1000] [40 50]))
+        (t/is (= (cta/property-keyframes tl rid :rotation) (cta/property-keyframes tl' rid :rotation)))
+        (t/is (cta/valid-timeline? tl'))))
+    (t/testing "locked and hidden rows stay"
+      (let [tl' (-> tl
+                    (cta/toggle-slot-flag rid :locked :x nil)
+                    (cta/toggle-slot-flag rid :hidden :y nil)
+                    (cta/shift-position-rows rid -50 30))]
+        (t/is (keyframes-are? (times-and-values tl' rid :x) [0 1000] [0 200]))
+        (t/is (keyframes-are? (times-and-values tl' rid :y) [0 1000] [10 20]))))
+    (t/testing "nothing to move"
+      (t/is (= tl (cta/shift-position-rows tl rid 0 0)))
+      (t/is (= tl (cta/shift-position-rows tl (uuid/next) 10 10))))))
+
 (t/deftest record-unanimated-leaves-the-animated-properties
   (let [{:keys [rect objects] :as scene} (board-and-rect)
         rid (:id rect)

@@ -1783,6 +1783,27 @@
                 shifted
                 (into #{} (map :shape-id) moving))))))
 
+(defn shift-position-rows
+  "`timeline` with every X keyframe of `shape-id` moved `dx` and every Y
+  keyframe `dy`, so that its path goes along with a change of the layer
+  itself. Locked and hidden rows stay as they are, as an edit leaves
+  them."
+  [timeline shape-id dx dy]
+  (let [track (dm/get-in timeline [:tracks shape-id])
+        muted (into (get track :hidden #{}) (get track :locked))
+        delta {:x dx :y dy}
+        shift (fn [{:keys [property] :as keyframe}]
+                (let [d (get delta property)]
+                  (if (and (some? d) (not (zero? d))
+                           (nil? (:index keyframe))
+                           (not (contains? muted property))
+                           (number? (:value keyframe)))
+                    (update keyframe :value + d)
+                    keyframe)))]
+    (if (and (zero? dx) (zero? dy))
+      timeline
+      (d/update-in-when timeline [:tracks shape-id :keyframes] #(mapv shift %)))))
+
 (defn property-keyframes
   "The (time-sorted) keyframes of `property` in the track of `shape-id`.
   When `index` is given, only that slot (fill, stroke or shadow)."
@@ -5568,6 +5589,19 @@
   [a b]
   (every? #(= (count (get a %)) (count (get b %))) [:fills :strokes :shadow]))
 
+(defn record-value
+  "`timeline` with a change of `property` (and `index`, a slot of a paint
+  layer) of `shape-id` from `old` to `new` recorded at `time`, as
+  auto-keyframe records a property not animated yet: a keyframe with
+  `new` there and, past the start, one with `old` at 0, so the change
+  plays."
+  [timeline shape-id property index old new time]
+  (let [keyframe (cond-> {:property property}
+                   (some? index) (assoc :index index))]
+    (cond-> (add-keyframe timeline shape-id (assoc keyframe :time time :value new))
+      (pos? time)
+      (add-keyframe shape-id (assoc keyframe :time 0 :value old)))))
+
 (defn record-unanimated
   "`timeline` with an edit of the shapes `shape-ids` recorded at `time`
   in the properties it changes that are not animated yet, as motion mode
@@ -5584,11 +5618,7 @@
 
         record
         (fn [timeline shape-id property index old new]
-          (let [keyframe (cond-> {:property property}
-                           (some? index) (assoc :index index))]
-            (cond-> (add-keyframe timeline shape-id (assoc keyframe :time time :value new))
-              (pos? time)
-              (add-keyframe shape-id (assoc keyframe :time 0 :value old)))))]
+          (record-value timeline shape-id property index old new time))]
 
     (reduce
      (fn [timeline shape-id]

@@ -2705,3 +2705,60 @@
   (let [beside (pasted-follow :board-a)]
     (t/is (= (thi/id :group) (:leader beside)) "pasted beside it, it follows the group"))
   (t/is (nil? (pasted-follow :group)) "pasted into it, it moves with it already"))
+
+;; --- Moving the pivot ----------------------------------------------------
+
+(defn- pivot-scene
+  "A board at 0,0 with a rect 100 by 40 at 100,100 (its middle at
+  150,120) whose `property` goes from `from` at 0 to `to` at 1000."
+  [property from to]
+  (let [board (cts/setup-shape {:type :frame :x 0 :y 0 :width 400 :height 300})
+        rect  (cts/setup-shape {:type :rect :x 100 :y 100 :width 100 :height 40})
+        [bid rid] (map :id [board rect])
+        add   (fn [timeline property from to]
+                (-> timeline
+                    (cta/add-keyframe rid {:time 0 :property property :value from})
+                    (cta/add-keyframe rid {:time 1000 :property property :value to})))]
+    {:rid      rid
+     :objects  {bid board rid (assoc rect :frame-id bid :parent-id bid)}
+     :timeline (if (= property :scale)
+                 (-> (cta/make-timeline {:board-id bid :duration 1000})
+                     (add :scale-x from to)
+                     (add :scale-y from to))
+                 (add (cta/make-timeline {:board-id bid :duration 1000}) property from to))}))
+
+(defn- posed-middle
+  [timeline objects id time]
+  (let [middle (gsh/shape->center (get objects id))]
+    (if-let [modifiers (get-in (ctaf/timeline->modif-tree timeline objects time) [id :modifiers])]
+      (gpt/transform middle (ctm/modifiers->transform modifiers))
+      middle)))
+
+(t/deftest pivot-shift-is-how-far-a-new-pivot-moves-the-pose
+  (let [left {:x 0 :y 0.5}]
+    (t/testing "nothing at rest"
+      (let [{:keys [rid objects timeline]} (pivot-scene :rotation 0 90)]
+        (t/is (gpt/close? (gpt/point 0 0) (cltl/pivot-shift timeline objects rid left 0)))))
+
+    (t/testing "turned: (I - R)(P' - P)"
+      (let [{:keys [rid objects timeline]} (pivot-scene :rotation 0 90)
+            v (gpt/point -50 0)
+            r (gpt/rotate v (gpt/point 0 0) 90)]
+        (t/is (gpt/close? (gpt/subtract v r) (cltl/pivot-shift timeline objects rid left 1000)))))
+
+    (t/testing "scaled: (1 - s)(P' - P)"
+      (let [{:keys [rid objects timeline]} (pivot-scene :scale 1 2)]
+        (t/is (gpt/close? (gpt/point 50 0) (cltl/pivot-shift timeline objects rid left 1000)))))
+
+    (t/testing "moved back by as much, with the new pivot it lies where it did"
+      (let [{:keys [rid objects timeline]} (pivot-scene :rotation 0 90)
+            shift     (cltl/pivot-shift timeline objects rid left 1000)
+            objects'  (update objects rid gsh/transform-shape
+                              (ctm/move-modifiers (gpt/negate shift)))
+            timeline' (cta/set-track-origin timeline rid 0 0.5 (get objects rid))]
+        (t/is (gpt/close? (posed-middle timeline objects rid 1000)
+                          (posed-middle timeline' objects' rid 1000)))))
+
+    (t/testing "a layer that is not there"
+      (let [{:keys [objects timeline]} (pivot-scene :rotation 0 90)]
+        (t/is (gpt/close? (gpt/point 0 0) (cltl/pivot-shift timeline objects (uuid/next) left 1000)))))))

@@ -178,6 +178,35 @@
       (t/is (mth/close? 100.0 (-> result :selrect :width)))
       (t/is (mth/close? 200.0 (-> result :selrect :height))))))
 
+(t/deftest change-dimensions-modifiers-about-an-origin
+  (let [middle (fn [points] (gpt/center-points points))
+        left   (fn [points] (gpt/center-points [(nth points 0) (nth points 3)]))]
+    (t/testing "it grows from the origin given, which stays where it is"
+      (let [shape  (make-shape 30 40 100 50)
+            mods   (ctm/change-dimensions-modifiers shape :width 200 {:origin (gpt/point 80 65)})
+            result (gsh/transform-shape (assoc shape :modifiers mods))]
+        (t/is (mth/close? 200.0 (-> result :selrect :width)))
+        (t/is (mth/close? -20.0 (-> result :selrect :x)))
+        (t/is (gpt/close? (gpt/point 80 65) (middle (:points result))))))
+
+    (t/testing "without one it keeps the top-left"
+      (let [shape  (make-shape 30 40 100 50)
+            result (gsh/transform-shape
+                    (assoc shape :modifiers (ctm/change-dimensions-modifiers shape :width 200)))]
+        (t/is (mth/close? 30.0 (-> result :selrect :x)))
+        (t/is (mth/close? 40.0 (-> result :selrect :y)))))
+
+    (t/testing "a turned shape grows along its own sides about the point"
+      (let [rect   (make-shape 0 0 100 40)
+            shape  (gsh/transform-shape
+                    (assoc rect :modifiers (ctm/rotation-modifiers rect (gsh/shape->center rect) 90)))
+            pivot  (left (:points shape))
+            mods   (ctm/change-dimensions-modifiers shape :width 200 {:origin pivot})
+            result (gsh/transform-shape (assoc shape :modifiers mods))]
+        (t/is (mth/close? 200.0 (:width result)))
+        (t/is (mth/close? 40.0 (:height result)))
+        (t/is (gpt/close? pivot (left (:points result))))))))
+
 ;; ─── safe-size-rect fallbacks ─────────────────────────────────────────────────
 
 (t/deftest safe-size-rect-fallbacks

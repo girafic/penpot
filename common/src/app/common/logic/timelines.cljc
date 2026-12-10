@@ -20,6 +20,7 @@
    [app.common.files.helpers :as cfh]
    [app.common.geom.modifiers :as gm]
    [app.common.geom.path-walk :as gpw]
+   [app.common.geom.point :as gpt]
    [app.common.geom.shapes :as gsh]
    [app.common.math :as mth]
    [app.common.schema :as sm]
@@ -1098,6 +1099,24 @@
             (when (contains? objects id)
               (cons id (mapcat walk (rseq (vec (dm/get-in objects [id :shapes])))))))]
     (walk id)))
+
+(defn pivot-shift
+  "How far the layer `shape-id` of `timeline` (of `objects`) as it plays
+  at `time` moves when its pivot (see `cta/track-origin`) becomes
+  `origin` (`{:x :y}`, 0-1), as a point: turned or scaled about another
+  point, it lands elsewhere. Nothing at rest. Moving the layer back by as
+  much, its path too, keeps it where it is then."
+  [timeline objects shape-id origin time]
+  (if-let [shape (get objects shape-id)]
+    (let [moved  (cta/set-track-origin timeline shape-id (:x origin) (:y origin) shape)
+          middle (gsh/shape->center shape)
+          posed  (fn [timeline]
+                   (let [tree (ctaf/timeline->modif-tree timeline objects time)]
+                     (if-let [modifiers (dm/get-in tree [shape-id :modifiers])]
+                       (gpt/transform middle (ctm/modifiers->transform modifiers))
+                       middle)))]
+      (gpt/subtract (posed moved) (posed timeline)))
+    (gpt/point 0 0)))
 
 (defn follow-leaders
   "The layers of the board of `timeline` (of `objects`) that `shape-id`

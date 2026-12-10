@@ -452,10 +452,15 @@
     (resize-modifiers (gpt/point scalex scaley) origin transform transform-inverse)))
 
 (defn change-dimensions-modifiers
+  "The modifiers that make `attr` (`:width` or `:height`) of `shape`
+  `value`, the other side by its proportion when it is locked (unless
+  `ignore-lock?`). It grows from `origin`, a point of the shape as it
+  lies (by default its first point, the top-left before it turns), which
+  stays where it is."
   ([shape attr value]
    (change-dimensions-modifiers shape attr value nil))
 
-  ([shape attr value {:keys [ignore-lock?] :or {ignore-lock? false}}]
+  ([shape attr value {:keys [ignore-lock? origin] :or {ignore-lock? false}}]
    (dm/assert! (map? shape))
    (dm/assert! (#{:width :height} attr))
    (dm/assert! (number? value))
@@ -475,7 +480,7 @@
                   value
                   (if locked? (/ value proportion) sr-height))
 
-         origin (-> shape :points first)
+         origin (or origin (-> shape :points first))
          scalex (/ width sr-width)
          scaley (/ height sr-height)]
 
