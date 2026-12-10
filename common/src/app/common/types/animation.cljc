@@ -5342,7 +5342,7 @@
   (into #{:opacity :width :height :r1 :r2 :r3 :r4 :perspective :perspective-x :perspective-y}
         gtl/camera-attrs))
 
-(defn- angle-delta
+(defn angle-delta
   "The turn from `from` to `to` degrees the short way round: a shape
   keeps its rotation within 0-360, so 350 to 10 is a turn of 20."
   [from to]

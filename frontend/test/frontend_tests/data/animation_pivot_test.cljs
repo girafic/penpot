@@ -5,12 +5,15 @@
 ;; Copyright (c) KALEIDOS INC
 
 (ns frontend-tests.data.animation-pivot-test
-  "Edits that change a layer for its whole animation in motion mode (a
-  commit tagged `::dwa/keep-path`): its X and Y keyframes move along, so
-  its path stays."
+  "The pivot in motion mode: edits that change a layer for its whole
+  animation (a commit tagged `::dwa/keep-path`) move its X and Y
+  keyframes along, so its path stays; a size typed in the design tab
+  grows a layer about its pivot."
   (:require
+   [app.common.data :as d]
    [app.common.files.changes :as cpc]
    [app.common.files.changes-builder :as pcb]
+   [app.common.geom.point :as gpt]
    [app.common.test-helpers.compositions :as tho]
    [app.common.test-helpers.files :as thf]
    [app.common.test-helpers.ids-map :as thi]
@@ -18,13 +21,17 @@
    [app.common.types.animation :as cta]
    [app.main.data.changes :as dch]
    [app.main.data.workspace.animation :as dwa]
+   [app.main.data.workspace.transforms :as-alias dwt]
    [beicon.v2.core :as rx]
    [cljs.test :as t :include-macros true]
    [frontend-tests.helpers.async :as async]
+   [frontend-tests.helpers.state :as fths]
+   [frontend-tests.helpers.wasm :as thw]
    [potok.v2.core :as ptk]))
 
 (t/use-fixtures :each
-  {:before thi/reset-idmap!})
+  {:before (fn [] (thi/reset-idmap!) (thw/setup-wasm-mocks!))
+   :after  thw/teardown-wasm-mocks!})
 
 (defn- moving-file
   "Board A with the rectangles :a (at 10,10) and :b (at 100,10), 50 by 50;
@@ -152,3 +159,205 @@
         tl     (await (timeline-after events state file))]
     (t/is (= [[0 40] [1000 140]] (values tl :a :x)))
     (t/is (= {[(thi/id :a) :x nil] 107} (:slots (dwa/pending (updated state events)))))))
+
+;; A SIZE TYPED IN THE DESIGN TAB
+
+(defn- sizing-file
+  "Board A (400 by 300) with the rectangle :a, 100 by 40 at 100,100 (its
+  middle at 150,120), and the board B with :c; `f` makes the timeline of
+  board A."
+  [f]
+  (let [file (-> (thf/sample-file :file1)
+                 (tho/add-frame :board-a :x 0 :y 0 :width 400 :height 300)
+                 (ths/add-sample-shape :a :type :rect :parent-label :board-a
+                                       :x 100 :y 100 :width 100 :height 40)
+                 (tho/add-frame :board-b :x 500 :y 0 :width 400 :height 300)
+                 (ths/add-sample-shape :c :type :rect :parent-label :board-b
+                                       :x 600 :y 100 :width 100 :height 40))
+        tl   (f (cta/make-timeline {:board-id (thi/id :board-a) :duration 1000}))]
+    (thf/apply-changes file (-> (pcb/empty-changes nil)
+                                (pcb/with-page (thf/current-page file))
+                                (pcb/set-timeline (thi/id :board-a) tl)))))
+
+(defn- keys-of
+  "`timeline` with keyframes of `property` of `label` at 0 and 1000."
+  [timeline label property from to]
+  (-> timeline
+      (cta/add-keyframe (thi/id label) {:time 0 :property property :value from :easing :linear})
+      (cta/add-keyframe (thi/id label) {:time 1000 :property property :value to :easing :linear})))
+
+(def ^:private nested
+  "The events of the design tab that emit those that change the timeline."
+  #{::dwa/set-values-at-playhead ::dwa/record-at-playhead ::dwa/set-at-playhead})
+
+(defn- ^:async emitted-deep
+  "The events `event` emits, each of `nested` by those it emits."
+  [event state]
+  (let [events (await (emitted event state))
+        parts  (await (js/Promise.all
+                       (into-array (map #(if (contains? nested (ptk/type %))
+                                           (emitted-deep % state)
+                                           (js/Promise.resolve [%]))
+                                        events))))]
+    (into [] (mapcat identity) parts)))
+
+(defn- resizes?
+  "Whether `events` change a layer itself."
+  [events]
+  (some #(contains? #{::dwt/queue-sidebar-transform ::dwt/update-dimensions} (ptk/type %)) events))
+
+(defn- objects-of
+  [file]
+  (:objects (thf/current-page file)))
+
+(defn- posed
+  "The box of `label` of `file` as `timeline` shows it at `time`, as it is
+  without one."
+  [timeline file label time]
+  (let [objects (objects-of file)
+        shape   (get objects (thi/id label))]
+    (:selrect (if (some? timeline) (dwa/shape-at timeline objects shape time) shape))))
+
+(defn- middle
+  [rect]
+  (gpt/point (+ (:x rect) (/ (:width rect) 2)) (+ (:y rect) (/ (:height rect) 2))))
+
+(defn- close?
+  [a b]
+  (< (js/Math.abs (- a b)) 0.01))
+
+(defn- close-points?
+  [a b]
+  (and (close? (:x a) (:x b)) (close? (:y a) (:y b))))
+
+(defn- close-boxes?
+  [a b]
+  (every? #(close? (get a %) (get b %)) [:x :y :width :height]))
+
+(t/deftest ^:async a-size-typed-where-it-is-keyed-grows-about-the-pivot
+  (let [file   (sizing-file #(keys-of % :a :width 100 100))
+        state  (workspace-state file 1000 :always false)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 200) state))
+        tl     (await (timeline-after events state file))
+        before (dwa/current-timeline state)]
+    (t/is (not (resizes? events)) "the layer itself stays as it is")
+    (t/is (= [[0 100] [1000 200]] (values tl :a :width)))
+    (t/is (close-points? (middle (posed before file :a 1000)) (middle (posed tl file :a 1000)))
+          "about its middle")
+    (t/is (close? 200 (:width (posed tl file :a 1000))))
+    (t/is (close-boxes? (posed before file :a 0) (posed tl file :a 0)) "the start as it was")))
+
+(t/deftest ^:async a-pivot-in-the-corner-grows-the-size-to-the-right
+  (let [file   (sizing-file #(-> (keys-of % :a :width 100 100)
+                                 (cta/set-track-origin (thi/id :a) 0 0)))
+        state  (workspace-state file 1000 :always false)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 200) state))
+        box    (posed (await (timeline-after events state file)) file :a 1000)]
+    (t/is (close-boxes? {:x 100 :y 100 :width 200 :height 40} box))))
+
+(t/deftest ^:async a-size-typed-between-blender-keys-waits
+  (let [file   (sizing-file #(keys-of % :a :width 100 100))
+        state  (workspace-state file 500 :rec-only false)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 200) state))]
+    (t/is (empty? (commits events)))
+    (t/is (not (resizes? events)))
+    (t/is (= {[(thi/id :a) :width nil] 200} (:slots (dwa/pending (updated state events)))))))
+
+(t/deftest ^:async recording-keys-a-size-not-animated-yet
+  (let [file   (sizing-file identity)
+        state  (workspace-state file 500 :always true)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 200) state))
+        tl     (await (timeline-after events state file))]
+    (t/is (not (resizes? events)) "the layer as it is starts the animation")
+    (t/is (= [[0 100] [500 200]] (values tl :a :width)))
+    (t/is (close-boxes? (posed nil file :a 0) (posed tl file :a 0)))))
+
+(t/deftest ^:async a-locked-proportion-keys-the-other-side-by-the-ratio-shown
+  (let [file   (sizing-file #(-> (keys-of % :a :width 100 100)
+                                 (keys-of :a :height 40 40)))
+        file   (update-in file [:data :pages-index (thf/current-page-id file) :objects (thi/id :a)]
+                          assoc :proportion-lock true :proportion 2.5)
+        state  (workspace-state file 1000 :always false)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 200) state))
+        tl     (await (timeline-after events state file))]
+    (t/is (= [[0 100] [1000 200]] (values tl :a :width)))
+    (t/is (= [[0 40] [1000 80]] (values tl :a :height)))))
+
+(t/deftest ^:async recording-keys-a-typed-rotation-not-animated-yet
+  (let [file   (sizing-file #(cta/set-track-origin % (thi/id :a) 0 0.5))
+        state  (workspace-state file 500 :always true)
+        others (fn [_] (throw (js/Error. "the layer itself turns")))
+        events (await (emitted-deep (dwa/set-at-playhead [(thi/id :a)] [(thi/id :a)] :rotation 30 others
+                                                         {:rec-keys? true})
+                                    state))
+        tl     (await (timeline-after events state file))]
+    (t/is (= [[0 0] [500 30]] (values tl :a :rotation)))
+    (t/is (close-boxes? (posed nil file :a 0) (posed tl file :a 0)))))
+
+(defn- in-motion
+  "`state` in motion mode on board A at `playhead`, `labels` selected."
+  [state playhead labels]
+  (-> state
+      (update :workspace-layout (fnil conj #{}) :animation-timeline)
+      (assoc :workspace-animation {:board-id (thi/id :board-a) :playhead playhead
+                                   :keying :always :auto-keyframe? false})
+      (assoc-in [:workspace-local :selected] (into (d/ordered-set) (map thi/id) labels))))
+
+(defn- ^:async run-motion
+  "`[state commits]` of a store of `file` in motion mode on board A at
+  `playhead`, `labels` selected, once `events` ran."
+  [file playhead labels events]
+  (let [store   (fths/setup-store file)
+        commits (atom [])]
+    (->> (ptk/input-stream store)
+         (rx/filter dch/commit?)
+         (rx/subs! #(swap! commits conj (deref %))))
+    (ptk/emit! store #(in-motion % playhead labels))
+    (doseq [event events]
+      (ptk/emit! store event))
+    ;; the trailing flush of the size fields
+    (await (js/Promise. (fn [resolve] (js/setTimeout resolve 150))))
+    [@store @commits]))
+
+(t/deftest ^:async a-size-not-animated-grows-the-layer-about-its-pivot-on-its-path
+  (let [file     (sizing-file #(keys-of % :a :x 100 200))
+        id       (thi/id :a)
+        [state commits] (await (run-motion file 500 [:a] [(dwa/set-size-at-playhead [id] [id] :width 200)]))
+        file'    (fths/get-file-from-state state)
+        rest     (get-in (objects-of file') [id :selrect])
+        commit   (last (filter #(seq (:redo-changes %)) commits))]
+    (t/is (close-boxes? {:x 50 :y 100 :width 200 :height 40} rest) "50 more on each side")
+    (t/is (contains? (:tags commit) ::dwa/keep-path))
+    (t/testing "recorded, every X keyframe moves along and the path stays"
+      (let [wstate (workspace-state file' 500 :always false)
+            events (await (emitted (#'dwa/record-canvas-edit commit) wstate))
+            tl     (await (timeline-after events wstate file'))
+            before (dwa/current-timeline (workspace-state file 500 :always false))]
+        (t/is (= [[0 50] [1000 150]] (values tl :a :x)))
+        (doseq [time [0 500 1000]]
+          (t/is (close-points? (middle (posed before file :a time)) (middle (posed tl file' :a time)))
+                (str "the middle at " time)))))))
+
+(t/deftest ^:async a-layer-of-another-board-grows-as-outside-motion-mode
+  (let [file     (sizing-file identity)
+        id       (thi/id :c)
+        ;; the timeline is of the board of the first layer selected
+        [state commits] (await (run-motion file 500 [:a :c]
+                                           [(dwa/set-size-at-playhead [id] [(thi/id :a) id] :width 200)]))
+        rest     (get-in (objects-of (fths/get-file-from-state state)) [id :selrect])]
+    (t/is (close-boxes? {:x 600 :y 100 :width 200 :height 40} rest) "from its left")
+    (t/is (not-any? #(contains? (:tags %) ::dwa/keep-path) commits))))
+
+(t/deftest ^:async a-layer-its-auto-layout-places-grows-as-outside-motion-mode
+  (let [file     (-> (sizing-file identity)
+                     (ths/add-sample-shape :row :type :frame :parent-label :board-a
+                                           :x 0 :y 200 :width 300 :height 60
+                                           :layout :flex :layout-flex-dir :row)
+                     (ths/add-sample-shape :f :type :rect :parent-label :row
+                                           :x 0 :y 200 :width 50 :height 50))
+        id       (thi/id :f)
+        [state commits] (await (run-motion file 500 [:f]
+                                           [(dwa/set-size-at-playhead [id] [id] :width 100)]))
+        rest     (get-in (objects-of (fths/get-file-from-state state)) [id :selrect])]
+    (t/is (close-boxes? {:x 0 :y 200 :width 100 :height 50} rest) "from its left")
+    (t/is (not-any? #(contains? (:tags %) ::dwa/keep-path) commits))))

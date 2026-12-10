@@ -651,13 +651,15 @@
          (fn [orientation]
            (st/emit! (udw/change-orientation ids (keyword orientation)))))
 
-        ;; SIZE AND PROPORTION LOCK
+        ;; SIZE AND PROPORTION LOCK: in motion mode a layer grows about
+        ;; its pivot, a keyed size at the playhead (see
+        ;; `dwa/set-size-at-playhead`)
         on-size-change
         (mf/use-fn
-         (mf/deps ids shapes)
+         (mf/deps ids motion-ids)
          (fn [value attr]
            (if (or (string? value) (number? value))
-             (st/emit! (udw/update-dimensions-coalesced ids attr value))
+             (st/emit! (dwa/set-size-at-playhead ids motion-ids attr value))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{attr}
                                                      :shape-ids ids})))))
@@ -723,13 +725,16 @@
            (if (or (string? value) (number? value))
              (let [value   (fixed-decimal-value value)
                    targets (motion-targets :rotation value)]
+               ;; recording, a rotation not animated yet gets keyframes,
+               ;; the layer as it is their start
                (st/emit! (dwa/set-at-playhead
                           ids motion-ids :rotation value
                           (fn [still]
                             (let [angles (into #{} (map targets) still)]
                               (if (= 1 (count angles))
                                 [(udw/increase-rotation-coalesced still (first angles))]
-                                (map #(udw/increase-rotation [%] (get targets %)) still)))))))
+                                (map #(udw/increase-rotation [%] (get targets %)) still))))
+                          {:rec-keys? true})))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{:rotation}
                                                      :shape-ids ids})))))

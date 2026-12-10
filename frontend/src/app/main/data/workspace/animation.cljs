@@ -33,6 +33,7 @@
    [app.common.types.path.morph :as morph]
    [app.common.types.shape :as cts]
    [app.common.types.shape-tree :as ctst]
+   [app.common.types.shape.layout :as ctl]
    [app.common.uuid :as uuid]
    [app.main.data.changes :as dch]
    [app.main.data.helpers :as dsh]
@@ -43,6 +44,7 @@
    [app.main.data.workspace.modifiers :as dwm]
    [app.main.data.workspace.selection :as dws]
    [app.main.data.workspace.shapes :as dwsh]
+   [app.main.data.workspace.transforms :as dwt]
    [app.main.data.workspace.undo :as dwu]
    [app.main.data.workspace.viewport :as dwv]
    [app.main.data.workspace.viewport-wasm :as dwvw]
@@ -1683,68 +1685,273 @@
   of the segment it splits, in one undo step; as Blender keys, not
   recording, a layer animating it with no keyframe there gets none, the
   value pending there instead (see `keying`). A locked keyframe keeps its
-  value (see `cta/update-keyframe`)."
-  [ids property value]
-  (ptk/reify ::set-values-at-playhead
+  value (see `cta/update-keyframe`). With `entries` (`[id property
+  value]` each), each its own, in one commit."
+  ([ids property value]
+   (set-values-at-playhead (mapv #(vector % property value) ids)))
+  ([entries]
+   (ptk/reify ::set-values-at-playhead
+     ptk/WatchEvent
+     (watch [it state _]
+       (if-let [tl (current-or-new-timeline state)]
+         (let [time    (playhead state)
+               ;; as Blender keys, not recording, a property animated
+               ;; with no keyframe here waits (see `keying`)
+               waits?  (keys-pending? state)
+               waits   (when waits?
+                         (into []
+                               (comp (filter (fn [[id property _]]
+                                               (and (nil? (keyframe-at tl id property time))
+                                                    (cta/animated-property? tl id property nil)
+                                                    (not (cta/slot-flag? tl id :locked property nil)))))
+                                     (map (fn [[id property value]]
+                                            {:shape-id id :property property :value value})))
+                               entries))
+               waiting (into #{} (map (juxt :shape-id :property)) waits)
+               tl'     (reduce (fn [tl [id property value]]
+                                 (if-let [keyframe (keyframe-at tl id property time)]
+                                   (cta/update-keyframe tl id (:id keyframe) #(assoc % :value value))
+                                   (cta/add-keyframe tl id (merge {:time time :property property :value value}
+                                                                  (cta/split-timing tl id property nil time)))))
+                               tl
+                               (remove (fn [[id property _]] (contains? waiting [id property])) entries))]
+           (rx/concat
+            (if (seq waits)
+              (rx/of (pend waits))
+              (rx/empty))
+            (cond
+              (not= tl tl')
+              (rx/of (commit-timeline it state (:board-id tl') tl')
+                     (apply-preview))
+
+              (seq waits)
+              (rx/of (apply-preview))
+
+              :else
+              (rx/empty))))
+         (rx/empty))))))
+
+(defn- in-board?
+  "Whether `id` (of `objects`) is the board `board-id` or a layer in it."
+  [objects board-id id]
+  (and (some? board-id)
+       (or (= id board-id)
+           (= board-id (cfh/get-shape-id-root-frame objects id)))))
+
+(defn- rest-of
+  "The value of `property` (a size, or a property with a value at rest,
+  see `cta/rest-value`) that `shape` has without keyframes."
+  [shape property]
+  (case property
+    :width  (dm/get-in shape [:selrect :width])
+    :height (dm/get-in shape [:selrect :height])
+    (cta/rest-value shape property {:x 0 :y 0})))
+
+(defn- record-at-playhead
+  "Record `entries` (`[id property value]` each), properties the layers
+  do not animate yet, at the playhead as recording records an edit (see
+  `cta/record-value`): a keyframe there and, past the start, one with the
+  value of the layer at 0. The layers themselves stay as they are, the
+  start of the animation. A rotation turns the short way, as it does on
+  the canvas."
+  [entries]
+  (ptk/reify ::record-at-playhead
     ptk/WatchEvent
     (watch [it state _]
       (if-let [tl (current-or-new-timeline state)]
-        (let [time    (playhead state)
-              ;; as Blender keys, not recording, a property animated
-              ;; with no keyframe here waits (see `keying`)
-              waits   (when (keys-pending? state)
-                        (into []
-                              (comp (filter #(and (nil? (keyframe-at tl % property time))
-                                                  (cta/animated-property? tl % property nil)
-                                                  (not (cta/slot-flag? tl % :locked property nil))))
-                                    (map (fn [id] {:shape-id id :property property :value value})))
-                              ids))
-              waiting (into #{} (map :shape-id) waits)
-              tl'     (reduce (fn [tl id]
-                                (if-let [keyframe (keyframe-at tl id property time)]
-                                  (cta/update-keyframe tl id (:id keyframe) #(assoc % :value value))
-                                  (cta/add-keyframe tl id (merge {:time time :property property :value value}
-                                                                 (cta/split-timing tl id property nil time)))))
-                              tl
-                              (remove waiting ids))]
-          (rx/concat
-           (if (seq waits)
-             (rx/of (pend waits))
-             (rx/empty))
-           (cond
-             (not= tl tl')
-             (rx/of (commit-timeline it state (:board-id tl') tl')
-                    (apply-preview))
-
-             (seq waits)
-             (rx/of (apply-preview))
-
-             :else
-             (rx/empty))))
+        (let [objects (dsh/lookup-page-objects state)
+              time    (playhead state)
+              tl'     (reduce
+                       (fn [tl [id property value]]
+                         (let [shape (get objects id)
+                               old   (when (some? shape) (rest-of shape property))]
+                           (if (or (nil? old) (not (number? value)) (mth/close? old value))
+                             tl
+                             (cta/record-value tl id property nil old
+                                               (if (= property :rotation)
+                                                 (+ old (cta/angle-delta old value))
+                                                 value)
+                                               time))))
+                       tl
+                       entries)]
+          (if (= tl tl')
+            (rx/empty)
+            (rx/of (commit-timeline it state (:board-id tl') tl')
+                   (apply-preview))))
         (rx/empty)))))
+
+(defn- in-one-undo-step
+  [events]
+  (let [undo-id (js/Symbol)]
+    (if (> (count events) 1)
+      (rx/concat (rx/of (dwu/start-undo-transaction undo-id))
+                 (rx/from events)
+                 (rx/of (dwu/commit-undo-transaction undo-id)))
+      (rx/from events))))
 
 (defn set-at-playhead
   "Set `property` of the layers `ids` to `value` as the design tab does:
   at the playhead for those of `motion-ids` (the layers motion mode
   shows, nil outside it) whose `property` the timeline animates (see
   `set-values-at-playhead`), with the events `(others ids)` gives for the
-  others; one undo step."
-  [ids motion-ids property value others]
-  (ptk/reify ::set-at-playhead
+  others; one undo step. With `:rec-keys?`, while recording, those of the
+  board of the timeline that do not animate it yet get keyframes too (see
+  `record-at-playhead`) and stay as they are."
+  ([ids motion-ids property value others]
+   (set-at-playhead ids motion-ids property value others nil))
+  ([ids motion-ids property value others {:keys [rec-keys?]}]
+   (ptk/reify ::set-at-playhead
+     ptk/WatchEvent
+     (watch [_ state _]
+       (let [shown    (set motion-ids)
+             animated (animated-ids (current-timeline state) (filter shown ids) property)
+             recorded (if (and rec-keys?
+                               (seq shown)
+                               (dm/get-in state [:workspace-animation :auto-keyframe?] false))
+                        (let [objects  (dsh/lookup-page-objects state)
+                              board-id (active-board-id state)]
+                          (into #{}
+                                (filter #(and (contains? shown %)
+                                              (not (contains? animated %))
+                                              (in-board? objects board-id %)))
+                                ids))
+                        #{})
+             still    (into [] (remove #(or (contains? animated %) (contains? recorded %))) ids)]
+         (in-one-undo-step
+          (cond-> []
+            (seq animated) (conj (set-values-at-playhead (vec animated) property value))
+            (seq recorded) (conj (record-at-playhead (mapv #(vector % property value) recorded)))
+            (seq still)    (into (others still)))))))))
+
+(defn set-size-at-playhead
+  "Set `attr` (`:width` or `:height`) of the layers `ids` to `value` as
+  the size fields of the design tab do. Outside motion mode (`motion-ids`
+  nil) the layers change (see `dwt/update-dimensions-coalesced`). In
+  motion mode, for each layer of `motion-ids` in the board of the
+  timeline:
+  - a size it animates, or any while recording, takes the value at the
+    playhead (see `set-values-at-playhead` and `record-at-playhead`), the
+    layer itself as it is: it grows about its pivot there, every other
+    pose stays;
+  - a size it does not animate changes the layer itself, grown about its
+    pivot (see `cta/pivot-point`), its path kept (`::keep-path`, see
+    `record-canvas-edit`).
+  With a locked proportion the other side follows, by the ratio the
+  layer shows at the playhead, each side on its own way. A layer its auto
+  layout places, or of another board, changes as outside motion mode.
+  One undo step."
+  [ids motion-ids attr value]
+  (ptk/reify ::set-size-at-playhead
     ptk/WatchEvent
     (watch [_ state _]
       (let [shown    (set motion-ids)
-            animated (animated-ids (current-timeline state) (filter shown ids) property)
-            still    (into [] (remove animated) ids)
-            events   (cond-> []
-                       (seq animated) (conj (set-values-at-playhead (vec animated) property value))
-                       (seq still)    (into (others still)))
-            undo-id  (js/Symbol)]
-        (if (> (count events) 1)
-          (rx/concat (rx/of (dwu/start-undo-transaction undo-id))
-                     (rx/from events)
-                     (rx/of (dwu/commit-undo-transaction undo-id)))
-          (rx/from events))))))
+            board-id (active-board-id state)
+            value    (if (string? value) (d/parse-double value) value)]
+        (cond
+          (not (number? value))
+          (rx/empty)
+
+          (or (empty? shown) (nil? board-id))
+          (rx/of (dwt/update-dimensions-coalesced ids attr value))
+
+          :else
+          (let [objects (dsh/lookup-page-objects state)
+                tl      (current-timeline state)
+                posed   (posed-timeline state)
+                time    (playhead state)
+                rec?    (dm/get-in state [:workspace-animation :auto-keyframe?] false)
+                other   (if (= attr :width) :height :width)
+                keyed?  (fn [id property]
+                          (or rec? (boolean (seq (cta/property-keyframes tl id property)))))
+                ;; the other side by the ratio shown at the playhead
+                other-value
+                (fn [shape]
+                  (let [shown (if (some? posed) (shape-at posed objects shape time) shape)
+                        a     (dm/get-in shown [:selrect attr])
+                        b     (dm/get-in shown [:selrect other])]
+                    (if (and (number? a) (number? b) (not (mth/almost-zero? a)))
+                      (* value (/ b a))
+                      (let [proportion (or (:proportion shape) 1)]
+                        (if (= attr :width) (/ value proportion) (* value proportion))))))
+
+                {:keys [plain pivot alone keyed]}
+                (reduce
+                 (fn [acc id]
+                   (let [shape (get objects id)]
+                     (cond
+                       (nil? shape)
+                       acc
+
+                       (or (not (contains? shown id))
+                           (not (in-board? objects board-id id))
+                           (and (ctl/any-layout-immediate-child? objects shape)
+                                (not (ctl/position-absolute? shape))))
+                       (update acc :plain conj id)
+
+                       :else
+                       (let [locked?       (true? (:proportion-lock shape))
+                             attr-keyed?   (keyed? id attr)
+                             other-keyed?  (and locked? (keyed? id other))
+                             point         (cta/pivot-point tl shape)
+                             other-value*  (when locked? (other-value shape))]
+                         (cond-> acc
+                           attr-keyed?
+                           (update :keyed conj [id attr value])
+
+                           other-keyed?
+                           (update :keyed conj [id other other-value*])
+
+                           ;; the layer as it is, with its lock when both
+                           ;; sides change so
+                           (and (not attr-keyed?) (not other-keyed?))
+                           (update :pivot assoc id point)
+
+                           ;; one side keyed, the other not: that one alone
+                           (and locked? attr-keyed? (not other-keyed?))
+                           (update :alone conj [id other other-value* point])
+
+                           (and (not attr-keyed?) other-keyed?)
+                           (update :alone conj [id attr value point]))))))
+                 {:plain [] :pivot {} :alone [] :keyed []}
+                 ids)
+
+                keep-path {:tags #{::keep-path}}
+
+                resize-events
+                (cond
+                  (and (seq plain) (seq pivot))
+                  [(dwt/update-dimensions plain attr value)
+                   (dwt/update-dimensions (vec (keys pivot)) attr value
+                                          (assoc keep-path :origins pivot))]
+
+                  (seq plain)
+                  [(dwt/update-dimensions-coalesced plain attr value)]
+
+                  (seq pivot)
+                  [(dwt/update-dimensions-coalesced (vec (keys pivot)) attr value
+                                                    (assoc keep-path :origins pivot))]
+
+                  :else
+                  [])
+
+                alone-events
+                (map (fn [[id property value point]]
+                       (dwt/update-dimensions [id] property value
+                                              (assoc keep-path :origins {id point} :ignore-lock? true)))
+                     alone)
+
+                animated?
+                (fn [[id property _]] (seq (cta/property-keyframes tl id property)))
+
+                key-events
+                (cond-> []
+                  (some animated? keyed)
+                  (conj (set-values-at-playhead (filterv animated? keyed)))
+
+                  (not-every? animated? keyed)
+                  (conj (record-at-playhead (filterv (complement animated?) keyed))))]
+
+            (in-one-undo-step (into [] (concat key-events alone-events resize-events)))))))))
 
 (defn tilt-layers
   "Tilt the layers `ids` to `[rx ry]` (degrees, see
