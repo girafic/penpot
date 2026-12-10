@@ -39,6 +39,15 @@
   min-width: 0;
 }
 
+// The options of its selects as wide as their longest name ("Image sequence"),
+// at least as the field, opening from its right edge to the left so they stay
+// in the sidebar: the field is half of it.
+.row-control .select-dropdown {
+  inset-inline: auto 0;
+  min-inline-size: 100%;
+  inline-size: max-content;
+}
+
 .row-value {
   @include deprecated.body-small-typography;
 

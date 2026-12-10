@@ -346,6 +346,7 @@
           [:& select {:default-value (name format)
                       :options format-options
                       :data-direction select-direction
+                      :dropdown-class (stl/css :select-dropdown)
                       :on-change on-format}]]]
 
         ;; as Figma's options of an SVG
@@ -371,6 +372,7 @@
             [:& select {:default-value (name image)
                         :options image-options
                         :data-direction select-direction
+                        :dropdown-class (stl/css :select-dropdown)
                         :on-change on-image}]]])
 
         (when (= :sprite format)
@@ -380,6 +382,7 @@
             [:& select {:default-value (name layout)
                         :options layout-options
                         :data-direction select-direction
+                        :dropdown-class (stl/css :select-dropdown)
                         :on-change on-layout}]]])
 
         (when (= :audio format)
@@ -389,6 +392,7 @@
             [:& select {:default-value (name sound)
                         :options sound-options
                         :data-direction select-direction
+                        :dropdown-class (stl/css :select-dropdown)
                         :on-change on-sound}]]])
 
         [:> export-issues* {:kinds (issues-shown (get issues format) format export)
@@ -401,6 +405,7 @@
             [:& select {:default-value (name quality)
                         :options quality-options
                         :data-direction select-direction
+                        :dropdown-class (stl/css :select-dropdown)
                         :on-change on-quality}]]])
 
         (when raster?
@@ -421,6 +426,7 @@
                [:& select {:default-value (name quality)
                            :options quality-options
                            :data-direction select-direction
+                           :dropdown-class (stl/css :select-dropdown)
                            :on-change on-quality}]]])
            [:div {:class (stl/css :animated-row)}
             [:span {:class (stl/css :row-label)} (tr "workspace.options.export.framerate")]
@@ -428,6 +434,7 @@
              [:& select {:default-value (str fps)
                          :options fps-options
                          :data-direction select-direction
+                         :dropdown-class (stl/css :select-dropdown)
                          :on-change on-fps}]]]
            (when loops?
              [:div {:class (stl/css :animated-row)}
