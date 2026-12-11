@@ -1303,6 +1303,68 @@
   [timeline shape]
   (origin-point shape (track-origin (get-track timeline (:id shape)) shape)))
 
+(def ^:private least-size
+  "The least width or height a handle drag leaves, the least the size
+  fields take."
+  0.01)
+
+(defn- handle-edges
+  "The sides of the box `selrect` the resize `handler` moves: `[x y]`, the
+  coordinate of each, nil for a side it leaves."
+  [selrect handler]
+  (let [{:keys [x y width height]} selrect
+        left   x
+        right  (+ x width)
+        top    y
+        bottom (+ y height)]
+    (case handler
+      :right        [right nil]
+      :left         [left nil]
+      :top          [nil top]
+      :bottom       [nil bottom]
+      :top-right    [right top]
+      :top-left     [left top]
+      :bottom-right [right bottom]
+      :bottom-left  [left bottom]
+      [nil nil])))
+
+(defn handle-scale
+  "The scale (a point, `:x` and `:y`) a drag of the resize `handler`
+  (`:right`, `:top-left`…) of `shape` to `point` (page) gives about its
+  pivot at the normalized `origin` (see `box-point`), as motion mode
+  resizes on the canvas: each side the handler moves scales so that the
+  handle follows the point along the side of the shape (turned or not),
+  the pivot staying where it is. A side it leaves keeps 1, and so does a
+  side whose pivot lies on the edge dragged. With `lock?` both sides take
+  one scale: that of the side of a side handle, the larger of a corner.
+  The shape never flips: the size stays at least `least-size`."
+  [shape origin handler point lock?]
+  (let [selrect  (:selrect shape)
+        center   (gpt/point (+ (:x selrect) (/ (:width selrect) 2))
+                            (+ (:y selrect) (/ (:height selrect) 2)))
+        local    (if (some? (:transform-inverse shape))
+                   (gmt/transform-point-center point center (:transform-inverse shape))
+                   point)
+        pivot    (box-point shape origin)
+        [ex ey]  (handle-edges selrect handler)
+        axis     (fn [edge pivot pointer size]
+                   (let [reach (when (some? edge) (- edge pivot))]
+                     (if (or (nil? reach) (< (mth/abs reach) 0.01))
+                       1
+                       (let [scale (/ (- pointer pivot) reach)]
+                         (if (pos? size)
+                           (mth/max scale (/ least-size size))
+                           scale)))))
+        sx       (axis ex (:x pivot) (:x local) (:width selrect))
+        sy       (axis ey (:y pivot) (:y local) (:height selrect))]
+    (if lock?
+      (let [s (cond
+                (nil? ey) sx
+                (nil? ex) sy
+                :else     (mth/max sx sy))]
+        (gpt/point s s))
+      (gpt/point sx sy))))
+
 (defn- ensure-track
   [timeline shape-id]
   (if (get-track timeline shape-id)

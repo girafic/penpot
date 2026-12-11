@@ -11,6 +11,7 @@
    [app.common.animation.lottie :as alottie]
    [app.common.animation.svg :as asvg]
    [app.common.data :as d]
+   [app.common.geom.matrix :as gmt]
    [app.common.geom.modifiers :as cgm]
    [app.common.geom.path-walk :as gpw]
    [app.common.geom.point :as gpt]
@@ -8547,3 +8548,57 @@
         (t/is (not= (at (alone in)) (at (alone out))) "two fades that differ there")
         (t/is (= (at (alone out)) (at tl)) "the fade out, the later one, plays")
         (t/is (= (at (alone in)) (at (cta/move-animation tl sid 1 0))) "moved first, the fade in plays")))))
+
+;; A resize handle dragged in motion mode scales the layer about its pivot,
+;; the handle following the pointer (see `cta/handle-scale`).
+
+(defn- handle-rect
+  "A 100×40 rect at (0, 0), turned `degrees` about its middle."
+  [degrees]
+  (let [rect (cts/setup-shape {:type :rect :x 0 :y 0 :width 100 :height 40})]
+    (if (zero? degrees)
+      rect
+      (gsh/transform-shape rect (ctm/rotation (ctm/empty) (gpt/point 50 20) degrees)))))
+
+(defn- along
+  "The page point of the turned `shape` at `(x, y)` of its own box."
+  [shape x y]
+  (let [sr (:selrect shape)]
+    (gmt/transform-point-center (gpt/point x y)
+                                (gpt/point (+ (:x sr) (/ (:width sr) 2)) (+ (:y sr) (/ (:height sr) 2)))
+                                (:transform shape))))
+
+(defn- close-scale?
+  [scale sx sy]
+  (and (mth/close? (:x scale) sx 0.0001) (mth/close? (:y scale) sy 0.0001)))
+
+(t/deftest handle-scale-keeps-the-pivot-and-follows-the-pointer
+  (let [rect (handle-rect 0)]
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :right (gpt/point 120 20) false) 1.4 1)
+          "about the middle the right side moves 20 for a size 40 larger")
+    (t/is (close-scale? (cta/handle-scale rect {:x 0 :y 0.5} :right (gpt/point 120 20) false) 1.2 1)
+          "about the left side it grows to the right only")
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :bottom-left (gpt/point -10 50) false) 1.2 1.5)
+          "a corner scales both sides")))
+
+(t/deftest handle-scale-on-the-pivot-keeps-the-side
+  (t/is (close-scale? (cta/handle-scale (handle-rect 0) {:x 1 :y 0.5} :right (gpt/point 150 20) false) 1 1)
+        "the right handle on the pivot moves nothing"))
+
+(t/deftest handle-scale-of-a-turned-layer-counts-along-its-sides
+  (let [rect (handle-rect 30)]
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :right (along rect 120 20) false) 1.4 1))
+    (t/is (close-scale? (cta/handle-scale rect {:x 0 :y 0.5} :right (along rect 120 30) false) 1.2 1)
+          "a pointer off its axis counts along it")))
+
+(t/deftest handle-scale-with-the-lock-scales-both-sides-alike
+  (let [rect (handle-rect 0)]
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :right (gpt/point 120 20) true) 1.4 1.4)
+          "a side handle takes its scale for both")
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :bottom-right (gpt/point 110 50) true) 1.5 1.5)
+          "a corner takes the larger change")))
+
+(t/deftest handle-scale-never-flips
+  (let [scale (cta/handle-scale (handle-rect 0) {:x 0.5 :y 0.5} :right (gpt/point 10 20) false)]
+    (t/is (pos? (:x scale)) "past the pivot it stays the right way round")
+    (t/is (mth/close? (* 100 (:x scale)) 0.01 0.0001) "at the least size")))
