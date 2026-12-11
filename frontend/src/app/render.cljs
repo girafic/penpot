@@ -164,8 +164,10 @@
    [:page-id ::sm/uuid]
    [:file-id ::sm/uuid]
    [:share-id {:optional true} ::sm/uuid]
-   [:embed {:optional true} :boolean]
-   [:skip-children {:optional true} :boolean]
+   ;; Booleans that come as text in the query string ("true"), which
+   ;; ::sm/boolean decodes and a plain :boolean does not
+   [:embed {:optional true} ::sm/boolean]
+   [:skip-children {:optional true} ::sm/boolean]
    [:object-id
     [:or [:vector ::sm/uuid] ::sm/uuid]]])
 
@@ -284,7 +286,7 @@
 (def ^:private schema:render-components
   [:map {:title "render-components"}
    [:file-id ::sm/uuid]
-   [:embed {:optional true} :boolean]
+   [:embed {:optional true} ::sm/boolean]
    [:component-id {:optional true} ::sm/uuid]])
 
 (def ^:private coerce-render-components-params
