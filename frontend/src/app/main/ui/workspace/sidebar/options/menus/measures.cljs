@@ -714,10 +714,12 @@
                                                      :attrs #{attr}
                                                      :shape-ids ids})))))
 
-        ;; An animated rotation takes the value at the playhead as it is:
-        ;; going through the rotation of the layer, kept within 0-360,
-        ;; would wrap it. The others turn to theirs (see `motion-targets`),
-        ;; together when it is the same.
+        ;; In motion mode an animated rotation takes the value at the
+        ;; playhead as it is (going through the rotation of the layer,
+        ;; kept within 0-360, would wrap it), recording keys one not
+        ;; animated yet, and a still layer turns about its pivot (see
+        ;; `dwa/set-rotation-at-playhead`). The others turn to theirs (see
+        ;; `motion-targets`), together when it is the same.
         on-rotation-change
         (mf/use-fn
          (mf/deps ids motion-ids motion-targets)
@@ -725,16 +727,13 @@
            (if (or (string? value) (number? value))
              (let [value   (fixed-decimal-value value)
                    targets (motion-targets :rotation value)]
-               ;; recording, a rotation not animated yet gets keyframes,
-               ;; the layer as it is their start
-               (st/emit! (dwa/set-at-playhead
-                          ids motion-ids :rotation value
-                          (fn [still]
-                            (let [angles (into #{} (map targets) still)]
+               (st/emit! (dwa/set-rotation-at-playhead
+                          ids motion-ids value
+                          (fn [others]
+                            (let [angles (into #{} (map targets) others)]
                               (if (= 1 (count angles))
-                                [(udw/increase-rotation-coalesced still (first angles))]
-                                (map #(udw/increase-rotation [%] (get targets %)) still))))
-                          {:rec-keys? true})))
+                                [(udw/increase-rotation-coalesced others (first angles))]
+                                (map #(udw/increase-rotation [%] (get targets %)) others)))))))
              (st/emit! (dwta/apply-token-from-input {:token (first value)
                                                      :attrs #{:rotation}
                                                      :shape-ids ids})))))

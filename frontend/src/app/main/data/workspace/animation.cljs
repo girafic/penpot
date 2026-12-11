@@ -1825,23 +1825,125 @@
             (seq recorded) (conj (record-at-playhead (mapv #(vector % property value) recorded)))
             (seq still)    (into (others still)))))))))
 
+(defn- motion-layer?
+  "Whether the layer `id` of `objects` changes as motion mode changes the
+  layers it shows (see `set-size-at-playhead`): one of `shown` in the
+  board `board-id` of the timeline that its auto layout does not place."
+  [objects shown board-id id]
+  (let [shape (get objects id)]
+    (and (some? shape)
+         (contains? shown id)
+         (in-board? objects board-id id)
+         (not (and (ctl/any-layout-immediate-child? objects shape)
+                   (not (ctl/position-absolute? shape)))))))
+
+(defn- change-keeping-path
+  "Change the layers `ids` with the modifiers `get-modifier` gives each
+  (a fn of the shape) for their whole animation: their X and Y keyframes
+  move along (see `::keep-path`)."
+  [ids get-modifier]
+  (ptk/reify ::change-keeping-path
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [objects    (dsh/lookup-page-objects state)
+            modif-tree (dwm/build-modif-tree ids objects get-modifier)
+            options    {:ignore-snap-pixel true :undo-transation? false :tags #{::keep-path}}]
+        (if (features/active-feature? state "render-wasm/v1")
+          (rx/of (dwm/apply-wasm-modifiers modif-tree options))
+          (rx/of (dwm/apply-modifiers (assoc options :modifiers modif-tree))))))))
+
+(defn- values-at-playhead
+  "The values the layers have at the playhead as the canvas shows them
+  (see `posed-timeline`), by id, or nil without a timeline."
+  [state]
+  (when-let [posed (posed-timeline state)]
+    (-> (cta/resolve-animations posed (dsh/lookup-page-objects state))
+        (cta/values-at (playhead state)))))
+
+(defn- resize-events
+  "The events resizing the layers of `ratios` (id → `[rx ry]`, the width
+  and height they show at the playhead over what they show now), all
+  layers motion mode changes (see `motion-layer?`), each side on its
+  way:
+  - a size the timeline animates takes the value at the playhead times
+    the ratio (see `set-values-at-playhead`), and any while recording a
+    keyframe (see `record-at-playhead`): the layer itself stays as it is,
+    so it grows about its pivot there and every other pose stays;
+  - a size it does not animate changes the layer itself by the ratio,
+    grown about its pivot (see `cta/pivot-point`), its path kept
+    (`::keep-path`, see `record-canvas-edit`).
+  With `coalesce?` a single change of the layers themselves goes through
+  the burst of the size fields (see `dwt/update-dimensions-coalesced`)."
+  [state ratios coalesce?]
+  (let [objects (dsh/lookup-page-objects state)
+        tl      (current-timeline state)
+        values  (values-at-playhead state)
+        rec?    (dm/get-in state [:workspace-animation :auto-keyframe?] false)
+
+        {:keys [animated recorded still]}
+        (reduce
+         (fn [acc [id ratio]]
+           (let [shape (get objects id)]
+             (reduce
+              (fn [acc [attr r]]
+                (if (or (nil? shape) (not (number? r)) (mth/close? r 1))
+                  acc
+                  (let [rest (rest-of shape attr)]
+                    (cond
+                      (seq (cta/property-keyframes tl id attr))
+                      (update acc :animated conj [id attr (* (get-in values [id attr] rest) r)])
+
+                      rec?
+                      (update acc :recorded conj [id attr (* rest r)])
+
+                      :else
+                      (update acc :still conj [id attr (* rest r) (cta/pivot-point tl shape)])))))
+              acc
+              [[:width (first ratio)] [:height (second ratio)]])))
+         {:animated [] :recorded [] :still []}
+         ratios)
+
+        ;; the layers themselves, those of a side and a size together
+        groups  (group-by (fn [[_ attr value _]] [attr value]) still)
+        options (fn [entries]
+                  {:tags #{::keep-path}
+                   :ignore-lock? true
+                   :origins (into {} (map (fn [[id _ _ point]] [id point])) entries)})]
+    (cond-> []
+      (seq animated) (conj (set-values-at-playhead animated))
+      (seq recorded) (conj (record-at-playhead recorded))
+
+      (and coalesce? (= 1 (count groups)))
+      (into (map (fn [[[attr value] entries]]
+                   (dwt/update-dimensions-coalesced (mapv first entries) attr value (options entries))))
+            groups)
+
+      (not (and coalesce? (= 1 (count groups))))
+      (into (map (fn [[[attr value] entries]]
+                   (dwt/update-dimensions (mapv first entries) attr value (options entries))))
+            groups))))
+
+(defn resize-at-playhead
+  "Resize the layers of `ratios` (id → `[rx ry]`, the width and height
+  they show at the playhead over what they show now) as motion mode does
+  (see `resize-events`), as a drag of the handles on the canvas does. One
+  undo step."
+  [ratios]
+  (ptk/reify ::resize-at-playhead
+    ptk/WatchEvent
+    (watch [_ state _]
+      (in-one-undo-step (resize-events state ratios false)))))
+
 (defn set-size-at-playhead
   "Set `attr` (`:width` or `:height`) of the layers `ids` to `value` as
   the size fields of the design tab do. Outside motion mode (`motion-ids`
   nil) the layers change (see `dwt/update-dimensions-coalesced`). In
-  motion mode, for each layer of `motion-ids` in the board of the
-  timeline:
-  - a size it animates, or any while recording, takes the value at the
-    playhead (see `set-values-at-playhead` and `record-at-playhead`), the
-    layer itself as it is: it grows about its pivot there, every other
-    pose stays;
-  - a size it does not animate changes the layer itself, grown about its
-    pivot (see `cta/pivot-point`), its path kept (`::keep-path`, see
-    `record-canvas-edit`).
-  With a locked proportion the other side follows, by the ratio the
-  layer shows at the playhead, each side on its own way. A layer its auto
-  layout places, or of another board, changes as outside motion mode.
-  One undo step."
+  motion mode, a layer of `motion-ids` motion mode changes (see
+  `motion-layer?`) takes it as the size it shows at the playhead, its
+  scale there too: the ratio of the two resizes it (see
+  `resize-events`), its other side by the same ratio when its proportion
+  is locked. A layer its auto layout places, or of another board,
+  changes as outside motion mode. One undo step."
   [ids motion-ids attr value]
   (ptk/reify ::set-size-at-playhead
     ptk/WatchEvent
@@ -1858,102 +1960,120 @@
 
           :else
           (let [objects (dsh/lookup-page-objects state)
-                tl      (current-timeline state)
                 posed   (posed-timeline state)
                 time    (playhead state)
-                rec?    (dm/get-in state [:workspace-animation :auto-keyframe?] false)
-                other   (if (= attr :width) :height :width)
-                keyed?  (fn [id property]
-                          (or rec? (boolean (seq (cta/property-keyframes tl id property)))))
-                ;; the other side by the ratio shown at the playhead
-                other-value
-                (fn [shape]
-                  (let [shown (if (some? posed) (shape-at posed objects shape time) shape)
-                        a     (dm/get-in shown [:selrect attr])
-                        b     (dm/get-in shown [:selrect other])]
-                    (if (and (number? a) (number? b) (not (mth/almost-zero? a)))
-                      (* value (/ b a))
-                      (let [proportion (or (:proportion shape) 1)]
-                        (if (= attr :width) (/ value proportion) (* value proportion))))))
+                motion? #(motion-layer? objects shown board-id %)
+                plain   (into [] (remove motion?) ids)
+                ratios  (into {}
+                              (keep (fn [id]
+                                      (let [shape (get objects id)
+                                            size  (dm/get-in (if (some? posed) (shape-at posed objects shape time) shape)
+                                                             [:selrect attr])]
+                                        (when (and (number? size) (not (mth/almost-zero? size)))
+                                          (let [r     (/ value size)
+                                                other (if (true? (:proportion-lock shape)) r 1)]
+                                            [id (if (= attr :width) [r other] [other r])])))))
+                              (filter motion? ids))]
+            (in-one-undo-step
+             (cond-> []
+               (seq plain)  (conj (if (seq ratios)
+                                    (dwt/update-dimensions plain attr value)
+                                    (dwt/update-dimensions-coalesced plain attr value)))
+               (seq ratios) (into (resize-events state ratios (empty? plain)))))))))))
 
-                {:keys [plain pivot alone keyed]}
-                (reduce
-                 (fn [acc id]
-                   (let [shape (get objects id)]
-                     (cond
-                       (nil? shape)
-                       acc
+(defn- turn-still
+  "The events turning the layers of `deltas` (id → degrees) themselves,
+  each about its pivot (see `cta/pivot-point`), their paths kept
+  (`::keep-path`, see `record-canvas-edit`)."
+  [state deltas]
+  (if (empty? deltas)
+    []
+    (let [objects (dsh/lookup-page-objects state)
+          tl      (current-timeline state)
+          pivots  (into {} (keep (fn [[id _]]
+                                   (when-let [shape (get objects id)]
+                                     [id (cta/pivot-point tl shape)])))
+                        deltas)]
+      [(change-keeping-path (vec (keys pivots))
+                            (fn [shape]
+                              (ctm/rotation-modifiers shape (get pivots (:id shape)) (get deltas (:id shape)))))])))
 
-                       (or (not (contains? shown id))
-                           (not (in-board? objects board-id id))
-                           (and (ctl/any-layout-immediate-child? objects shape)
-                                (not (ctl/position-absolute? shape))))
-                       (update acc :plain conj id)
+(defn turn-at-playhead
+  "Turn the layers of `deltas` (id → degrees), layers motion mode
+  changes (see `motion-layer?`), as a turn on the canvas does: a rotation
+  the timeline animates takes the value at the playhead plus the turn
+  (see `set-values-at-playhead`), and any while recording a keyframe (see
+  `record-at-playhead`), the layer itself staying as it is: it turns
+  about its pivot there; a layer that does not animate it turns itself
+  about its pivot, its path kept (see `turn-still`). One undo step."
+  [deltas]
+  (ptk/reify ::turn-at-playhead
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [objects (dsh/lookup-page-objects state)
+            tl      (current-timeline state)
+            values  (values-at-playhead state)
+            rec?    (dm/get-in state [:workspace-animation :auto-keyframe?] false)
+            deltas  (into {} (remove (fn [[_ delta]] (or (not (number? delta)) (mth/almost-zero? delta)))) deltas)
+            {:keys [animated recorded still]}
+            (group-by (fn [[id _]]
+                        (cond
+                          (seq (cta/property-keyframes tl id :rotation)) :animated
+                          rec?                                          :recorded
+                          :else                                         :still))
+                      deltas)
+            rest    #(rest-of (get objects %) :rotation)]
+        (in-one-undo-step
+         (cond-> []
+           (seq animated)
+           (conj (set-values-at-playhead
+                  (mapv (fn [[id delta]] [id :rotation (+ (get-in values [id :rotation] (rest id)) delta)]) animated)))
 
-                       :else
-                       (let [locked?       (true? (:proportion-lock shape))
-                             attr-keyed?   (keyed? id attr)
-                             other-keyed?  (and locked? (keyed? id other))
-                             point         (cta/pivot-point tl shape)
-                             other-value*  (when locked? (other-value shape))]
-                         (cond-> acc
-                           attr-keyed?
-                           (update :keyed conj [id attr value])
+           (seq recorded)
+           (conj (record-at-playhead
+                  (mapv (fn [[id delta]] [id :rotation (+ (rest id) delta)]) recorded)))
 
-                           other-keyed?
-                           (update :keyed conj [id other other-value*])
+           :always
+           (into (turn-still state (into {} still)))))))))
 
-                           ;; the layer as it is, with its lock when both
-                           ;; sides change so
-                           (and (not attr-keyed?) (not other-keyed?))
-                           (update :pivot assoc id point)
-
-                           ;; one side keyed, the other not: that one alone
-                           (and locked? attr-keyed? (not other-keyed?))
-                           (update :alone conj [id other other-value* point])
-
-                           (and (not attr-keyed?) other-keyed?)
-                           (update :alone conj [id attr value point]))))))
-                 {:plain [] :pivot {} :alone [] :keyed []}
-                 ids)
-
-                keep-path {:tags #{::keep-path}}
-
-                resize-events
-                (cond
-                  (and (seq plain) (seq pivot))
-                  [(dwt/update-dimensions plain attr value)
-                   (dwt/update-dimensions (vec (keys pivot)) attr value
-                                          (assoc keep-path :origins pivot))]
-
-                  (seq plain)
-                  [(dwt/update-dimensions-coalesced plain attr value)]
-
-                  (seq pivot)
-                  [(dwt/update-dimensions-coalesced (vec (keys pivot)) attr value
-                                                    (assoc keep-path :origins pivot))]
-
-                  :else
-                  [])
-
-                alone-events
-                (map (fn [[id property value point]]
-                       (dwt/update-dimensions [id] property value
-                                              (assoc keep-path :origins {id point} :ignore-lock? true)))
-                     alone)
-
-                animated?
-                (fn [[id property _]] (seq (cta/property-keyframes tl id property)))
-
-                key-events
-                (cond-> []
-                  (some animated? keyed)
-                  (conj (set-values-at-playhead (filterv animated? keyed)))
-
-                  (not-every? animated? keyed)
-                  (conj (record-at-playhead (filterv (complement animated?) keyed))))]
-
-            (in-one-undo-step (into [] (concat key-events alone-events resize-events)))))))))
+(defn set-rotation-at-playhead
+  "Set the rotation of the layers `ids` to `value` as the rotation field
+  of the design tab does. In motion mode, for the layers of `motion-ids`
+  motion mode changes (see `motion-layer?`): one whose rotation the
+  timeline animates takes the value at the playhead as it is (see
+  `set-values-at-playhead`), any while recording gets keyframes (see
+  `record-at-playhead`), each staying as it is; one that does not
+  animate it turns itself to it about its pivot, its path kept (see
+  `turn-still`). The others turn as outside motion mode, with the events
+  `(others ids)` gives. One undo step."
+  [ids motion-ids value others]
+  (ptk/reify ::set-rotation-at-playhead
+    ptk/WatchEvent
+    (watch [_ state _]
+      (let [value    (if (string? value) (d/parse-double value) value)
+            shown    (set motion-ids)
+            board-id (active-board-id state)]
+        (if (or (not (number? value)) (empty? shown) (nil? board-id))
+          (if (number? value) (rx/from (others ids)) (rx/empty))
+          (let [objects  (dsh/lookup-page-objects state)
+                tl       (current-timeline state)
+                posed    (posed-timeline state)
+                time     (playhead state)
+                rec?     (dm/get-in state [:workspace-animation :auto-keyframe?] false)
+                motion?  #(motion-layer? objects shown board-id %)
+                plain    (into [] (remove motion?) ids)
+                animated (into [] (filter #(and (motion? %) (seq (cta/property-keyframes tl % :rotation)))) ids)
+                recorded (if rec? (into [] (filter #(and (motion? %) (not (some #{%} animated)))) ids) [])
+                still    (into [] (filter #(and (motion? %) (not rec?) (not (some #{%} animated)))) ids)
+                shown-r  (fn [id]
+                           (let [shape (get objects id)]
+                             (or (:rotation (if (some? posed) (shape-at posed objects shape time) shape)) 0)))]
+            (in-one-undo-step
+             (cond-> []
+               (seq animated) (conj (set-values-at-playhead animated :rotation value))
+               (seq recorded) (conj (record-at-playhead (mapv #(vector % :rotation value) recorded)))
+               (seq still)    (into (turn-still state (into {} (map (fn [id] [id (cta/angle-delta (shown-r id) value)])) still)))
+               (seq plain)    (into (others plain))))))))))
 
 (defn tilt-layers
   "Tilt the layers `ids` to `[rx ry]` (degrees, see
@@ -2226,15 +2346,7 @@
   "Move the layer `shape-id` by `delta` for its whole animation: its X
   and Y keyframes move along (see `::keep-path`)."
   [shape-id delta]
-  (ptk/reify ::move-keeping-path
-    ptk/WatchEvent
-    (watch [_ state _]
-      (let [objects    (dsh/lookup-page-objects state)
-            modif-tree (dwm/build-modif-tree [shape-id] objects (constantly (ctm/move-modifiers delta)))
-            options    {:ignore-snap-pixel true :undo-transation? false :tags #{::keep-path}}]
-        (if (features/active-feature? state "render-wasm/v1")
-          (rx/of (dwm/apply-wasm-modifiers modif-tree options))
-          (rx/of (dwm/apply-modifiers (assoc options :modifiers modif-tree))))))))
+  (change-keeping-path [shape-id] (constantly (ctm/move-modifiers delta))))
 
 (defn set-track-origin
   "Set the scale/rotation pivot of `shape-id` (normalized 0–1): a board

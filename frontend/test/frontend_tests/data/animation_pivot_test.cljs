@@ -431,3 +431,78 @@
       (t/is (every? true? (map close? (mapv second (values tl :a :y)) [(+ 100 dy) (+ 100 dy)])))
       (t/is (close-corners? (posed-points file :a 1000) (posed-points file'' :a 1000))
             "where it is turned, it stays"))))
+
+(defn- shown-points
+  "The corners of `label` of `file` as its timeline of board A shows it at
+  `time`, as they are without one."
+  [file label time]
+  (let [objects  (:objects (thf/current-page file))
+        timeline (get-in (thf/current-page file) [:timelines (thi/id :board-a)])
+        shape    (get objects (thi/id label))]
+    (:points (if (some? timeline) (dwa/shape-at timeline objects shape time) shape))))
+
+;; WHAT IS SHOWN: A SCALED LAYER, A SIZE KEYED UNLIKE THE REST
+
+(t/deftest ^:async a-size-typed-where-the-layer-is-scaled-is-the-size-shown
+  (let [file     (sizing-file #(-> (keys-of % :a :scale-x 1 1.25)
+                                   (keys-of :a :scale-y 1 1.25)))
+        id       (thi/id :a)
+        ;; 100 wide at rest, 125 shown at 1000
+        [state made] (await (run-motion file 1000 [:a] [(dwa/set-size-at-playhead [id] [id] :width 150)]))
+        file'    (fths/get-file-from-state state)
+        tl       (get-in (thf/current-page file') [:timelines (thi/id :board-a)])
+        commit   (last (filter #(seq (:redo-changes %)) made))]
+    (t/is (close? 120 (get-in (objects-of file') [id :selrect :width])) "the layer itself, before its scale")
+    (t/is (close? 150 (:width (posed tl file' :a 1000))) "the size typed shows")
+    (t/is (contains? (:tags commit) ::dwa/keep-path))))
+
+(t/deftest ^:async a-size-keyed-unlike-the-rest-takes-the-value-typed
+  (let [file   (sizing-file #(keys-of % :a :width 100 150))
+        state  (workspace-state file 1000 :always false)
+        events (await (emitted-deep (dwa/set-size-at-playhead [(thi/id :a)] [(thi/id :a)] :width 190) state))
+        tl     (await (timeline-after events state file))]
+    (t/is (not (resizes? events)) "the layer itself stays as it is")
+    (t/is (= [[0 100] [1000 190]] (values tl :a :width)))))
+
+;; A ROTATION TYPED IN THE DESIGN TAB
+
+(defn- left-middle
+  "The middle of the left side of `label` as `file`'s timeline of board A
+  shows it at `time`."
+  [file label time]
+  (let [[tl _ _ bl] (shown-points file label time)]
+    (gpt/point (/ (+ (:x tl) (:x bl)) 2) (/ (+ (:y tl) (:y bl)) 2))))
+
+(t/deftest ^:async a-rotation-typed-on-a-still-layer-turns-it-about-its-pivot-on-its-path
+  (let [file     (sizing-file #(-> (keys-of % :a :x 100 200)
+                                   (cta/set-track-origin (thi/id :a) 0 0.5)))
+        id       (thi/id :a)
+        others   (fn [_] (throw (js/Error. "turned as outside motion mode")))
+        [state made] (await (run-motion file 500 [:a] [(dwa/set-rotation-at-playhead [id] [id] 30 others)]))
+        file'    (fths/get-file-from-state state)
+        commit   (last (filter #(seq (:redo-changes %)) made))]
+    (t/is (close? 30 (get-in (objects-of file') [id :rotation])) "the layer itself turns")
+    (t/is (contains? (:tags commit) ::dwa/keep-path))
+    (t/testing "recorded, the path stays and the pivot with it"
+      (let [wstate (workspace-state file' 500 :always false)
+            events (await (emitted (#'dwa/record-canvas-edit commit) wstate))
+            tl     (await (timeline-after events wstate file'))
+            file'' (with-timeline file' tl)]
+        (t/is (= [0 1000] (mapv first (values tl :a :x))) "no X keyframe added")
+        (t/is (empty? (values tl :a :rotation)) "no rotation keyframe")
+        (doseq [time [0 500 1000]]
+          (t/is (close-points? (left-middle file :a time) (left-middle file'' :a time))
+                (str "the pivot at " time)))))))
+
+(t/deftest ^:async layers-turned-together-turn-each-about-its-pivot
+  (let [file     (-> (sizing-file #(cta/set-track-origin % (thi/id :a) 0 0.5))
+                     (ths/add-sample-shape :b :type :rect :parent-label :board-a
+                                           :x 100 :y 200 :width 100 :height 40))
+        [a b]    [(thi/id :a) (thi/id :b)]
+        [state _] (await (run-motion file 0 [:a :b] [(dwa/turn-at-playhead {a 90 b 90})]))
+        file'    (fths/get-file-from-state state)
+        shape    #(get (objects-of file') %)]
+    (t/is (close-points? (gpt/point 100 120) (let [[tl _ _ bl] (:points (shape a))]
+                                               (gpt/point (/ (+ (:x tl) (:x bl)) 2) (/ (+ (:y tl) (:y bl)) 2))))
+          ":a about the middle of its left side")
+    (t/is (close-points? (gpt/point 150 220) (middle (:selrect (shape b)))) ":b about its middle")))
