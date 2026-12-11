@@ -244,28 +244,29 @@
 (defn rotation-events
   "The events that turn the layers of `values` (id → turn in the plane,
   `:rotation`) there from `applied` (id → turn they have now): in motion
-  mode (`motion?`) a layer whose turn `timeline` animates takes its value
-  at the playhead; the others turn by the same amount about `center`
-  (the pivot of a single layer, where the gizmo shows it), else about
-  their middles."
+  mode (`motion?`) each by its own turn as motion mode turns them (see
+  `dwa/turn-at-playhead`): an animated turn takes its value at the
+  playhead, a still layer turns about its pivot with its path kept;
+  outside it they turn by the same amount about `center` (the point a
+  single layer tilts about, where the gizmo shows it), else about their
+  middles."
   ([values applied motion? timeline]
    (rotation-events values applied motion? timeline nil))
-  ([values applied motion? timeline center]
-   (let [animated (if motion?
-                    (into #{} (filter #(seq (cta/property-keyframes timeline % :rotation))) (keys values))
-                    #{})
-         ids      (into [] (remove animated) (keys values))
-         delta    (when (seq ids)
-                    (- (get values (first ids)) (get applied (first ids))))]
-     (cond-> []
-       (and (some? delta) (not (mth/almost-zero? delta)))
-       (conj (dw/increase-rotation ids delta (cond-> {:delta? true}
-                                               (some? center) (assoc :center center))))
-
-       (seq animated)
-       (into (comp (filter #(not= (get values %) (get applied %)))
-                   (map #(dwa/set-value-at-playhead % :rotation (get values %))))
-             animated)))))
+  ([values applied motion? _timeline center]
+   (if motion?
+     (let [deltas (into {}
+                        (keep (fn [[id value]]
+                                (let [delta (- value (get applied id value))]
+                                  (when-not (mth/almost-zero? delta) [id delta]))))
+                        values)]
+       (if (seq deltas) [(dwa/turn-at-playhead deltas)] []))
+     (let [ids   (vec (keys values))
+           delta (when (seq ids)
+                   (- (get values (first ids)) (get applied (first ids))))]
+       (cond-> []
+         (and (some? delta) (not (mth/almost-zero? delta)))
+         (conj (dw/increase-rotation ids delta (cond-> {:delta? true}
+                                                 (some? center) (assoc :center center)))))))))
 
 ;; what it is drawn with
 

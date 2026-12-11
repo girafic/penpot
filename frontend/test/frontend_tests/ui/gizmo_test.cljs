@@ -136,9 +136,14 @@
     (t/is (= [::dwt/increase-rotation]
              (types (gizmo/rotation-events {a 30 b 60} {a 10 b 40} false timeline)))
           "outside motion mode both turn by the same amount")
-    (t/is (= [::dwt/increase-rotation ::dwa/set-value-at-playhead]
+    (t/is (= [::dwa/turn-at-playhead]
              (types (gizmo/rotation-events {a 30 b 60} {a 10 b 40} true timeline)))
-          "in motion mode the animated turn at the playhead")
+          "in motion mode each turns as motion mode turns it, the animated one at the playhead")
+    (t/testing "in motion mode each by its own turn"
+      (let [turned (atom nil)]
+        (with-redefs [dwa/turn-at-playhead (mock/stub (fn [deltas] (reset! turned deltas) nil))]
+          (gizmo/rotation-events {a 30 b 50} {a 10 b 40} true timeline))
+        (t/is (= {a 20 b 10} @turned))))
     (t/is (= [] (gizmo/rotation-events {a 10} {a 10} false timeline)) "no turn, no event")
     (t/testing "a single layer turns about its pivot"
       (let [turned (atom nil)]

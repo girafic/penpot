@@ -2142,8 +2142,8 @@
                (seq plain)    (into (others plain))))))))))
 
 (defn handle-layer
-  "The layer the handles of the selection `ids` resize as motion mode
-  changes it (see `start-handle-resize`):
+  "The layer the handles of the selection `ids` resize and turn as motion
+  mode changes it (see `start-handle-resize` and `start-handle-turn`):
   in motion mode, while the canvas shows the animation, a single layer
   motion mode changes (see `motion-layer?`), not blocked; nil else, the
   handles working as outside motion mode."
@@ -2246,6 +2246,64 @@
 
              :else
              (rx/of (drop-gesture) (dwt/finish-transform)))))))))
+
+(defn- turn-angle
+  "The angle of a turn on the canvas from the start: the angle round
+  `pivot` from `initial` to `point`, snapped to 45 degrees with `mod?`
+  and 15 with `shift?` as a turn snaps, the short way (-180 to 180)."
+  [pivot initial point mod? shift?]
+  (let [angle (- (gpt/angle point pivot) (gpt/angle initial pivot))
+        angle (mod angle 360)
+        angle (if mod? (* (mth/floor (/ angle 45)) 45) angle)
+        angle (if shift? (* (mth/floor (/ angle 15)) 15) angle)]
+    (cta/angle-delta 0 angle)))
+
+(defn start-handle-turn
+  "Turn the layer `id`, `shape` where the canvas shows it at the
+  playhead, from its rotation handles until the pointer lets go, as
+  motion mode turns (see `turn-at-playhead`): about its pivot where it
+  shows, snapped to 15 degrees with Shift and 45 with Mod. The drag
+  shows its values at the playhead (see `show-gesture`) and keeps them
+  once let go (or stopped with Escape), in one undo step; a failed save
+  drops them."
+  [id shape]
+  (ptk/reify ::start-handle-turn
+    ptk/UpdateEvent
+    (update [_ state]
+      (assoc-in state [:workspace-local :transform] :rotate))
+
+    ptk/WatchEvent
+    (watch [_ state stream]
+      (let [initial    @ms/mouse-position
+            cancelled? (volatile! false)
+            stopper    (plk/gesture-stopper stream cancelled?)
+            objects    (dsh/lookup-page-objects state)
+            origin     (cta/track-origin (cta/get-track (current-timeline state) id) (get objects id))
+            pivot      (cta/origin-point shape origin)
+            values     (values-at-playhead state)
+            from       (shown-value values objects id :rotation)
+            turn       (volatile! nil)]
+        (if (nil? initial)
+          (rx/of (dwt/finish-transform))
+          (rx/concat
+           (->> ms/mouse-position
+                (rx/filter some?)
+                (rx/with-latest-from ms/mouse-position-mod ms/mouse-position-shift)
+                (rx/map (fn [[point mod? shift?]] (turn-angle pivot initial point mod? shift?)))
+                (rx/tap #(vreset! turn %))
+                (rx/sample mconst/rotation-sample-time)
+                (rx/map #(show-gesture {[id :rotation nil] (+ from %)}))
+                (rx/take-until stopper))
+           (rx/defer
+            #(cond
+               @cancelled?
+               (rx/of (drop-gesture) (dwt/cancel-transform))
+
+               (and (some? @turn) (not (mth/almost-zero? @turn)))
+               (rx/of (turn-at-playhead {id @turn}) (drop-gesture) (dwt/finish-transform))
+
+               :else
+               (rx/of (drop-gesture) (dwt/finish-transform))))))))))
 
 (defn tilt-layers
   "Tilt the layers `ids` to `[rx ry]` (degrees, see

@@ -1761,10 +1761,21 @@
                (dwa/start-handle-resize handler id shape)
                (dwt/start-resize handler ids shape))))))
 
+(defn start-rotate
+  "Turn `shapes`, where the canvas shows them, from the rotation handles
+  until the pointer lets go: in motion mode a single layer turns about
+  its pivot (see `dwa/start-handle-turn`), else as outside it (see
+  `dwt/start-rotate`)."
+  [shapes]
+  (ptk/reify ::start-rotate
+    ptk/WatchEvent
+    (watch [_ state _]
+      (rx/of (if-let [id (dwa/handle-layer state (mapv :id shapes))]
+               (dwa/start-handle-turn id (first shapes))
+               (dwt/start-rotate shapes))))))
 (dm/export dwt/update-dimensions)
 (dm/export dwt/update-dimensions-coalesced)
 (dm/export dwt/change-orientation)
-(dm/export dwt/start-rotate)
 (dm/export dwt/start-move-line-point)
 (dm/export dwt/increase-rotation)
 (dm/export dwt/increase-rotation-coalesced)

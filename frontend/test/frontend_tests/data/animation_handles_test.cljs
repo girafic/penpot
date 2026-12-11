@@ -280,3 +280,57 @@
     (t/is (nil? (dwa/handle-layer state [(thi/id :c)])) "another board")
     (t/is (nil? (dwa/handle-layer (update state :workspace-layout disj :animation-timeline) [(thi/id :a)]))
           "outside motion mode")))
+
+;; THE ROTATION HANDLES DRAGGED
+
+(defn- turn-by
+  "A drag of the rotation handles of :a round its pivot at `origin` by
+  `degrees`."
+  [origin degrees]
+  (let [round (fn [shape angle]
+                (let [pivot (cta/origin-point shape origin)
+                      rad   (/ (* angle js/Math.PI) 180)]
+                  (gpt/point (+ (:x pivot) (* 200 (js/Math.cos rad)))
+                             (+ (:y pivot) (* 200 (js/Math.sin rad))))))]
+    {:start (fn [shape] (dw/start-rotate [shape]))
+     :from  (fn [shape] (round shape 0))
+     :to    (fn [shape] (round shape degrees))}))
+
+(defn- ^:async drag-turn
+  [file playhead origin degrees & opts]
+  (let [{:keys [start from to]} (turn-by origin degrees)]
+    (await (apply drag file playhead start from to opts))))
+
+(defn- left-middle
+  [shape]
+  (let [[tl _ _ bl] (:points shape)]
+    (gpt/point (/ (+ (:x tl) (:x bl)) 2) (/ (+ (:y tl) (:y bl)) 2))))
+
+(t/deftest ^:async a-rotation-handle-of-a-keyed-rotation-keys-it-about-the-pivot
+  (let [file           (sizing-file #(-> (keys-of % :a :rotation 0 0)
+                                         (cta/set-track-origin (thi/id :a) 0 0.5)))
+        [state made]   (await (drag-turn file 1000 {:x 0 :y 0.5} 30))
+        file'          (fths/get-file-from-state state)]
+    (t/is (= [0 1000] (mapv first (values (page-timeline file') :a :rotation))))
+    (t/is (close? 30 (second (last (values (page-timeline file') :a :rotation)))) "turned 30 there")
+    (t/is (close? 0 (or (get-in (objects-of file') [(thi/id :a) :rotation]) 0)) "the layer itself stays")
+    (t/is (close-points? (left-middle (shown file :a 1000)) (left-middle (shown file' :a 1000)))
+          "about its pivot")
+    (t/is (= 1 (count made)) "one commit")
+    (t/is (nil? (dwa/gesture state)))))
+
+(t/deftest ^:async a-rotation-handle-of-a-still-layer-turns-it-about-its-pivot-on-its-path
+  (let [file           (sizing-file #(-> (keys-of % :a :x 100 200)
+                                         (cta/set-track-origin (thi/id :a) 0 0.5)))
+        [state made]   (await (drag-turn file 500 {:x 0 :y 0.5} 30))
+        file'          (fths/get-file-from-state state)
+        id             (thi/id :a)]
+    (t/is (close? 30 (get-in (objects-of file') [id :rotation])) "the layer itself turns")
+    (t/is (close-points? (gpt/point 100 120) (left-middle (get (objects-of file') id))) "about its pivot at rest")
+    (t/is (contains? (:tags (last made)) ::dwa/keep-path) "its path kept")
+    (t/is (empty? (values (page-timeline file') :a :rotation)) "no rotation keyframes")))
+
+(t/deftest ^:async shift-snaps-a-turn-to-steps-of-15
+  (let [file           (sizing-file #(keys-of % :a :rotation 0 0))
+        [state _]      (await (drag-turn file 1000 {:x 0.5 :y 0.5} 37 :shift? true))]
+    (t/is (close? 30 (second (last (values (page-timeline (fths/get-file-from-state state)) :a :rotation)))))))
