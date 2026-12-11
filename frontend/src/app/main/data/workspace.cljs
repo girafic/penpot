@@ -41,6 +41,7 @@
    [app.main.data.plugins :as dp]
    [app.main.data.profile :as du]
    [app.main.data.project :as dpj]
+   [app.main.data.workspace.animation :as dwa]
    [app.main.data.workspace.animation-styles :as dwas]
    [app.main.data.workspace.bool :as dwb]
    [app.main.data.workspace.clipboard :as dwcp]
@@ -1746,7 +1747,20 @@
 
 ;; Transform
 (dm/export dwt/trigger-bounding-box-cloaking)
-(dm/export dwt/start-resize)
+
+(defn start-resize
+  "Resize the selection `ids` from the handle `handler` of `shape`, where
+  the canvas shows it, until the pointer lets go: in motion mode a single
+  layer resizes about its pivot (see `dwa/start-handle-resize`), else as
+  outside it (see `dwt/start-resize`)."
+  [handler ids shape]
+  (ptk/reify ::start-resize
+    ptk/WatchEvent
+    (watch [_ state _]
+      (rx/of (if-let [id (dwa/handle-layer state ids)]
+               (dwa/start-handle-resize handler id shape)
+               (dwt/start-resize handler ids shape))))))
+
 (dm/export dwt/update-dimensions)
 (dm/export dwt/update-dimensions-coalesced)
 (dm/export dwt/change-orientation)

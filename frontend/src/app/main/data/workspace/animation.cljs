@@ -37,9 +37,11 @@
    [app.common.types.shape-tree :as ctst]
    [app.common.types.shape.layout :as ctl]
    [app.common.uuid :as uuid]
+   [app.main.constants :as mconst]
    [app.main.data.changes :as dch]
    [app.main.data.helpers :as dsh]
    [app.main.data.notifications :as ntf]
+   [app.main.data.persistence.lock :as plk]
    [app.main.data.workspace.animation-mode :as dwam]
    [app.main.data.workspace.edition :as dwe]
    [app.main.data.workspace.layout :as layout]
@@ -53,6 +55,7 @@
    [app.main.data.workspace.zoom :as dwz]
    [app.main.features :as features]
    [app.main.repo :as rp]
+   [app.main.snap :as snap]
    [app.main.streams :as ms]
    [app.main.worker :as mw]
    [app.util.audio :as audio]
@@ -1912,12 +1915,16 @@
           (rx/of (dwm/apply-modifiers (assoc options :modifiers modif-tree))))))))
 
 (defn- values-at-playhead
-  "The values the layers have at the playhead as the canvas shows them
-  (see `posed-timeline`), by id, or nil without a timeline."
+  "The values the layers have at the playhead with the changes pending
+  there (see `pending`), not those of a drag going on (see `gesture`):
+  what a change there builds on, by id, or nil without a timeline."
   [state]
-  (when-let [posed (posed-timeline state)]
-    (-> (cta/resolve-animations posed (dsh/lookup-page-objects state))
-        (cta/values-at (playhead state)))))
+  (when-let [timeline (current-timeline state)]
+    (let [objects  (dsh/lookup-page-objects state)
+          waiting  (pending state)
+          timeline (cond-> timeline (some? waiting) (with-pending waiting objects))]
+      (-> (cta/resolve-animations timeline objects)
+          (cta/values-at (playhead state))))))
 
 (defn- resize-events
   "The events resizing the layers of `ratios` (id → `[rx ry]`, the width
@@ -2133,6 +2140,112 @@
                (seq recorded) (conj (record-at-playhead (mapv #(vector % :rotation value) recorded)))
                (seq still)    (into (turn-still state (into {} (map (fn [id] [id (cta/angle-delta (shown-r id) value)])) still)))
                (seq plain)    (into (others plain))))))))))
+
+(defn handle-layer
+  "The layer the handles of the selection `ids` resize as motion mode
+  changes it (see `start-handle-resize`):
+  in motion mode, while the canvas shows the animation, a single layer
+  motion mode changes (see `motion-layer?`), not blocked; nil else, the
+  handles working as outside motion mode."
+  [state ids]
+  (when (and (= 1 (count ids))
+             (motion-mode? state)
+             (some? (dsh/lookup-animation-preview state))
+             (not (contains? (:workspace-layout state) :scale-text)))
+    (let [id       (first ids)
+          objects  (dsh/lookup-page-objects state)
+          board-id (active-board-id state)]
+      (when (and (motion-layer? objects #{id} board-id id)
+                 (not (:blocked (get objects id))))
+        id))))
+
+(defn- shown-value
+  "The value of `property` the layer `id` shows at the playhead (see
+  `values-at-playhead`), as it is at rest when not animated."
+  [values objects id property]
+  (get-in values [id property] (rest-of (get objects id) property)))
+
+(defn- size-slots
+  "The values of a resize of the layer `id` by `[rx ry]` at the playhead,
+  as a drag shows them (see `show-gesture`): each side it changes, what
+  it shows times the ratio."
+  [values objects id [rx ry]]
+  (into {}
+        (keep (fn [[attr r]]
+                (when-not (mth/close? r 1)
+                  [[id attr nil] (* (shown-value values objects id attr) r)])))
+        [[:width rx] [:height ry]]))
+
+(defn start-handle-resize
+  "Resize the layer `id` from the handle `handler` of `shape`, where the
+  canvas shows it at the playhead, until the pointer lets go, as motion
+  mode resizes (see `resize-at-playhead`): about its pivot, the handle
+  following the pointer (see `cta/handle-scale`), with Shift or its own
+  lock in proportion. The drag shows its values at the playhead (see
+  `show-gesture`) and keeps them once let go (or stopped with Escape),
+  in one undo step; a failed save drops them."
+  [handler id shape]
+  (ptk/reify ::start-handle-resize
+    ptk/UpdateEvent
+    (update [_ state]
+      (assoc-in state [:workspace-local :transform] :resize))
+
+    ptk/WatchEvent
+    (watch [_ state stream]
+      (let [initial    @ms/mouse-position
+            cancelled? (volatile! false)
+            stopper    (plk/gesture-stopper stream cancelled?)
+            zoom       (dm/get-in state [:workspace-local :zoom] 1)
+            page-id    (:current-page-id state)
+            layout     (:workspace-layout state)
+            focus      (:workspace-focus-selected state)
+            objects    (dsh/lookup-page-objects state)
+            base       (get objects id)
+            origin     (cta/track-origin (cta/get-track (current-timeline state) id) base)
+            values     (values-at-playhead state)
+            turned?    (not (mth/almost-zero? (mod (or (:rotation shape) 0) 360)))
+            ratio      (volatile! nil)
+
+            ratios
+            (->> ms/mouse-position
+                 (rx/filter some?)
+                 (rx/with-latest-from ms/mouse-position-shift)
+                 ;; the point snaps as a resize does, the layer not turned
+                 (rx/switch-map
+                  (fn [[point shift?]]
+                    (if turned?
+                      (rx/of [point shift?])
+                      (->> (snap/closest-snap-point page-id [base] objects layout zoom focus point)
+                           (rx/map (fn [snapped] [snapped shift?]))))))
+                 (rx/map (fn [[point shift?]]
+                           (let [lock? (or (boolean shift?) (true? (:proportion-lock base)))
+                                 scale (cta/handle-scale shape origin handler point lock?)]
+                             [(:x scale) (:y scale)])))
+                 (rx/tap #(vreset! ratio %))
+                 (rx/share))]
+        (rx/concat
+         ;; it starts once the pointer moves a little, as a resize does
+         (->> ms/mouse-position
+              (rx/filter some?)
+              (rx/map #(gpt/length (gpt/to-vec initial %)))
+              (rx/filter #(> % (/ 10 zoom)))
+              (rx/take 1)
+              (rx/take-until stopper)
+              (rx/mapcat (fn [_]
+                           (->> ratios
+                                (rx/sample mconst/resize-sample-time)
+                                (rx/map #(show-gesture (size-slots values objects id %)))
+                                (rx/take-until stopper)))))
+         (rx/defer
+          #(cond
+             @cancelled?
+             (rx/of (drop-gesture) (dwt/cancel-transform))
+
+             (some? @ratio)
+             (rx/of (resize-at-playhead {id @ratio}) (drop-gesture) (dwt/finish-transform))
+
+             :else
+             (rx/of (drop-gesture) (dwt/finish-transform)))))))))
 
 (defn tilt-layers
   "Tilt the layers `ids` to `[rx ry]` (degrees, see
