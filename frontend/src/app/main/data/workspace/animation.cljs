@@ -123,7 +123,7 @@
       (d/update-vals timelines #(ctas/sync-timeline % objects (:current-file-id state) {(:id style) style} (:id style))))
     timelines))
 
-(declare pending with-pending)
+(declare pending with-shown-changes)
 
 (defn- shown-timelines
   "The timelines the canvas shows at the playhead: only the one of the
@@ -134,15 +134,15 @@
   [state]
   (let [board-id  (active-board-id state)
         timelines (with-style-preview state (get-timelines state))
-        objects   (dsh/lookup-page-objects state)
-        ;; with the changes pending at the playhead (see `pending`)
-        pending   (pending state)]
+        objects   (dsh/lookup-page-objects state)]
     (if (some? board-id)
       (cond-> (merge (select-keys timelines [board-id])
                      (copy-timelines objects timelines
                                      (dsh/lookup-libraries state) board-id))
-        (and (some? pending) (contains? timelines board-id))
-        (update board-id with-pending pending objects))
+        ;; with the changes pending at the playhead (see `pending`) and
+        ;; those of a drag going on (see `gesture`)
+        (contains? timelines board-id)
+        (update board-id with-shown-changes state objects))
       {})))
 
 (defn animated-board-ids
@@ -541,14 +541,73 @@
       (update timelines board-id with-pending waiting objects)
       timelines)))
 
+(defn gesture
+  "The values a drag on the canvas shows at the playhead while it goes on
+  (see `show-gesture`), before it is let go: `{:board-id :time :slots
+  {[shape-id property index] value}}` as `pending` has them, nil without
+  any. They count while the active board and the playhead are where the
+  drag started."
+  [state]
+  (let [gesture (dm/get-in state [:workspace-animation :gesture])]
+    (when (and (some? gesture)
+               (seq (:slots gesture))
+               (motion-mode? state)
+               (= (:board-id gesture) (active-board-id state))
+               (= (:time gesture) (playhead state)))
+      gesture)))
+
+(defn- with-shown-changes
+  "`timeline` with the changes pending at the playhead (see `pending`) and
+  then those of a drag going on (see `gesture`), as keyframes there."
+  [timeline state objects]
+  (let [pending (pending state)
+        gesture (gesture state)]
+    (cond-> timeline
+      (some? pending) (with-pending pending objects)
+      (some? gesture) (with-pending gesture objects))))
+
 (defn posed-timeline
   "The timeline of the active board as the layers show at the playhead:
-  with the changes pending there (see `pending`)."
+  with the changes pending there (see `pending`) and those of a drag
+  going on (see `gesture`)."
   [state]
   (let [timeline (current-timeline state)]
-    (if-let [pending (pending state)]
-      (with-pending timeline pending (dsh/lookup-page-objects state))
+    (if (or (some? (pending state)) (some? (gesture state)))
+      (with-shown-changes timeline state (dsh/lookup-page-objects state))
       timeline)))
+
+(defn show-gesture
+  "Show the layers at the playhead with the values `slots` (`{[shape-id
+  property index] value}`) of a drag going on, over the animation and the
+  changes pending (see `gesture`), not kept nor pending: the end of the
+  drag keeps them in its way, or drops them (see `drop-gesture`)."
+  [slots]
+  (ptk/reify ::show-gesture
+    ptk/UpdateEvent
+    (update [_ state]
+      (assoc-in state [:workspace-animation :gesture]
+                {:board-id (active-board-id state)
+                 :time     (playhead state)
+                 :slots    slots}))
+
+    ptk/WatchEvent
+    (watch [_ _ _]
+      (rx/of (apply-preview)))))
+
+(defn drop-gesture
+  "Drop the values of a drag (see `show-gesture`): the layers show the
+  animation at the playhead again."
+  []
+  (ptk/reify ::drop-gesture
+    ptk/UpdateEvent
+    (update [_ state]
+      (update state :workspace-animation dissoc :gesture))
+
+    ptk/WatchEvent
+    (watch [_ state _]
+      (if (some? (dm/get-in state [:workspace-animation :preview]))
+        (rx/of (apply-preview))
+        (rx/empty)))))
 
 (defn- add-pending
   "`state` with the keyframes of an edit (see `cta/edit-keyframes`)
@@ -3712,7 +3771,8 @@
       ;; playhead (see `pending`)
       (let [time (max 0 (int time))]
         (cond-> (update state :workspace-animation assoc :playhead time :direction 1)
-          (not= time (playhead state)) (drop-pending))))
+          (not= time (playhead state)) (-> (drop-pending)
+                                           (update :workspace-animation dissoc :gesture)))))
 
     ptk/WatchEvent
     (watch [_ _ _]
