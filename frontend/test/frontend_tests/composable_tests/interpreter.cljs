@@ -42,6 +42,7 @@
    [app.common.test-helpers.shapes :as cths]
    [app.main.data.changes :as dch]
    [app.main.data.workspace.libraries :as dwl]
+   [app.main.data.workspace.pages :as dwpg]
    [app.main.data.workspace.shapes :as dwsh]
    [app.main.data.workspace.thumbnails :as dwth]
    [app.main.data.workspace.transforms :as dwt]
@@ -388,12 +389,14 @@
    `dwu/append-undo`. We start this in the harness because the minimal store setup
    does not run the full `initialize-workspace` (which is where the real app wires
    it). Re-emitting this event stops any previous instance (so re-install per
-   variant does not stack watchers)."
+   variant does not stack watchers), and so does leaving the page."
   []
   (ptk/reify ::watch-undo-stack
     ptk/WatchEvent
     (watch [_ _ stream]
-      (let [stopper-s (->> stream (rx/filter (ptk/type? ::watch-undo-stack)))]
+      (let [stopper-s (->> stream
+                           (rx/filter #(or (ptk/type? ::watch-undo-stack %)
+                                           (ptk/type? ::dwpg/finalize-page %))))]
         (->> stream
              (rx/filter dch/commit?)
              (rx/map deref)
@@ -445,6 +448,18 @@
     (st/emit! (watch-undo-stack))
     (run-ops situation ops k)))
 
+(defn- stop-watchers!
+  "Stop the watchers `run-variant` started on the global store by leaving the
+   page, as the workspace does. Each variant stops the watchers of the one
+   before, but the last ones would outlive the check: 5 s after the last edit
+   the component watcher uploads the thumbnails of the changed mains through
+   the real `update-thumbnail` (the no-op is gone by then), and the render
+   runs in a later test with no `window` (the full run crashed on it)."
+  []
+  (let [{:keys [current-file-id current-page-id]} @st/state]
+    (when (and current-file-id current-page-id)
+      (st/emit! (dwpg/finalize-page current-file-id current-page-id)))))
+
 ;; --------------------------------------------------------------------------
 ;; (3) Test-facing check
 ;; --------------------------------------------------------------------------
@@ -475,7 +490,8 @@
        (let [variants (tm/enumerate operation)]
          (letfn [(run-next [vs]
                    (if (empty? vs)
-                     (inner-done)
+                     (do (stop-watchers!)
+                         (inner-done))
                      (run-variant
                       setup
                       ;; a variant is a composed operation; flatten to its ordered leaf
