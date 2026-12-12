@@ -59,16 +59,46 @@
                 (filter #(contains? tracks %)))
           (cfh/get-parent-ids-seq objects x))))
 
+(defn box-group
+  "The group `group`, as it is posed, boxed around `children` as they
+  are posed, in its own frame, as Penpot boxes a group around its
+  layers: a masked group spans its mask (see `cfh/mask-bounds-shape?`)."
+  [group children]
+  (if (cfh/mask-bounds-shape? group)
+    (gsh/update-mask-selrect group children)
+    (gsh/update-group-selrect group children)))
+
+(defn inner-layers
+  "The layers in the group `id` of `objects` that `timeline` animates, when
+  it is a group (not a bool nor a board): as they play, its box travels
+  with them, and so does where it turns (see `followed-modifiers`)."
+  [timeline objects id]
+  (when (cfh/group-shape? objects id)
+    (let [tracks (:tracks timeline)]
+      (filterv #(contains? tracks %) (cfh/get-children-ids objects id)))))
+
+(defn carried?
+  "Whether the layer `leader` of `timeline` (of `objects`) moves on the
+  canvas by more than its own animation for the layer `id` following it:
+  carried by groups `id` is not in (see `carriers`), or a group whose
+  layers play (see `inner-layers`)."
+  [timeline objects id leader]
+  (boolean (or (seq (carriers timeline objects leader id))
+               (seq (inner-layers timeline objects leader)))))
+
 (defn- moved-by
   "The layers the layer `id` of `timeline` (of `objects`) moves with: the
   leader it follows and the shape whose outline it rides, each with the
-  layers that carry it and not `id` (see `carriers`)."
+  layers that carry it and not `id` (see `carriers`), and the layers
+  playing in a group leader (see `inner-layers`)."
   [timeline objects id]
   (let [track  (dm/get-in timeline [:tracks id])
         leader (dm/get-in track [:follow :leader])
         path   (dm/get-in track [:path-follow :path])]
     (cond-> []
-      (some? leader) (-> (conj leader) (into (carriers timeline objects leader id)))
+      (some? leader) (-> (conj leader)
+                         (into (carriers timeline objects leader id))
+                         (into (inner-layers timeline objects leader)))
       (some? path)   (-> (conj path) (into (carriers timeline objects path id))))))
 
 (defn moves-with?
@@ -87,12 +117,14 @@
 
 (defn moves-back?
   "Whether the layer `id` of `timeline` (of `objects`) would move with
-  itself following or riding the layer `target`: `target`, or a layer
-  that carries it and not `id` (see `carriers`), moves with `id` (see
-  `moves-with?`)."
+  itself following or riding the layer `target`: `target`, a layer that
+  carries it and not `id` (see `carriers`) or one playing in it (see
+  `inner-layers`) moves with `id` (see `moves-with?`)."
   [timeline objects id target]
   (boolean (some #(moves-with? timeline objects % id)
-                 (cons target (carriers timeline objects target id)))))
+                 (concat [target]
+                         (carriers timeline objects target id)
+                         (inner-layers timeline objects target)))))
 
 (defn- cyclic?
   "Whether the layer `id` of `timeline` (of `objects`) moves with itself,
@@ -363,10 +395,25 @@
          modifiers
          (let [modifiers (own-modifiers chain objects 0)]
            (when (some? key)
-             (.set first-frame-cache key [objects modifiers]))
+             (.set first-frame-cache key [objects modifiers (volatile! {})]))
            modifiers)))
      :clj
      (do key (own-modifiers chain objects 0))))
+
+(defn- first-frame-memo
+  "Where the follows of the timeline `key` (of `objects`) keep what else
+  they count from at its first frame (the travel of a group leader, see
+  `followed-modifiers`), kept with its modifiers (see
+  `first-frame-modifiers`) while `key` and `objects` stay; nil before
+  those are read, or without `key`."
+  [key objects]
+  #?(:cljs
+     (when (some? key)
+       (let [[objs _ memo] (.get first-frame-cache key)]
+         (when (and (some? objs) (identical? objs objects))
+           memo)))
+     :clj
+     (do key objects nil)))
 
 (defn- normal-turn
   "`degrees` as a turn from -180 to 180."
@@ -408,7 +455,9 @@
   leader does is all that moves it on the canvas: its own animation and
   that of the groups and boards carrying it but not the follower (see
   `carriers`), their tilt added, their fading (from where they rest)
-  multiplied in. The delay
+  multiplied in. A group leader whose layers play travels with them:
+  where it turns moves as the pivot of its box around them does (see
+  `box-group`), without taking the growth of that box. The delay
   counts in the time played: in ping-pong, on the way back (`back?`,
   see `cta/playback-back?`) a follower is where its leader was on its way
   back, or there, a moment before. Before its delay a follower waits at
@@ -464,6 +513,7 @@
             matrix     #(if (some? %) (ctm/modifiers->transform %) (gmt/matrix))
             rested     (fn [id] (cta/pivot-point timeline (get objects id)))
             carried-by (memoize #(carriers timeline objects %1 %2))
+            inner-of   (memoize #(inner-layers timeline objects %))
             cache      (volatile! {})
             cached     (fn [k f]
                          (if (contains? @cache k)
@@ -534,15 +584,79 @@
                                           carrier)))))))))))
 
                 ;; the modifiers moving the layer `id` at `u`, played in
-                ;; `mode`, as the layer `rel` sees it: its own, then those
-                ;; of the layers carrying it but not `rel` (see `carriers`)
+                ;; `mode`, as the layer `rel` sees it: the travel of a
+                ;; group with the layers in it (see `travel`), its own,
+                ;; then those of the layers carrying it but not `rel` (see
+                ;; `carriers`)
                 (lead [id rel u mode]
                   (reduce (fn [mods layer]
                             (if-let [carried (played layer u mode)]
                               (ctm/add-modifiers mods carried)
                               mods))
-                          (played id u mode)
+                          (let [own (played id u mode)]
+                            (if-let [d (travel id u mode)]
+                              (ctm/add-modifiers (ctm/move nil d) own)
+                              own))
                           (carried-by id rel)))
+
+                ;; how far the pivot of the group `id` moves at `u`, played
+                ;; in `mode`, as the layers in it play, its own animation
+                ;; left out: the pivot of its box around them as they are
+                ;; then (see `box-group`, the inner groups boxed first)
+                ;; less the pivot where it rests; nil while none plays in
+                ;; it (see `inner-layers`)
+                (travel [id u mode]
+                  (let [inner   (seq (inner-of id))
+                        measure (fn []
+                                  (let [;; the layers playing and the groups holding them
+                                        touched (into #{}
+                                                      (mapcat #(cons % (take-while (fn [at] (not= at id))
+                                                                                   (cfh/get-parent-ids-seq objects %))))
+                                                      inner)
+                                        then    (fn [a b] (cond (nil? a) b (nil? b) a :else (ctm/add-modifiers a b)))]
+                                    (letfn [;; the layer `lid` as it plays, `above` what
+                                            ;; the groups around it inside `id` play then;
+                                            ;; a group boxing its layers only needs their
+                                            ;; corners, but a mask spans its group
+                                            (posed [lid above mask?]
+                                              (when-let [shape (get objects lid)]
+                                                (let [mods (if (contains? touched lid)
+                                                             (then (played lid u mode) above)
+                                                             above)]
+                                                  (cond
+                                                    (nil? mods)
+                                                    shape
+
+                                                    (cfh/group-shape? shape)
+                                                    (let [shown (gsh/transform-shape shape mods)]
+                                                      (if (contains? touched lid)
+                                                        (box-group shown (layers-of shape mods))
+                                                        shown))
+
+                                                    mask?
+                                                    (gsh/transform-shape shape mods)
+
+                                                    :else
+                                                    (assoc shape :points (gsh/transform-points (:points shape) (matrix mods)))))))
+                                            ;; the layers of `group` as they play
+                                            (layers-of [group above]
+                                              (let [mask? (cfh/mask-bounds-shape? group)]
+                                                (into [] (keep-indexed #(posed %2 above (and mask? (zero? %1))))
+                                                      (:shapes group))))]
+                                      (let [group (get objects id)
+                                            boxed (box-group group (layers-of group nil))]
+                                        (gpt/subtract (cta/pivot-point timeline boxed) (rested id))))))]
+                    (when inner
+                      (if (zero? u)
+                        ;; the first frame, the same from frame to frame
+                        (let [k    [id mode]
+                              memo (first-frame-memo key objects)]
+                          (if (and (some? memo) (contains? @memo k))
+                            (get @memo k)
+                            (let [d (measure)]
+                              (some-> (first-frame-memo key objects) (vswap! assoc k d))
+                              d)))
+                        (cached [::travel id u mode] measure)))))
 
                 ;; `mods` of the layer `id` riding its path at `u`: its pivot
                 ;; at its progress along the outline as it plays then, and

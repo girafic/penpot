@@ -1330,15 +1330,6 @@
                   [id (gsh/transform-shape shape modifiers)])))
         (gm/set-objects-modifiers modif-tree objects)))
 
-(defn- box-group
-  "The group `group`, as it is posed, boxed around `children` as they
-  are posed, in its own frame, as Penpot boxes a group around its
-  layers: a masked group spans its mask (see `cfh/mask-bounds-shape?`)."
-  [group children]
-  (if (cfh/mask-bounds-shape? group)
-    (gsh/update-mask-selrect group children)
-    (gsh/update-group-selrect group children)))
-
 (defn turning-shape
   "Where `shape`, as `shown-shapes` or `shown-group` give it, turns and
   scales about (see `cta/pivot-point`): a group boxed around its
@@ -1351,7 +1342,7 @@
 (defn- with-shown-groups
   "`shown`, the shapes `modif-tree` poses by id, with the groups above
   those it moves itself (not only by carrying them), each boxed around
-  its children as `shown` has them (see `box-group`): a group has no
+  its children as `shown` has them (see `ctaf/box-group`): a group has no
   box of its own, so it shows where its layers are. Each keeps where it
   turns (see `turning-shape`). Deepest first, so an outer group takes
   the box of an inner one. Bools and boards keep their box, and so do
@@ -1371,7 +1362,7 @@
          (reduce (fn [shown id]
                    (let [shape (get shown id (get objects id))
                          layer #(get shown % (get objects %))]
-                     (assoc shown id (-> (box-group shape (into [] (keep layer) (:shapes (get objects id))))
+                     (assoc shown id (-> (ctaf/box-group shape (into [] (keep layer) (:shapes (get objects id))))
                                          (assoc ::pose shape)))))
                  shown))))
 
@@ -1437,7 +1428,7 @@
 
 (defn- regrouped
   "`objects` with the groups above the shapes `ids` boxed around their
-  layers again (see `box-group`), deepest first, as a commit leaves
+  layers again (see `ctaf/box-group`), deepest first, as a commit leaves
   them: `[objects group-ids]`."
   [objects ids]
   (let [groups (into #{}
@@ -1449,7 +1440,7 @@
           (sort-by #(- (count (cfh/get-parent-ids objects %))))
           (reduce (fn [objects id]
                     (let [group (get objects id)]
-                      (assoc objects id (box-group group (into [] (keep objects) (:shapes group))))))
+                      (assoc objects id (ctaf/box-group group (into [] (keep objects) (:shapes group))))))
                   objects))
      groups]))
 

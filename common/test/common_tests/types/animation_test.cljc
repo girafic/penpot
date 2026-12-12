@@ -6582,6 +6582,104 @@
     (t/is (cltl/can-follow? objects (update tl :tracks dissoc group) follower leader)
           "while the group follows none")))
 
+(defn- box-pivot-at
+  "Where the group `id` turns as the canvas shows it at `time`, boxed around
+  the layers in it as they play (see `cltl/shown-shapes`)."
+  [timeline objects id time]
+  (let [shown (get (cltl/shown-shapes {(:board-id timeline) timeline} objects time) id (get objects id))]
+    (cta/pivot-point timeline shown)))
+
+(t/deftest a-follower-of-a-group-goes-where-its-layers-take-it
+  (let [{:keys [group leader other follower objects tl]} (carried-scene)
+        tl (-> (moved-x tl leader 100 100)
+               (moved-x other 60 100)
+               (cta/set-follow follower {:leader group}))]
+    (t/is (= [leader other] (ctaf/inner-layers tl objects group)))
+    (t/is (ctaf/carried? tl objects follower group))
+    (t/is (close-point? [255 105] (centre-at tl objects follower 500)))
+    (t/is (close-point? [305 105] (centre-at tl objects follower 1000)))
+    (t/testing "baked for the exports"
+      (t/is (plays-alike? tl (ctaf/bake-follows tl objects) objects follower (range 0 1001 100))))))
+
+(t/deftest a-follower-of-a-group-takes-no-growth-of-its-box
+  ;; its layers move apart: the box grows around the same middle
+  (let [{:keys [group leader other follower objects tl]} (carried-scene)
+        tl (-> (moved-x tl leader 100 50)
+               (moved-x other 60 -50)
+               (cta/set-follow follower {:leader group}))]
+    (t/is (close-point? [205 105] (centre-at tl objects follower 1000)))
+    (t/is (mth/close? 10 (get-in (shown-at tl objects follower 1000) [:selrect :width]) 0.01) "nor scales")
+    (t/testing "with its pivot at its top left corner"
+      (let [tl (cta/set-track-origin tl group 0 0)]
+        (t/is (close-point? [155 105] (centre-at tl objects follower 1000)) "the corner goes 50 left")))))
+
+(t/deftest a-follower-of-a-turning-group-follows-its-box
+  ;; the group turns 90 degrees itself and a layer in it moves: the
+  ;; follower goes where the canvas shows the pivot of its box
+  (let [{:keys [group leader follower objects tl]} (carried-scene)
+        tl (-> (moved-x tl leader 100 100)
+               (cta/add-keyframe group {:time 0 :property :rotation :value 0 :easing :linear})
+               (cta/add-keyframe group {:time 1000 :property :rotation :value 90})
+               (cta/set-follow follower {:leader group :rotation false}))
+        [x0 y0] (centre-at tl objects follower 0)
+        p0      (box-pivot-at tl objects group 0)]
+    (doseq [t [250 500 1000]]
+      (let [[x y] (centre-at tl objects follower t)
+            p     (box-pivot-at tl objects group t)]
+        (t/is (close-point? [(- (:x p) (:x p0)) (- (:y p) (:y p0))] [(- x x0) (- y y0)])
+              (str "at " t))))
+    (t/testing "baked for the exports"
+      (t/is (plays-alike? tl (ctaf/bake-follows tl objects) objects follower (range 0 1001 100))))))
+
+(t/deftest a-follower-of-a-masked-group-follows-its-mask
+  (let [{:keys [group leader other follower objects tl]} (carried-scene)
+        ;; the leader, its first layer, masks it: its box is the mask's
+        objects (update objects group merge {:masked-group true :x 100 :y 100 :width 20 :height 20
+                                             :selrect (grc/make-rect 100 100 20 20)
+                                             :points (grc/rect->points (grc/make-rect 100 100 20 20))})
+        tl      (cta/set-follow tl follower {:leader group})]
+    (t/is (close-point? [305 105] (centre-at (moved-x tl leader 100 100) objects follower 1000)) "the mask moves")
+    (t/is (close-point? [205 105] (centre-at (moved-x tl other 60 100) objects follower 1000)) "another layer")))
+
+(t/deftest a-follower-of-a-group-follows-its-groups-in-it
+  (let [{:keys [board group leader follower objects tl]} (carried-scene)
+        inner   (assoc (cts/setup-shape {:type :group :x 100 :y 100 :width 20 :height 20})
+                       :parent-id group :frame-id board :shapes [leader])
+        objects (-> objects
+                    (assoc (:id inner) inner)
+                    (assoc-in [leader :parent-id] (:id inner))
+                    (update-in [group :shapes] (fn [ids] (mapv #(if (= leader %) (:id inner) %) ids))))
+        ;; the inner group goes 100 right: the box spans 60 to 220
+        tl      (-> (moved-x tl (:id inner) 100 100)
+                    (cta/set-follow follower {:leader group}))]
+    (t/is (close-point? [255 105] (centre-at tl objects follower 1000)))))
+
+(t/deftest a-follower-of-a-board-or-a-still-group-takes-its-own-animation
+  (let [{:keys [board group leader follower objects tl]} (carried-scene)
+        card    (assoc (cts/setup-shape {:type :frame :x 250 :y 150 :width 40 :height 40})
+                       :parent-id board :frame-id board)
+        inside  (assoc (cts/setup-shape {:type :rect :x 260 :y 160 :width 10 :height 10})
+                       :parent-id (:id card) :frame-id (:id card))
+        objects (-> objects
+                    (assoc (:id card) (assoc card :shapes [(:id inside)]) (:id inside) inside)
+                    (update-in [board :shapes] conj (:id card)))
+        tl      (-> (moved-x tl (:id inside) 260 100)
+                    (cta/set-follow follower {:leader (:id card)}))]
+    (t/is (nil? (ctaf/inner-layers tl objects (:id card))) "a board keeps its box")
+    (t/is (close-point? [205 105] (centre-at tl objects follower 1000)))
+    (t/testing "a group whose layers do not play"
+      (t/is (= [] (ctaf/inner-layers tl objects group)))
+      (t/is (not (ctaf/carried? tl objects follower group)))
+      (t/is (not (ctaf/carried? tl objects follower leader))))))
+
+(t/deftest a-follow-of-a-group-a-layer-in-it-follows-back-plays-none
+  (let [{:keys [group other follower objects tl]} (carried-scene)
+        tl (-> (cta/set-follow tl follower {:leader group})
+               (cta/set-follow other {:leader follower}))]
+    (t/is (empty? (ctaf/followers tl objects)))
+    (t/is (close-point? [205 105] (centre-at tl objects follower 1000)) "no follow, and no endless loop")
+    (t/is (not (cltl/can-follow? objects (update tl :tracks dissoc follower) follower group)) "nor offered")))
+
 ;; --- Reaching a goal (two-bone IK) -----------------------------------------
 
 (defn- add-arm
@@ -7727,6 +7825,24 @@
     (t/is (= #{} (cta/played-link-slots (cta/set-link tl car {:property :x :source wheel :source-property :rotation})
                                         objects))
           "linked in a cycle, neither")))
+
+(t/deftest a-follower-of-a-carried-leader-exports-to-lottie-by-keyframes
+  ;; the layer of its leader would not pass on what the groups do
+  (let [{:keys [group leader other follower objects tl]} (carried-scene)
+        objects (-> objects
+                    (assoc-in [group :name] "group")
+                    (assoc-in [leader :name] "leader")
+                    (assoc-in [other :name] "other")
+                    (assoc-in [follower :name] "follower"))
+        check   (fn [tl what]
+                  (let [doc (alottie/timeline->lottie tl objects)
+                        fol (lottie-layer doc objects follower)]
+                    (t/is (nil? (:parent fol)) what)
+                    (t/is (empty? (lottie-pose-misses (:layers doc) tl objects follower)) (str what ", where the canvas shows it"))))]
+    (check (-> (moved-x tl group 60 100) (cta/set-follow follower {:leader leader}))
+           "a leader its group carries")
+    (check (-> (moved-x tl leader 100 100) (moved-x other 60 100) (cta/set-follow follower {:leader group}))
+           "a group whose layers play")))
 
 (t/deftest a-link-follows-the-curve-of-its-source
   ;; the car swerves along a motion path: its x leaves its first keyframe

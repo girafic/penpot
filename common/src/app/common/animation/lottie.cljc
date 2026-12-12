@@ -2186,9 +2186,11 @@
   it rests, or from a first frame where it plays at rest; a
   leader that scales evenly, never flips nor stretches as it plays (its
   hidden rows left out, its presets and styles as their keyframes, see
-  `cta/resolve-animations`), and is no helper layer (see `cta/guide?`);
-  no link of a chain that reaches (see `ctaf/ik-chains`). Where their
-  layers land decides the rest."
+  `cta/resolve-animations`), and is no helper layer (see `cta/guide?`)
+  nor moved by more than its own animation (carried by groups or a
+  group whose layers play, see `ctaf/carried?`), which its layer would
+  not pass on; no link of a chain that reaches (see `ctaf/ik-chains`).
+  Where their layers land decides the rest."
   [timeline objects]
   (let [follows  (ctaf/followers timeline objects)
         chained  (into #{} (mapcat (juxt :a :b :e)) (vals (ctaf/ik-chains timeline objects follows)))
@@ -2216,6 +2218,7 @@
                       (and (zero? delay) position rotation scale (not opacity)
                            (not (contains? chained id))
                            (not (cta/guide? timeline leader))
+                           (not (ctaf/carried? timeline objects id leader))
                            (even? leader)
                            (or (= :rest from) (at-rest? leader))))))
           follows)))
