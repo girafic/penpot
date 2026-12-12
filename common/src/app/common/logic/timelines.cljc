@@ -1434,17 +1434,61 @@
              objects
              (gm/set-objects-modifiers edit objects)))
 
+(defn- regrouped
+  "`objects` with the groups above the shapes `ids` boxed around their
+  layers again (see `box-group`), deepest first, as a commit leaves
+  them: `[objects group-ids]`."
+  [objects ids]
+  (let [groups (into #{}
+                     (mapcat (fn [id]
+                               (take-while #(cfh/group-shape? objects %)
+                                           (cfh/get-parent-ids-seq objects id))))
+                     ids)]
+    [(->> groups
+          (sort-by #(- (count (cfh/get-parent-ids objects %))))
+          (reduce (fn [objects id]
+                    (let [group (get objects id)]
+                      (assoc objects id (box-group group (into [] (keep objects) (:shapes group))))))
+                  objects))
+     groups]))
+
+(defn- recorded-edit
+  "`timeline` with an edit of the shapes of `edited` (ids, the selected
+  ones) from `before` to `after` (objects, `changed` the ids it changes)
+  recorded at `time` as motion mode records it: keyframes of what it
+  changes that is animated (see `cta/record-edit`), but the layers it
+  carries along and the groups it keeps, whose animation goes with them
+  (see `cta/edit-roles`, `cta/carry-edit`). All are edited without
+  `edited`."
+  [timeline before after time edited changed]
+  (if (nil? edited)
+    (cta/record-edit timeline before after time)
+    (let [roles  (cta/edit-roles before after (:board-id timeline) edited changed)
+          others (into (set (keys (:carried roles))) (:kept roles))
+          keyed  (into [] (remove #(contains? others (:shape-id %)))
+                       (cta/edit-keyframes timeline before after time))]
+      (-> (cta/add-edit-keyframes timeline keyed time)
+          (cta/carry-edit before after roles)))))
+
 (defn edit-preview
   "The modif-tree showing `edit`, a modif-tree that changes shapes of
   `objects`, over the animations of `timelines` at `time` in motion
-  mode: the shapes as the edit leaves them and then, with the edit
-  recorded in the timeline of the board `board-id` (see
-  `cta/record-edit`), as the animations show them there. So during a
-  drag the canvas shows what it will show once the shapes are dropped,
-  and the animated shapes the edit leaves alone stay where they are."
-  [timelines board-id objects time edit]
-  (let [after     (edited-objects objects edit)
-        timelines (d/update-when timelines board-id cta/record-edit objects after time)]
+  mode: the shapes as the edit leaves them (the groups above them boxed
+  again) and then, with the edit recorded in the timeline of the board
+  `board-id` as motion mode records an edit of the selected shapes
+  `edited` (see `recorded-edit`), as the animations show them there. So
+  during a drag the canvas shows what it will show once the shapes are
+  dropped, and the animated shapes the edit leaves alone stay where they
+  are."
+  [timelines board-id objects time edit & {:keys [edited]}]
+  (let [moved           (gm/set-objects-modifiers edit objects)
+        after           (reduce-kv (fn [objects id {:keys [modifiers]}]
+                                     (d/update-when objects id gsh/transform-shape modifiers))
+                                   objects
+                                   moved)
+        [after groups]  (regrouped after (keys edit))
+        changed         (into (set (keys moved)) groups)
+        timelines       (d/update-when timelines board-id recorded-edit objects after time edited changed)]
     (merge-with (fn [edit shown]
                   (update edit :modifiers ctm/add-modifiers (:modifiers shown)))
                 edit

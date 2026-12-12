@@ -645,6 +645,24 @@
         shown    #(path/get-points (:content (get (cltl/shown-shapes {board %1} %2 500) pid)))]
     (t/is (near-points? (map #(gpt/rotate % center 90) (shown tl objects)) (shown tl' after)))))
 
+(t/deftest a-drag-of-a-group-shows-its-layers-where-the-drop-puts-them
+  (let [{:keys [objects timeline board g a]} (group-scene)
+        tl      (moves timeline a 100 100)
+        move    (ctm/move-modifiers (gpt/point 60 0))
+        tree    (cltl/edit-preview {board tl} board objects 500 {g {:modifiers move}} :edited #{g})
+        after   (edit objects g move)
+        dropped (carried tl objects after [g])]
+    (t/is (near-points? (posed-points after dropped a 500)
+                        (get-in (cltl/edited-objects objects tree) [a :points])))))
+
+(t/deftest a-drag-in-an-animated-group-leaves-the-others-where-they-play
+  (let [{:keys [objects timeline board g a b]} (group-scene)
+        tl   (moves timeline g 100 50)
+        tree (cltl/edit-preview {board tl} board objects 500 {b {:modifiers (ctm/move-modifiers (gpt/point -300 30))}}
+                                :edited #{b})]
+    (t/is (near-points? (posed-points objects tl a 500)
+                        (get-in (cltl/edited-objects objects tree) [a :points])))))
+
 (defn- component-file
   "An animated component: its main, a board at 0,0 whose rect moves from
   10 to 60 in 1 s, over and over. A copy of it in board B at 1000,100."

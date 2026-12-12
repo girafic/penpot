@@ -6,19 +6,25 @@
 
 (ns frontend-tests.data.animation-groups-test
   "Groups in motion mode: a group shows around its layers as they are
-  animated (`cltl/shown-shapes`, `dwa/shape-at`) and turns and scales
-  about where its own animation puts it (`cltl/turning-shape`)."
+  animated (`cltl/shown-shapes`, `dwa/shape-at`), turns and scales about
+  where its own animation puts it (`cltl/turning-shape`), and an edit
+  keeps the animation of what it carries along and of the groups it
+  changes (`cta/edit-roles`)."
   (:require
    [app.common.data :as d]
+   [app.common.data.macros :as dm]
    [app.common.files.changes :as cpc]
    [app.common.files.changes-builder :as pcb]
+   [app.common.files.helpers :as cfh]
    [app.common.geom.point :as gpt]
+   [app.common.geom.shapes :as gsh]
    [app.common.logic.timelines :as cltl]
    [app.common.test-helpers.compositions :as tho]
    [app.common.test-helpers.files :as thf]
    [app.common.test-helpers.ids-map :as thi]
    [app.common.test-helpers.shapes :as ths]
    [app.common.types.animation :as cta]
+   [app.common.types.modifiers :as ctm]
    [app.main.data.changes :as dch]
    [app.main.data.workspace :as dw]
    [app.main.data.workspace.animation :as dwa]
@@ -154,6 +160,16 @@
         data    (reduce #(cpc/process-changes %1 (:redo-changes %2) false) (:data file) changes)]
     (get-in data [:pages-index (:id (thf/current-page file)) :timelines (thi/id :board-a)])))
 
+(defn- updated
+  "`state` once the update of each of `events` has run."
+  [state events]
+  (reduce (fn [state event]
+            (if (satisfies? ptk/UpdateEvent event)
+              (ptk/update event state)
+              state))
+          state
+          events))
+
 (t/deftest ^:async a-width-typed-for-a-keyed-group-scales-its-shown-box-about-its-pivot
   (let [file   (group-file #(keys-of % :g :width 300 300))
         state  (workspace-state file 1000 :always false :g)
@@ -232,3 +248,180 @@
   (let [file  (group-file)
         shown (canvas file :a 1000)]
     (t/is (identical? shown (cltl/turning-shape shown)))))
+
+;; AN EDIT OF A GROUP OR OF A LAYER IN IT (see `cta/edit-roles`)
+
+(def ^:private geometry-attrs
+  [:selrect :points :rotation :transform :transform-inverse :x :y :width :height :flip-x :flip-y])
+
+(defn- regrouped
+  "`objects` with the group `id` and those above it boxed around their
+  layers again, as a commit leaves them."
+  [objects id]
+  (reduce (fn [objects gid]
+            (assoc objects gid (gsh/update-group-selrect (get objects gid)
+                                                         (keep objects (get-in objects [gid :shapes])))))
+          objects
+          (filter #(cfh/group-shape? objects %) (cons id (cfh/get-parent-ids objects id)))))
+
+(defn- changed
+  "`objects` of `file` once `label` changes by `modifiers` (its layers
+  along), the groups above it boxed again."
+  [file label modifiers]
+  (let [id    (thi/id label)
+        after (cltl/edited-objects (objects-of file) {id {:modifiers modifiers}})]
+    (regrouped after (dm/get-in after [id :parent-id]))))
+
+(defn- edited
+  "`[file commit]`: `file` with the objects `after`, and the commit an edit
+  on the canvas makes from its objects to them, tagged `tags`."
+  ([file after] (edited file after #{}))
+  ([file after tags]
+   (let [before (objects-of file)
+         ids    (filter #(and (contains? after %) (not= (get before %) (get after %))) (keys before))
+         change (fn [objects id]
+                  {:type :mod-obj :id id
+                   :operations (mapv (fn [attr] {:type :set :attr attr :val (get-in objects [id attr])})
+                                     geometry-attrs)})]
+     [(assoc-in file [:data :pages-index (:id (thf/current-page file)) :objects] after)
+      {:redo-changes (mapv #(change after %) ids)
+       :undo-changes (mapv #(change before %) ids)
+       :undo-group (random-uuid)
+       :tags tags}])))
+
+(defn- ^:async recorded
+  "`[state timeline]` once `commit`, an edit on the canvas of `file` (the
+  objects as it leaves them) with `label` selected, is recorded in motion
+  mode at `playhead` keying `keying`, recording or not (`rec?`)."
+  [file commit playhead keying rec? label]
+  (let [state  (workspace-state file playhead keying rec? label)
+        events (await (emitted (#'dwa/record-canvas-edit commit) state))
+        tl     (await (timeline-after events state file))]
+    [(updated state events) (or tl (page-timeline file))]))
+
+(defn- posed
+  "The corners of `label` of `objects` as `timeline` shows it at `time`."
+  [objects timeline label time]
+  (let [id (thi/id label)]
+    (:points (get (cltl/shown-shapes {(thi/id :board-a) timeline} objects time :groups? false) id (get objects id)))))
+
+(defn- near-points?
+  [as bs]
+  (and (= (count as) (count bs))
+       (every? (fn [[p q]] (and (close? (:x p) (:x q)) (close? (:y p) (:y q)))) (map vector as bs))))
+
+(defn- moved-points
+  [points dx dy]
+  (map #(gpt/add % (gpt/point dx dy)) points))
+
+(t/deftest ^:async dragging-a-still-group-carries-its-animated-layers
+  (let [file          (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))
+        [state tl]    (await (recorded file' commit 500 :always false :g))]
+    (t/is (= [[0 160] [1000 260]] (values tl :a :x)) "its X keyframes moved along, none added")
+    (t/is (nil? (dwa/pending state)) "nothing pending")
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (moved-points (posed (objects-of file) (page-timeline file) :a time) 60 0)
+                          (posed (objects-of file') tl :a time))
+            (str "moved along at " time)))))
+
+(t/deftest ^:async recording-a-group-keys-it-and-carries-its-layers
+  (let [file           (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))
+        [_ tl]         (await (recorded file' commit 500 :always true :g))]
+    (t/is (= [[0 100] [500 160]] (values tl :g :x)) "the group keyed")
+    (t/is (= [[0 160] [1000 260]] (values tl :a :x)) "its layer carried, not keyed")
+    (t/is (near-points? (posed (objects-of file) (page-timeline file) :a 0) (posed (objects-of file') tl :a 0))
+          "as it was at the start")
+    (t/is (near-points? (moved-points (posed (objects-of file) (page-timeline file) :a 500) 60 0)
+                        (posed (objects-of file') tl :a 500))
+          "moved at the playhead")))
+
+(t/deftest ^:async a-group-edited-between-blender-keys-comes-back-once-the-playhead-moves
+  (let [file           (group-file #(keys-of % :g :x 100 100))
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))
+        [state tl]     (await (recorded file' commit 500 :rec-only false :g))]
+    (t/is (= {[(thi/id :g) :x nil] 160} (:slots (dwa/pending state))) "the group waits")
+    (t/is (= [[0 100] [1000 100]] (values tl :g :x)))
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (posed (objects-of file) (page-timeline file) :a time) (posed (objects-of file') tl :a time))
+            (str "the pending move dropped, as before at " time)))))
+
+(t/deftest ^:async a-layer-moved-in-an-animated-group-leaves-the-others-where-they-play
+  (let [file           (group-file #(keys-of % :g :x 100 150))
+        ;; :b to the left of :a: the box of the group starts 100 more to the left
+        [file' commit] (edited file (changed file :b (ctm/move-modifiers (gpt/point -300 30))))
+        [_ tl]         (await (recorded file' commit 500 :always false :b))]
+    (t/is (= [[0 0] [1000 50]] (values tl :g :x)) "no key for the group, its X with its box")
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (posed (objects-of file) (page-timeline file) :a time) (posed (objects-of file') tl :a time))
+            (str "its sibling where it was at " time)))))
+
+(t/deftest ^:async a-layer-deleted-from-an-animated-group-leaves-the-others-where-they-play
+  (let [file           (group-file #(keys-of % :g :x 100 150))
+        objects        (objects-of file)
+        g              (thi/id :g)
+        ;; without :a, the box of the group starts at :b
+        after          (-> objects
+                           (dissoc (thi/id :a))
+                           (update-in [g :shapes] (partial filterv #(not= (thi/id :a) %)))
+                           (regrouped g))
+        [file' commit] (edited file after)
+        [_ tl]         (await (recorded file' commit 500 :always false :a))]
+    (t/is (= [[0 300] [1000 350]] (values tl :g :x)) "its X with its box")
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (posed objects (page-timeline file) :b time) (posed (objects-of file') tl :b time))
+            (str "its sibling where it was at " time)))))
+
+(t/deftest ^:async turning-a-still-group-turns-its-animated-layers-along
+  (let [file           (group-file #(-> (keys-of % :a :rotation 0 30)))
+        group          (get (objects-of file) (thi/id :g))
+        center         (gsh/shape->center group)
+        [file' commit] (edited file (changed file :g (ctm/rotation-modifiers group center 90)) #{::dwa/keep-path})
+        [_ tl]         (await (recorded file' commit 500 :always false :g))]
+    (t/is (= [[0 90] [1000 120]] (values tl :a :rotation)))
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (map #(gpt/rotate % center 90) (posed (objects-of file) (page-timeline file) :a time))
+                          (posed (objects-of file') tl :a time))
+            (str "turned along at " time)))))
+
+(t/deftest ^:async the-changes-pending-of-a-layer-carried-go-along
+  (let [file           (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))
+        state          (-> (workspace-state file' 500 :rec-only false :g)
+                           (assoc-in [:workspace-animation :pending]
+                                     {:board-id (thi/id :board-a) :time 500 :slots {[(thi/id :a) :x nil] 175}}))
+        events         (await (emitted (#'dwa/record-canvas-edit commit) state))]
+    (t/is (= {[(thi/id :a) :x nil] 235} (:slots (dwa/pending (updated state events)))))))
+
+(defn- ^:async run-motion
+  "`[state commits]` of a store of `file` in motion mode on board A at
+  `playhead`, :g selected, once `event` ran."
+  [file playhead event]
+  (let [store   (fths/setup-store file)
+        commits (atom [])]
+    (->> (ptk/input-stream store)
+         (rx/filter dch/commit?)
+         (rx/subs! #(swap! commits conj (deref %))))
+    ;; the layers of a group resized along, which the mocks of render-wasm
+    ;; leave out
+    (ptk/emit! store #(-> (in-motion % playhead :always [:g])
+                          (update :features disj "render-wasm/v1")))
+    (ptk/emit! store event)
+    ;; the trailing flush of the size fields
+    (await (js/Promise. (fn [resolve] (js/setTimeout resolve 150))))
+    [@store @commits]))
+
+(t/deftest ^:async a-width-typed-for-a-still-group-scales-it-with-its-animated-layers
+  (let [file            (group-file)
+        g               (thi/id :g)
+        [state commits] (await (run-motion file 1000 (dwa/set-size-at-playhead [g] [g] :width 400)))
+        file'           (fths/get-file-from-state state)
+        commit          (last (filter #(seq (:redo-changes %)) commits))
+        events          (await (emitted (#'dwa/record-canvas-edit commit) state))
+        tl              (await (timeline-after events state file'))
+        box             (:selrect (canvas file' tl :g 1000))]
+    (t/is (= [[0 -50] [1000 150]] (mapv (fn [[t v]] [t (js/Math.round v)]) (values tl :a :x)))
+          ":a scaled along about the pivot of the group")
+    (t/is (close? 400 (:width box)) "the box shown as wide as typed")
+    (t/is (close? 150 (:x box)) "about the pivot of the group, at 250")))
