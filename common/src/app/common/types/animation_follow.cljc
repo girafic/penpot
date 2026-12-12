@@ -463,6 +463,52 @@
                   (concat [goal] (carriers timeline objects goal e) (inner-layers timeline objects goal))))
         chains))
 
+;; Who follows, rides and reaches in the timelines played (see
+;; `follow-structure`), which every frame reads: `[objects structure]` by
+;; timeline, gone with a timeline no longer played.
+#?(:cljs
+   (defonce ^:private structure-cache
+     (js/WeakMap.)))
+
+(defn- follow-structure
+  "Who follows a leader in `timeline` (of `objects`, see `followers`),
+  rides a path (see `riders`) and reaches a goal (see `ik-chains`), and
+  the timeline of their chains (see `follow-chain`): `{:follows :rides
+  :chains :chain-of :chain :ridden :memo}`, `:memo` a place for what else
+  holds from frame to frame (the layers carrying a leader, those in a
+  group). The same from frame to frame while `key` (the timeline the
+  caller keeps, before it is resolved) and `objects` stay."
+  [key timeline objects]
+  (let [build (fn []
+                (let [follows (followers timeline objects)
+                      rides   (riders timeline objects)
+                      chains  (ik-chains timeline objects follows)]
+                  {:follows  follows
+                   :rides    rides
+                   :chains   chains
+                   :chain-of (into {}
+                                   (mapcat (fn [chain] (map (fn [id] [id chain]) [(:a chain) (:b chain) (:e chain)])))
+                                   (vals chains))
+                   :chain    (when (or (seq follows) (seq rides))
+                               (->> (concat (goal-movers timeline objects (vals chains)) rides)
+                                    (into follows)
+                                    (follow-chain timeline objects)
+                                    (update timeline :tracks select-keys)))
+                   ;; the progress of the riders along their paths
+                   :ridden   (update timeline :tracks select-keys rides)
+                   :memo     (volatile! {})}))]
+    #?(:cljs
+       (if (some? key)
+         (let [[objs structure] (.get structure-cache key)]
+           (if (and (some? objs) (identical? objs objects))
+             structure
+             (let [structure (build)]
+               (.set structure-cache key [objects structure])
+               structure)))
+         (build))
+       :clj
+       (do key (build)))))
+
 (defn- followed-modifiers
   "`own` (see `own-modifiers`) with the layers of `timeline` that follow
   a leader (see `cta/follow-of`) moved as it: what the leader does from its
@@ -501,8 +547,7 @@
   first frame read once while `key` (the timeline the caller keeps,
   before it is resolved) stays."
   [timeline objects time own & {:keys [key back?]}]
-  (let [follows (followers timeline objects)
-        rides   (riders timeline objects)]
+  (let [{:keys [follows rides chains chain-of chain ridden memo]} (follow-structure key timeline objects)]
     (if (and (empty? follows) (empty? rides))
       own
       (let [duration   (:duration timeline 0)
@@ -518,21 +563,17 @@
                            (cond (>= u 0) u
                                  wraps?   (mod u round)
                                  :else    0)))
-            chains     (ik-chains timeline objects follows)
-            chain-of   (into {}
-                             (mapcat (fn [chain] (map (fn [id] [id chain]) [(:a chain) (:b chain) (:e chain)])))
-                             (vals chains))
-            goals      (goal-movers timeline objects (vals chains))
-            chain      (update timeline :tracks select-keys (follow-chain timeline objects (into follows (concat goals rides))))
-            ;; the progress of the riders along their paths
-            ridden     (update timeline :tracks select-keys rides)
             own-at     (memoize #(if (zero? %)
                                    (first-frame-modifiers key objects chain)
                                    (own-modifiers chain objects %)))
             matrix     #(if (some? %) (ctm/modifiers->transform %) (gmt/matrix))
             rested     (fn [id] (cta/pivot-point timeline (get objects id)))
-            carried-by (memoize #(carriers timeline objects %1 %2))
-            inner-of   (memoize #(inner-layers timeline objects %))
+            kept       (fn [k f]
+                         (if (contains? @memo k)
+                           (get @memo k)
+                           (let [v (f)] (vswap! memo assoc k v) v)))
+            carried-by (fn [x y] (kept [::carriers x y] #(carriers timeline objects x y)))
+            inner-of   (fn [id] (kept [::inner id] #(inner-layers timeline objects id)))
             cache      (volatile! {})
             cached     (fn [k f]
                          (if (contains? @cache k)
