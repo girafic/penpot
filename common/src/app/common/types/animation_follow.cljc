@@ -655,6 +655,14 @@
                                                     mask?
                                                     (gsh/transform-shape shape mods)
 
+                                                    ;; most layers only move: their corners
+                                                    ;; shift, with no matrix to make
+                                                    (ctm/only-move? mods)
+                                                    (let [v (reduce #(gpt/add %1 (:vector %2))
+                                                                    (gpt/point 0 0)
+                                                                    (concat (:geometry-parent mods) (:geometry-child mods)))]
+                                                      (assoc shape :points (mapv #(gpt/add % v) (:points shape))))
+
                                                     :else
                                                     (assoc shape :points (gsh/transform-points (:points shape) (matrix mods)))))))
                                             ;; the layers of `group` as they play
