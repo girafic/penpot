@@ -5662,6 +5662,346 @@
   [timeline before after time]
   (add-edit-keyframes timeline (edit-keyframes timeline before after time) time))
 
+;; EDITS THAT CARRY THE ANIMATION OF OTHER LAYERS
+;;
+;; A group has no transform of its own: moving, turning or resizing it
+;; changes the layers in it where they rest, and changing a layer changes
+;; the box of the groups it is in. Motion mode keeps what each of them
+;; plays (see `edit-roles`): the layers an edit carries along keep their
+;; animation where they rest (see `carry-track`), and the groups whose
+;; box changes with what they hold keep theirs where it plays (see
+;; `keep-track`), so neither drifts at the other times.
+
+(defn- moved-box?
+  "Whether the box of `id` is not the same in `before` and `after`."
+  [before after id]
+  (let [a (get before id)
+        b (get after id)]
+    (and (some? a) (some? b) (not= (:points a) (:points b)))))
+
+(defn- in-board?
+  "Whether the shape `id` of `objects` lies in the board `board-id`."
+  [objects board-id id]
+  (loop [id (dm/get-in objects [id :parent-id])]
+    (cond
+      (or (nil? id) (= id uuid/zero)) false
+      (= id board-id) true
+      :else (recur (dm/get-in objects [id :parent-id])))))
+
+(defn- edited-ancestor
+  "The nearest of `edited` the shape `id` of `objects` lies in, within the
+  board `board-id`."
+  [objects board-id edited id]
+  (loop [id (dm/get-in objects [id :parent-id])]
+    (when (and (some? id) (not= id board-id) (not= id uuid/zero))
+      (if (contains? edited id)
+        id
+        (recur (dm/get-in objects [id :parent-id]))))))
+
+(defn edit-roles
+  "What an edit of `edited` (the ids of the selected layers it changed)
+  does to the other layers it changes (`changed`, ids) in the board
+  `board-id`, from `before` to `after` (objects), as motion mode keeps
+  their animation: `{:carried {id edited-id} :kept #{id}}`.
+  - `:carried`, those whose box it changes below one of `edited`, the
+    nearest one: it carries them along (see `carry-track`);
+  - `:kept`, the groups and bools whose box it changes that it neither
+    edits nor carries: their box changed with what they hold (see
+    `keep-track`).
+  The board itself carries nothing: positions count from it."
+  [before after board-id edited changed]
+  (let [edited (disj (set edited) board-id)]
+    (reduce (fn [roles id]
+              (if (or (contains? edited id)
+                      (not (moved-box? before after id))
+                      (not (in-board? after board-id id)))
+                roles
+                (if-let [by (edited-ancestor after board-id edited id)]
+                  (assoc-in roles [:carried id] by)
+                  (cond-> roles
+                    (contains? #{:group :bool} (dm/get-in after [id :type]))
+                    (update :kept conj id)))))
+            {:carried {} :kept #{}}
+            (set changed))))
+
+(defn change-matrix
+  "The affine map that takes the box of the shape `before` to that of
+  `after`, from three corners of their `:points`; nil when the box of
+  `before` has no area."
+  [before after]
+  (let [[p0 p1 _ p3] (:points before)
+        [q0 q1 _ q3] (:points after)]
+    (when (and (some? p0) (some? p1) (some? p3) (some? q0) (some? q1) (some? q3))
+      (let [ux  (- (:x p1) (:x p0)) uy  (- (:y p1) (:y p0))
+            vx  (- (:x p3) (:x p0)) vy  (- (:y p3) (:y p0))
+            ux' (- (:x q1) (:x q0)) uy' (- (:y q1) (:y q0))
+            vx' (- (:x q3) (:x q0)) vy' (- (:y q3) (:y q0))
+            det (- (* ux vy) (* vx uy))]
+        (when (> (mth/abs det) 1e-9)
+          (let [a (/ (- (* ux' vy) (* vx' uy)) det)
+                c (/ (- (* vx' ux) (* ux' vx)) det)
+                b (/ (- (* uy' vy) (* vy' uy)) det)
+                d (/ (- (* vy' ux) (* uy' vx)) det)]
+            (gmt/matrix a b c d
+                        (- (:x q0) (+ (* a (:x p0)) (* c (:y p0))))
+                        (- (:y q0) (+ (* b (:x p0)) (* d (:y p0)))))))))))
+
+(defn- size-ratio
+  "The width (`:width`) or height of `after` over that of `before`, 1
+  without one."
+  [before after attr]
+  (let [old (dm/get-in before [:selrect attr])
+        new (dm/get-in after [:selrect attr])]
+    (if (and (number? old) (number? new) (> (mth/abs old) 1e-6))
+      (/ new old)
+      1)))
+
+(defn- carried-change
+  "How an edit changes where the layer `id` it carries along rests (see
+  `edit-roles`), in the board `board-id`, from `before` to `after`
+  (objects): its position there (`:x0` `:y0` to `:x1` `:y1`), the linear
+  part of the change of its box (`:a` `:b` `:c` `:d`, see
+  `change-matrix`; of the box of `by`, the layer that carries it, when
+  its own has no area), its turn (`:r0` to `:r1`, mirrored with `:flip?`)
+  and its size (`:rw` `:rh`)."
+  [board-id before after id by]
+  (let [old   (get before id)
+        new   (get after id)
+        m     (or (change-matrix old new)
+                  (change-matrix (get before by) (get after by))
+                  (gmt/matrix))
+        value #(edit-value %1 board-id id %2)]
+    {:x0 (value before :x) :y0 (value before :y)
+     :x1 (value after :x)  :y1 (value after :y)
+     :a (:a m) :b (:b m) :c (:c m) :d (:d m)
+     :r0 (or (:rotation old) 0) :r1 (or (:rotation new) 0)
+     :flip? (neg? (- (* (:a m) (:d m)) (* (:b m) (:c m))))
+     :rw (size-ratio old new :width)
+     :rh (size-ratio old new :height)}))
+
+(defn- kept-change
+  "How an edit changes where the group `id` it keeps rests (see
+  `edit-roles`), in the board `board-id`, from `before` to `after`
+  (objects): the move of its box (`:dx` `:dy`) and its size (`:rw`
+  `:rh`)."
+  [board-id before after id]
+  (let [value #(edit-value %1 board-id id %2)]
+    {:kept? true
+     :dx (- (or (value after :x) 0) (or (value before :x) 0))
+     :dy (- (or (value after :y) 0) (or (value before :y) 0))
+     :rw (size-ratio (get before id) (get after id) :width)
+     :rh (size-ratio (get before id) (get after id) :height)}))
+
+(defn edit-changes
+  "`{id change}`: how an edit changes where the layers it carries and the
+  groups it keeps rest (`roles`, see `edit-roles`), those `timeline`
+  animates, so that their animation goes along (see `carry-values`)."
+  [timeline before after {:keys [carried kept]}]
+  (let [board-id (:board-id timeline)
+        tracked? #(contains? (:tracks timeline) %)]
+    (merge
+     (into {}
+           (keep (fn [[id by]]
+                   (when (tracked? id)
+                     [id (carried-change board-id before after id by)])))
+           carried)
+     (into {}
+           (keep (fn [id]
+                   (when (tracked? id)
+                     [id (kept-change board-id before after id)])))
+           kept))))
+
+(defn- turned-value
+  "The rotation `r` of a layer once `change` (see `carried-change`)
+  turns it along: by its turn, or mirrored as it flips."
+  [{:keys [r0 r1 flip?]} r]
+  (if flip?
+    (- (+ r1 r0) r)
+    (+ r (angle-delta r0 r1))))
+
+(defn- carried-position
+  "The X and Y (`[x y]`) of a layer at a time once `change` (see
+  `carried-change`) carries it along: its move from where it rests,
+  changed as its box."
+  [{:keys [x0 y0 x1 y1 a b c d]} x y]
+  (let [mx (- x x0)
+        my (- y y0)]
+    [(+ x1 (* a mx) (* c my))
+     (+ y1 (* b mx) (* d my))]))
+
+(defn carry-values
+  "`values` (`{property value}`, a layer at one time with positions
+  relative to the board, both X and Y when one is there) as `change` (see
+  `edit-changes`) takes them, so the layer shows there as it did, its
+  rest changed: a layer carried, moved, turned and sized along; a group
+  kept, moved and sized with its box."
+  [{:keys [kept? dx dy rw rh x0 y0] :as change} values]
+  (let [has? #(number? (get values %))]
+    (cond-> values
+      (has? :width)  (update :width * rw)
+      (has? :height) (update :height * rh)
+
+      (and kept? (has? :x)) (update :x + dx)
+      (and kept? (has? :y)) (update :y + dy)
+
+      (and (not kept?) (has? :rotation))
+      (update :rotation #(turned-value change %))
+
+      (and (not kept?) (or (has? :x) (has? :y)))
+      (as-> values
+            (let [[x y] (carried-position change (get values :x x0) (get values :y y0))]
+              (cond-> values
+                (has? :x) (assoc :x x)
+                (has? :y) (assoc :y y)))))))
+
+(defn- position-row
+  "The keyframes of the row of `property` (`:x` or `:y`) in `keyframes`."
+  [keyframes property]
+  (filterv #(and (= property (:property %)) (nil? (:index %)) (number? (:value %))) keyframes))
+
+(defn- completed-positions
+  "`timeline` with the X or Y keyframes of `shape-id` the change of its
+  box (`change`, see `carried-change`) needs: when the change turns X
+  into Y (or Y into X) and only one of them is animated, the other one
+  gets keyframes at the same times, with the same timing, at the value
+  it rests at, so the move turns with it."
+  [timeline shape-id {:keys [b c x0 y0]} muted]
+  (let [keyframes (dm/get-in timeline [:tracks shape-id :keyframes])
+        xs        (position-row keyframes :x)
+        ys        (position-row keyframes :y)
+        copy      (fn [row property value]
+                    (mapv (fn [keyframe]
+                            (-> (select-keys keyframe [:time :easing :interpolation :applied-tokens])
+                                (assoc :property property :value value)))
+                          row))]
+    (cond
+      (or (contains? muted :x) (contains? muted :y))
+      timeline
+
+      (and (> (mth/abs b) 1e-6) (seq xs) (empty? ys))
+      (add-keyframes timeline shape-id (copy xs :y y0))
+
+      (and (> (mth/abs c) 1e-6) (seq ys) (empty? xs))
+      (add-keyframes timeline shape-id (copy ys :x x0))
+
+      :else
+      timeline)))
+
+(defn- carried-keyframes
+  "The keyframes of a layer carried along by `change` (see
+  `carried-change`): its X and Y moved as its box (exactly at each
+  keyframe, the other axis as it plays there), with their motion path
+  handles; its rotation turned and its width and height sized along.
+  The rows of `muted` stay."
+  [keyframes change muted]
+  (let [xs      (position-row keyframes :x)
+        ys      (position-row keyframes :y)
+        {:keys [x0 y0 a b c d rw rh]} change
+        at      (fn [row time rest]
+                  (or (property-value-at row time) rest))
+        same    (fn [row time] (d/seek #(= time (:time %)) row))
+        handles (fn [keyframe other key]
+                  (let [own   (get keyframe key)
+                        other (get other key)]
+                    (when (or (some? own) (some? other))
+                      [(or own 0) (or other 0)])))
+        move    (fn [{:keys [property time value] :as keyframe}]
+                  (let [x?    (= :x property)
+                        other (same (if x? ys xs) time)
+                        x     (if x? value (at xs time x0))
+                        y     (if x? (at ys time y0) value)
+                        [x' y'] (carried-position change x y)
+                        turn  (fn [[own other]]
+                                (if x?
+                                  (+ (* a own) (* c other))
+                                  (+ (* b other) (* d own))))]
+                    (cond-> (assoc keyframe :value (if x? x' y'))
+                      (some? (handles keyframe other :path-out))
+                      (assoc :path-out (turn (handles keyframe other :path-out)))
+                      (some? (handles keyframe other :path-in))
+                      (assoc :path-in (turn (handles keyframe other :path-in))))))]
+    (mapv (fn [{:keys [property index value] :as keyframe}]
+            (cond
+              (or (some? index) (not (number? value)) (contains? muted property))
+              keyframe
+
+              (contains? #{:x :y} property) (move keyframe)
+              (= :rotation property)        (assoc keyframe :value (turned-value change value))
+              (= :width property)           (assoc keyframe :value (* value rw))
+              (= :height property)          (assoc keyframe :value (* value rh))
+              :else                         keyframe))
+          keyframes)))
+
+(defn carry-track
+  "`timeline` with the animation of the layer `shape-id`, which an edit
+  carries along (see `edit-roles`), changed as `change` (see
+  `edit-changes`) changes where it rests, so it plays the same way
+  there: its X and Y keyframes moved as its box (an axis it does not
+  animate gets keyframes when the change turns the other one into it,
+  see `completed-positions`), its rotations turned and its sizes scaled.
+  Scales, opacity, the appearance and its outlines (relative to its box)
+  stay, and so do locked and hidden rows."
+  [timeline shape-id change]
+  (if-let [track (get-track timeline shape-id)]
+    (let [muted    (into (get track :hidden #{}) (get track :locked))
+          timeline (completed-positions timeline shape-id change muted)]
+      (d/update-in-when timeline [:tracks shape-id :keyframes] carried-keyframes change muted))
+    timeline))
+
+(defn- origin-at
+  "The normalized origin of the box of `shape` whose point as it lies
+  (see `origin-point`) is `point`; nil when the box has no area."
+  [shape point]
+  (let [{:keys [x y width height]} (:selrect shape)]
+    (when (and (number? width) (number? height) (> width 1e-6) (> height 1e-6))
+      (let [rotation (or (:rotation shape) 0)
+            local    (if (mth/almost-zero? (mod rotation 360))
+                       point
+                       (gpt/rotate point (box-point shape default-transform-origin) (- rotation)))]
+        {:x (/ (- (:x local) x) width)
+         :y (/ (- (:y local) y) height)}))))
+
+(defn keep-track
+  "`timeline` with the animation of the group (or bool) `shape-id`, whose
+  box an edit of what it holds changes (see `edit-roles`), changed with
+  its box (`change`, see `edit-changes`) so that it plays the same way:
+  its X and Y keyframes moved as its box, its width and height scaled as
+  it, and, when it turns or scales, its pivot at the same point (`before`
+  and `after` its shape), at an edge of the box when the point is past
+  it. Locked and hidden rows stay."
+  [timeline shape-id {:keys [dx dy rw rh]} before after]
+  (if-let [track (get-track timeline shape-id)]
+    (let [muted    (into (get track :hidden #{}) (get track :locked))
+          size     (fn [{:keys [property index value] :as keyframe}]
+                     (cond
+                       (or (some? index) (not (number? value)) (contains? muted property)) keyframe
+                       (= :width property)  (assoc keyframe :value (* value rw))
+                       (= :height property) (assoc keyframe :value (* value rh))
+                       :else keyframe))
+          pivoted? (or (pivot-motion? track) (seq (:wiggles track)))
+          origin   (when pivoted?
+                     (origin-at after (origin-point before (track-origin track before))))]
+      (cond-> (-> (shift-position-rows timeline shape-id dx dy)
+                  (d/update-in-when [:tracks shape-id :keyframes] #(mapv size %)))
+        (some? origin)
+        (set-track-origin shape-id (:x origin) (:y origin) after)))
+    timeline))
+
+(defn carry-edit
+  "`timeline` with the animation of the layers an edit carries along and
+  of the groups it keeps (`roles`, see `edit-roles`) changed with where
+  they rest, from `before` to `after` (objects), so that each plays the
+  same way: the layers carried keep their animation where they rest (see
+  `carry-track`), the groups kept theirs where it plays (see
+  `keep-track`)."
+  [timeline before after roles]
+  (reduce-kv (fn [timeline id change]
+               (if (:kept? change)
+                 (keep-track timeline id change (get before id) (get after id))
+                 (carry-track timeline id change)))
+             timeline
+             (edit-changes timeline before after roles)))
+
 (defn- same-paint-layers?
   "Whether `a` and `b` have as many fills, strokes and shadows, so an
   index names the same one in both."

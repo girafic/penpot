@@ -450,6 +450,201 @@
     ;; a group moved only by its own keyframes, as they pose it
     (t/is (mth/close? 150 (get-in (cltl/shown-group (moves still g 100 50) objects g 1000) [:selrect :x])))))
 
+;; EDITS THAT CARRY THE ANIMATION OF OTHER LAYERS (see `cta/carry-edit`)
+
+(defn- regrouped
+  "`objects` with the groups `ids` (deepest first) boxed around their
+  layers again, as a commit leaves them."
+  [objects ids]
+  (reduce (fn [objects gid]
+            (assoc objects gid (gsh/update-group-selrect (get objects gid)
+                                                         (keep objects (get-in objects [gid :shapes])))))
+          objects
+          ids))
+
+(defn- groups-above
+  [objects id]
+  (filter #(cfh/group-shape? objects %) (cfh/get-parent-ids objects id)))
+
+(defn- edit
+  "`objects` with the shape `id` changed by `modifiers`, its layers along,
+  the groups above it boxed again."
+  [objects id modifiers]
+  (let [after (cltl/edited-objects objects {id {:modifiers modifiers}})]
+    (regrouped after (groups-above after id))))
+
+(defn- without
+  "`objects` without the layer `id` of the group `g`, the groups boxed
+  again."
+  [objects g id]
+  (let [after (-> objects (dissoc id) (update-in [g :shapes] (partial filterv #(not= id %))))]
+    (regrouped after (cons g (groups-above after g)))))
+
+(defn- changed-ids
+  [before after]
+  (filter #(not= (get-in before [% :points]) (get-in after [% :points])) (keys before)))
+
+(defn- carried
+  "`timeline` once an edit of `edited` from `before` to `after` keeps the
+  animation of what it changes."
+  [timeline before after edited]
+  (let [roles (cta/edit-roles before after (:board-id timeline) edited (changed-ids before after))]
+    (cta/carry-edit timeline before after roles)))
+
+(defn- posed-points
+  "The corners of `id` of `objects` as `timeline` shows it at `time`."
+  [objects timeline id time]
+  (:points (get (cltl/shown-shapes {(:board-id timeline) timeline} objects time :groups? false)
+                id
+                (get objects id))))
+
+(defn- near-points?
+  [as bs]
+  (and (= (count as) (count bs))
+       (every? (fn [[p q]] (and (mth/close? (:x p) (:x q) 0.01) (mth/close? (:y p) (:y q) 0.01)))
+               (map vector as bs))))
+
+(defn- middle-of
+  [points]
+  (gpt/point (/ (reduce + (map :x points)) (count points))
+             (/ (reduce + (map :y points)) (count points))))
+
+(defn- row-of
+  [timeline id property]
+  (mapv (juxt :time :value) (cta/property-keyframes timeline id property)))
+
+(defn- close-row?
+  [expected actual]
+  (and (= (mapv first expected) (mapv first actual))
+       (every? true? (map #(mth/close? %1 %2) (mapv second expected) (mapv second actual)))))
+
+(t/deftest an-edit-carries-the-layers-below-it-and-keeps-the-groups-above
+  (let [{:keys [objects board g o a b c]} (group-scene :outer true)
+        outer (edit objects o (ctm/move-modifiers (gpt/point 10 0)))
+        inner (edit objects a (ctm/move-modifiers (gpt/point 10 0)))
+        gone  (without objects g a)]
+    (t/is (= {:carried {g o a o b o c o} :kept #{}}
+             (cta/edit-roles objects outer board [o] (changed-ids objects outer))))
+    (t/is (= {:carried {} :kept #{g o}}
+             (cta/edit-roles objects inner board [a] (changed-ids objects inner))))
+    (t/is (= #{g o} (:kept (cta/edit-roles objects gone board [] (changed-ids objects gone))))
+          "a layer deleted: the groups it was in")))
+
+(t/deftest moving-a-still-group-carries-the-animation-of-its-layers
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl    (-> (moves timeline a 100 100)
+                  (cta/add-keyframe a {:time 0 :property :opacity :value 1})
+                  (cta/add-keyframe a {:time 1000 :property :opacity :value 0.5}))
+        after (edit objects g (ctm/move-modifiers (gpt/point 60 20)))
+        tl'   (carried tl objects after [g])]
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (map #(gpt/add % (gpt/point 60 20)) (posed-points objects tl a time))
+                          (posed-points after tl' a time))
+            (str "moved along at " time)))
+    (t/is (close-row? [[0 160] [1000 260]] (row-of tl' a :x)))
+    (t/is (= (row-of tl a :opacity) (row-of tl' a :opacity)) "the other rows stay")))
+
+(t/deftest turning-a-still-group-turns-the-animation-of-its-layers
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl     (-> (moves timeline a 100 100)
+                   (cta/add-keyframe a {:time 0 :property :rotation :value 0})
+                   (cta/add-keyframe a {:time 1000 :property :rotation :value 30})
+                   (cta/set-track-origin a 0 0.5))
+        group  (get objects g)
+        center (gsh/shape->center group)
+        after  (edit objects g (ctm/rotation-modifiers group center 90))
+        tl'    (carried tl objects after [g])]
+    (doseq [time [0 250 500 1000]]
+      (t/is (near-points? (map #(gpt/rotate % center 90) (posed-points objects tl a time))
+                          (posed-points after tl' a time))
+            (str "turned along at " time)))
+    (t/is (= [90 120] (mapv second (row-of tl' a :rotation))))
+    (t/is (= [0 1000] (mapv first (row-of tl' a :y))) "Y keyframes where X has them, the move turned into Y")))
+
+(t/deftest resizing-a-still-group-scales-the-animation-of-its-layers
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl    (-> (moves timeline a 100 100)
+                  (cta/add-keyframe a {:time 0 :property :width :value 100})
+                  (cta/add-keyframe a {:time 1000 :property :width :value 150}))
+        after (edit objects g (ctm/resize (ctm/empty) (gpt/point 2 1) (gpt/point 100 100)))
+        tl'   (carried tl objects after [g])
+        scale #(gpt/point (+ 100 (* 2 (- (:x %) 100))) (:y %))]
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (map scale (posed-points objects tl a time)) (posed-points after tl' a time))
+            (str "scaled along at " time)))
+    (t/is (close-row? [[0 200] [1000 300]] (row-of tl' a :width)))
+    (t/is (empty? (row-of tl' a :y)) "no Y keyframes: X stays X")))
+
+(t/deftest flipping-a-still-group-mirrors-the-animation-of-its-layers
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl     (-> (moves timeline a 100 100)
+                   (cta/add-keyframe a {:time 0 :property :rotation :value 0})
+                   (cta/add-keyframe a {:time 1000 :property :rotation :value 30}))
+        center (gsh/shape->center (get objects g))
+        after  (edit objects g (ctm/resize (ctm/empty) (gpt/point -1 1) center))
+        tl'    (carried tl objects after [g])
+        mirror #(gpt/point (- (* 2 (:x center)) (:x %)) (:y %))
+        r1     (or (get-in after [a :rotation]) 0)]
+    (doseq [time [0 500 1000]]
+      (t/is (gpt/close? (mirror (middle-of (posed-points objects tl a time)))
+                        (middle-of (posed-points after tl' a time)))
+            (str "mirrored at " time)))
+    (t/is (= [r1 (- r1 30)] (mapv second (row-of tl' a :rotation))) "turning the other way")))
+
+(t/deftest the-hidden-rows-of-a-layer-carried-stay
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl    (-> (moves timeline a 100 100) (assoc-in [:tracks a :hidden] #{:x}))
+        after (edit objects g (ctm/move-modifiers (gpt/point 60 0)))]
+    (t/is (= (row-of tl a :x) (row-of (carried tl objects after [g]) a :x)))))
+
+(t/deftest moving-a-layer-keeps-the-animation-of-its-group
+  (let [{:keys [objects timeline g a b]} (group-scene)
+        tl    (-> (moves timeline g 100 50)
+                  (cta/add-keyframe g {:time 0 :property :rotation :value 0})
+                  (cta/add-keyframe g {:time 1000 :property :rotation :value 90})
+                  (cta/add-keyframe g {:time 0 :property :width :value 300})
+                  (cta/add-keyframe g {:time 1000 :property :width :value 450}))
+        after (edit objects b (ctm/move-modifiers (gpt/point 100 30)))
+        roles (cta/edit-roles objects after (:board-id tl) [b] (changed-ids objects after))
+        tl'   (cta/carry-edit tl objects after roles)]
+    (t/is (= #{g} (:kept roles)))
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (posed-points objects tl a time) (posed-points after tl' a time))
+            (str "its sibling where it was at " time)))
+    (t/is (gpt/close? (cta/pivot-point tl (get objects g)) (cta/pivot-point tl' (get after g)))
+          "its pivot at the same point")
+    (t/is (close-row? [[0 400] [1000 600]] (row-of tl' g :width)) "its sizes as its box")))
+
+(t/deftest a-pivot-past-the-box-goes-to-its-edge
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl    (-> timeline
+                  (cta/add-keyframe g {:time 0 :property :rotation :value 0})
+                  (cta/add-keyframe g {:time 1000 :property :rotation :value 90}))
+        after (without objects g a)
+        tl'   (carried tl objects after [])]
+    (t/is (= {:x 0.0 :y 0.5} (cta/track-origin (cta/get-track tl' g))))))
+
+(t/deftest a-path-carried-keeps-its-outline-animation
+  (let [{:keys [objects timeline board g]} (group-scene)
+        path     (-> (cts/setup-shape {:type :path :content (path/from-string "M 150 200 L 250 200 L 250 260 Z")})
+                     (assoc :frame-id board :parent-id g))
+        pid      (:id path)
+        objects  (as-> objects $
+                   (-> $ (assoc pid path) (update-in [g :shapes] conj pid))
+                   (regrouped $ (groups-above $ pid)))
+        rest     (ctao/outline-value path nil)
+        squashed (path/transform-content rest (gmt/scale-matrix (gpt/point 1 0.5)))
+        tl       (-> timeline
+                     (cta/add-keyframe pid {:time 0 :property :content :value rest})
+                     (cta/add-keyframe pid {:time 1000 :property :content :value squashed})
+                     (ctao/ensure-outline-box path))
+        group    (get objects g)
+        center   (gsh/shape->center group)
+        after    (edit objects g (ctm/rotation-modifiers group center 90))
+        tl'      (carried tl objects after [g])
+        shown    #(path/get-points (:content (get (cltl/shown-shapes {board %1} %2 500) pid)))]
+    (t/is (near-points? (map #(gpt/rotate % center 90) (shown tl objects)) (shown tl' after)))))
+
 (defn- component-file
   "An animated component: its main, a board at 0,0 whose rect moves from
   10 to 60 in 1 s, over and over. A copy of it in board B at 1000,100."
