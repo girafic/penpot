@@ -148,12 +148,13 @@
   "Whether the layer `id` of the board of `timeline` (of `objects`) can
   follow the layer `leader` (see `cta/follow-of`): another layer of the
   board, not one it is in or that is in it (they move together already),
-  nor one that follows it, through others; a layer of a component copy
-  only when the board animates it itself, as what it plays of its main
-  moves no follower."
+  nor one that follows it, through others or the groups carrying them
+  (see `ctaf/moves-back?`); a layer of a component copy only when the
+  board animates it itself, as what it plays of its main moves no
+  follower."
   [objects timeline id leader]
   (and (placed-to-follow? objects (:board-id timeline) id leader)
-       (not (ctaf/moves-with? timeline leader id))
+       (not (ctaf/moves-back? timeline objects id leader))
        (animated-here? objects timeline leader)))
 
 (defn- placed-to-ride?
@@ -1137,12 +1138,12 @@
   ride the outline of the shape `path` (see `cta/schema:path-follow`):
   another shape of the board with an outline (see `gpw/walker`), not one
   it is in or holds, nor one that moves with it, through the leaders it
-  follows and the paths it rides; a shape of a component copy only when
-  the board animates it itself, as what it plays of its main carries no
-  rider."
+  follows, the paths it rides and the groups carrying them (see
+  `ctaf/moves-back?`); a shape of a component copy only when the board
+  animates it itself, as what it plays of its main carries no rider."
   [objects timeline id path]
   (and (placed-to-ride? objects (:board-id timeline) id path)
-       (not (ctaf/moves-with? timeline path id))
+       (not (ctaf/moves-back? timeline objects id path))
        (animated-here? objects timeline path)))
 
 (defn ride-paths

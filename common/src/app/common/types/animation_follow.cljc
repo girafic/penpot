@@ -17,13 +17,15 @@
   (:require
    [app.common.data :as d]
    [app.common.data.macros :as dm]
+   [app.common.files.helpers :as cfh]
    [app.common.geom.matrix :as gmt]
    [app.common.geom.path-walk :as gpw]
    [app.common.geom.point :as gpt]
    [app.common.geom.shapes :as gsh]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
-   [app.common.types.modifiers :as ctm]))
+   [app.common.types.modifiers :as ctm]
+   [app.common.uuid :as uuid]))
 
 (defn- own-modifiers
   "`{shape-id modifiers}` of the shapes of `objects` that `timeline` (as
@@ -40,32 +42,64 @@
    {}
    (cta/values-at timeline time)))
 
+(defn carriers
+  "The layers around the layer `x` of `objects`, inside the board of
+  `timeline`, that move it as they play and do not move the layer `y`:
+  those `timeline` animates that `y` is not in, nearest first. A layer
+  moves with the groups and boards it is in, so what moves it on the
+  canvas is its own animation and theirs; those around `y` too move `y`
+  already."
+  [timeline objects x y]
+  (let [board-id (:board-id timeline)
+        tracks   (:tracks timeline)
+        around-y (set (cfh/get-parent-ids objects y))]
+    (into []
+          (comp (take-while #(and (not= % board-id) (not= % uuid/zero)))
+                (remove around-y)
+                (filter #(contains? tracks %)))
+          (cfh/get-parent-ids-seq objects x))))
+
 (defn- moved-by
-  "The layers the layer `id` of `timeline` moves with: the leader it
-  follows and the shape whose outline it rides."
-  [timeline id]
-  (let [track (dm/get-in timeline [:tracks id])]
-    (keep identity [(dm/get-in track [:follow :leader]) (dm/get-in track [:path-follow :path])])))
+  "The layers the layer `id` of `timeline` (of `objects`) moves with: the
+  leader it follows and the shape whose outline it rides, each with the
+  layers that carry it and not `id` (see `carriers`)."
+  [timeline objects id]
+  (let [track  (dm/get-in timeline [:tracks id])
+        leader (dm/get-in track [:follow :leader])
+        path   (dm/get-in track [:path-follow :path])]
+    (cond-> []
+      (some? leader) (-> (conj leader) (into (carriers timeline objects leader id)))
+      (some? path)   (-> (conj path) (into (carriers timeline objects path id))))))
 
 (defn moves-with?
-  "Whether the layer `from` of `timeline` moves with the layer `id`: is
-  it, or moves with a layer that does, through the leaders it follows and
-  the paths it rides (see `moved-by`)."
-  [timeline from id]
+  "Whether the layer `from` of `timeline` (of `objects`) moves with the
+  layer `id`: is it, or moves with a layer that does, through the leaders
+  it follows, the paths it rides and the layers that carry them (see
+  `moved-by`)."
+  [timeline objects from id]
   (loop [front [from], seen #{}]
     (if-let [at (first front)]
       (cond
         (= at id)           true
         (contains? seen at) (recur (rest front) seen)
-        :else               (recur (into (vec (rest front)) (moved-by timeline at)) (conj seen at)))
+        :else               (recur (into (vec (rest front)) (moved-by timeline objects at)) (conj seen at)))
       false)))
 
+(defn moves-back?
+  "Whether the layer `id` of `timeline` (of `objects`) would move with
+  itself following or riding the layer `target`: `target`, or a layer
+  that carries it and not `id` (see `carriers`), moves with `id` (see
+  `moves-with?`)."
+  [timeline objects id target]
+  (boolean (some #(moves-with? timeline objects % id)
+                 (cons target (carriers timeline objects target id)))))
+
 (defn- cyclic?
-  "Whether the layer `id` of `timeline` moves with itself, through the
-  leaders and the paths of the layers it moves with (see `moves-with?`):
-  a cycle plays nothing."
-  [timeline id]
-  (boolean (some #(moves-with? timeline % id) (moved-by timeline id))))
+  "Whether the layer `id` of `timeline` (of `objects`) moves with itself,
+  through the leaders, the paths and the layers carrying them of the
+  layers it moves with (see `moves-with?`): a cycle plays nothing."
+  [timeline objects id]
+  (boolean (some #(moves-with? timeline objects % id) (moved-by timeline objects id))))
 
 (defn followers
   "The layers of `timeline` that follow a leader of `objects` (see
@@ -78,7 +112,7 @@
     (into #{}
           (filter #(and (contains? objects %)
                         (contains? objects (leader-of %))
-                        (not (cyclic? timeline %))
+                        (not (cyclic? timeline objects %))
                         (not (cta/nested-layers? objects % (leader-of %)))))
           (keys (:tracks timeline)))))
 
@@ -94,7 +128,7 @@
                     (and (contains? objects id)
                          (contains? objects path)
                          (not= id path)
-                         (not (cyclic? timeline id))
+                         (not (cyclic? timeline objects id))
                          (not (cta/nested-layers? objects id path))
                          (some? (gpw/walker (get objects path)))))))
         (keep (fn [[id track]] (when (some? (:path-follow track)) id)) (:tracks timeline))))
@@ -217,15 +251,21 @@
 
 (defn- follow-tilt
   "`mods` of the layer `shape` (its track `track`) with the change of the
-  tilt of its leader `leader` since `start` (the modifiers it counts
-  from, nil for where it rests) to `played` (see
-  `app.common.geom.tilt`): its own tilt and that change, around its own
+  tilt of its leader and of the layers carrying it (see `carriers`),
+  `changes`, each `[layer played start]`: the layer's tilt since `start`
+  (the modifiers it counts from, nil for where it rests) to `played` (see
+  `app.common.geom.tilt`). Its own tilt and those changes, around its own
   pivot."
-  [mods shape track leader played start]
+  [mods shape track changes]
   (let [tilt   (fn [modifiers shape property]
                  (modifiers-value modifiers property (or (get shape property) 0)))
-        dx     (- (tilt played leader :rotate-x) (tilt start leader :rotate-x))
-        dy     (- (tilt played leader :rotate-y) (tilt start leader :rotate-y))]
+        change (fn [property]
+                 (reduce (fn [sum [layer played start]]
+                           (+ sum (- (tilt played layer property) (tilt start layer property))))
+                         0
+                         changes))
+        dx     (change :rotate-x)
+        dy     (change :rotate-y)]
     (if (and (mth/almost-zero? dx) (mth/almost-zero? dy))
       mods
       (let [{:keys [x y]} (cta/track-origin track shape)]
@@ -293,11 +333,12 @@
       (ctm/move (gpt/subtract moved pivot)))))
 
 (defn- follow-chain
-  "The layers `follows` of `timeline` and the leaders they follow and the
-  paths they ride (see `moved-by`), through a chain of them."
-  [timeline follows]
+  "The layers `follows` of `timeline` (of `objects`) and the leaders they
+  follow, the paths they ride and the layers carrying those (see
+  `moved-by`), through a chain of them."
+  [timeline objects follows]
   (loop [ids (set follows), front follows]
-    (let [leaders (into #{} (mapcat #(moved-by timeline %)) front)
+    (let [leaders (into #{} (mapcat #(moved-by timeline objects %)) front)
           new     (remove ids leaders)]
       (if (empty? new)
         ids
@@ -363,7 +404,11 @@
   a leader (see `cta/follow-of`) moved as it: what the leader does from its
   first frame on, or from where it rests (`:from` `:rest`), `:delay` ms
   later, after their own animation; a chain of followers follows
-  through. Opacity multiplies by the leader's, as in a group. The delay
+  through. Opacity multiplies by the leader's, as in a group. What the
+  leader does is all that moves it on the canvas: its own animation and
+  that of the groups and boards carrying it but not the follower (see
+  `carriers`), their tilt added, their fading (from where they rest)
+  multiplied in. The delay
   counts in the time played: in ping-pong, on the way back (`back?`,
   see `cta/playback-back?`) a follower is where its leader was on its way
   back, or there, a moment before. Before its delay a follower waits at
@@ -410,7 +455,7 @@
                              (mapcat (fn [chain] (map (fn [id] [id chain]) [(:a chain) (:b chain) (:e chain)])))
                              (vals chains))
             goals      (into #{} (map :goal) (vals chains))
-            chain      (update timeline :tracks select-keys (follow-chain timeline (into follows (concat goals rides))))
+            chain      (update timeline :tracks select-keys (follow-chain timeline objects (into follows (concat goals rides))))
             ;; the progress of the riders along their paths
             ridden     (update timeline :tracks select-keys rides)
             own-at     (memoize #(if (zero? %)
@@ -418,6 +463,7 @@
                                    (own-modifiers chain objects %)))
             matrix     #(if (some? %) (ctm/modifiers->transform %) (gmt/matrix))
             rested     (fn [id] (cta/pivot-point timeline (get objects id)))
+            carried-by (memoize #(carriers timeline objects %1 %2))
             cache      (volatile! {})
             cached     (fn [k f]
                          (if (contains? @cache k)
@@ -442,8 +488,11 @@
                              (let [follow  (cta/follow-of timeline id)
                                    leader  (:leader follow)
                                    lmode   (if (and (= :fk mode) (not= (chain-of leader) (chain-of id))) :all mode)
-                                   lplayed (played leader (earlier u (:delay follow)) lmode)
-                                   at      (matrix lplayed)
+                                   lu      (earlier u (:delay follow))
+                                   lplayed (played leader lu lmode)
+                                   carrier (carried-by leader id)
+                                   at      (matrix (lead leader id lu lmode))
+                                   rest?   (= :rest (:from follow))
                                    ;; from where it rests, as in a group,
                                    ;; or from its first frame with no
                                    ;; reaching; a first frame scaled to
@@ -451,9 +500,9 @@
                                    ;; count from
                                    lshape  (get objects leader)
                                    lpivot  (rested leader)
-                                   first   (matrix (played leader 0 :none))
+                                   first   (matrix (lead leader id 0 :none))
                                    start   (cond
-                                             (= :rest (:from follow)) (gmt/matrix)
+                                             rest? (gmt/matrix)
                                              ;; squashed flat: its place and
                                              ;; turn count, not its scale
                                              (< (change-least-scale first) 0.01) (unscaled first lpivot)
@@ -463,15 +512,37 @@
                                    moved   (ctm/add-modifiers mods (follow-modifiers follow change pivot))]
                                (cond-> moved
                                  (:tilt follow)
-                                 (follow-tilt (get objects id) (cta/get-track timeline id) lshape lplayed
-                                              (when-not (= :rest (:from follow))
-                                                (or (played leader 0 :none) (ctm/empty))))
+                                 (follow-tilt (get objects id) (cta/get-track timeline id)
+                                              (map (fn [layer]
+                                                     [(get objects layer)
+                                                      (if (= layer leader) lplayed (played layer lu lmode))
+                                                      (when-not rest?
+                                                        (or (played layer 0 :none) (ctm/empty)))])
+                                                   (cons leader carrier)))
 
                                  (:opacity follow)
                                  (ctm/change-property
                                   :opacity
-                                  (* (modifiers-opacity mods (:opacity (get objects id) 1))
-                                     (modifiers-opacity lplayed (:opacity lshape 1)))))))))))))
+                                  (reduce (fn [opacity layer]
+                                            ;; a carrier fades it from
+                                            ;; where it rests
+                                            (let [at-rest (:opacity (get objects layer) 1)
+                                                  shown   (modifiers-opacity (played layer lu lmode) at-rest)]
+                                              (* opacity (if (> at-rest 1e-6) (/ shown at-rest) shown))))
+                                          (* (modifiers-opacity mods (:opacity (get objects id) 1))
+                                             (modifiers-opacity lplayed (:opacity lshape 1)))
+                                          carrier)))))))))))
+
+                ;; the modifiers moving the layer `id` at `u`, played in
+                ;; `mode`, as the layer `rel` sees it: its own, then those
+                ;; of the layers carrying it but not `rel` (see `carriers`)
+                (lead [id rel u mode]
+                  (reduce (fn [mods layer]
+                            (if-let [carried (played layer u mode)]
+                              (ctm/add-modifiers mods carried)
+                              mods))
+                          (played id u mode)
+                          (carried-by id rel)))
 
                 ;; `mods` of the layer `id` riding its path at `u`: its pivot
                 ;; at its progress along the outline as it plays then, and
@@ -761,7 +832,7 @@
           ;; the followers, and the upper links of chains that reach
           follows  (into #{} (remove keep?) (concat (followers resolved objects) (map :a chains)
                                                     (riders resolved objects)))
-          ids      (follow-chain resolved (into follows (map :goal) chains))
+          ids      (follow-chain resolved objects (into follows (map :goal) chains))
           played   (update resolved :tracks select-keys ids)
           times    (cta/frame-times (:duration timeline) fps)
           frames   (mapv (fn [t]
