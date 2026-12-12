@@ -47,6 +47,14 @@
   --device-title: #3a3a3c;
 }
 
+// the parts of a device over the box of the element it is in (see
+// `parts-drawing*`)
+.stretched {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .band {
   fill: var(--device-band);
   stroke: var(--device-edge);
@@ -55,7 +63,8 @@
 }
 
 .glass,
-.cutout {
+.cutout,
+.shade {
   fill: #000;
 }
 

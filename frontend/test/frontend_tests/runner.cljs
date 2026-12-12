@@ -65,6 +65,7 @@
    [frontend-tests.data.viewer-canvas-test]
    [frontend-tests.data.viewer-devices-test]
    [frontend-tests.data.viewer-export-job-test]
+   [frontend-tests.data.viewer-fold-test]
    [frontend-tests.data.viewer-playback-test]
    [frontend-tests.data.viewer-scroll-test]
    [frontend-tests.data.viewer-tablet-test]
@@ -255,6 +256,7 @@
    [frontend-tests.ui.dashboard-fonts-test]
    [frontend-tests.ui.dashboard-import-linking-test]
    [frontend-tests.ui.dashboard-templates-test]
+   [frontend-tests.ui.device-fold-test]
    [frontend-tests.ui.device-frame-test]
    [frontend-tests.ui.device-menu-test]
    [frontend-tests.ui.drag-scroll-test]
@@ -457,6 +459,7 @@
    'frontend-tests.data.viewer-canvas-test
    'frontend-tests.data.viewer-export-job-test
    'frontend-tests.data.viewer-devices-test
+   'frontend-tests.data.viewer-fold-test
    'frontend-tests.data.viewer-playback-test
    'frontend-tests.data.touch-devices-test
    'frontend-tests.data.viewer-scroll-test
@@ -644,6 +647,7 @@
    'frontend-tests.ui.dashboard-file-menu-test
    'frontend-tests.ui.dashboard-fonts-test
    'frontend-tests.ui.dashboard-import-linking-test
+   'frontend-tests.ui.device-fold-test
    'frontend-tests.ui.device-frame-test
    'frontend-tests.ui.device-menu-test
    'frontend-tests.ui.drag-scroll-test

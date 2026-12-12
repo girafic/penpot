@@ -46,6 +46,7 @@
    [app.main.ui.viewer.canvas-comments :refer [canvas-comments-list*]]
    [app.main.ui.viewer.comments :refer [comments-layer comments-sidebar*]]
    [app.main.ui.viewer.container-scroll :as cscroll]
+   [app.main.ui.viewer.device-fold :as dfold :refer [device-fold*]]
    [app.main.ui.viewer.device-frame :as dfr :refer [device-drawing*]]
    [app.main.ui.viewer.drag-scroll :as dds]
    [app.main.ui.viewer.header :as header]
@@ -744,6 +745,17 @@
           (let [[sw sh] stage-size]
             (when (and (some? device) (pos? sw) (pos? sh))
               (dvd/layout device sw sh dvd/stage-padding nil true))))
+        ;; the iPhone Duo unfolding as it goes from closed to open, or
+        ;; folding back (see `dfold/use-fold`); in the preview of the
+        ;; workspace, its window makes room for both meanwhile
+        on-fold    (mf/use-fn
+                    (mf/deps preview)
+                    (fn [folding?]
+                      (when (true? preview)
+                        (.postMessage (.-parent js/window)
+                                      #js {:type (if folding? "penpot:preview-folding" "penpot:preview-folded")}
+                                      (.. js/window -location -origin)))))
+        [fold end-fold] (dfold/use-fold viewer-section-ref device-layout (:kind device) on-fold)
         ;; the device alone in the preview of the workspace: the page,
         ;; the layout and the background show round it as one
         device-only? (and (true? preview) (some? device-layout))
@@ -1478,7 +1490,17 @@
          [:> device-drawing* {:layout device-layout
                               :kind (:kind device)
                               :finish device-finish
-                              :cutouts true}]])]
+                              :cutouts true}]])
+
+      (when (and (some? fold) (some? device-layout))
+        [:div {:class (stl/css :device-stage :device-fold)}
+         [:> device-fold* {:key (:key fold)
+                           :fold fold
+                           :finish device-finish
+                           :screen-ref viewer-section-ref
+                           :live [stage-ref viewer-section-ref cutouts-ref]
+                           :ready #(rwv/when-rendered (mf/ref-val current-viewport-ref) 400)
+                           :on-done end-fold}]])]
 
      ;; on a phone the board alone: two fingers held open what the
      ;; bars hold elsewhere, which a note tells each time the prototype

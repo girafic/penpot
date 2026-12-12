@@ -1,0 +1,67 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) KALEIDOS INC
+
+// The iPhone Duo folding (see `device-fold*`): over the stage, the open
+// device as it stands, in px of its drawing, placed, turned and scaled
+// frame by frame (`.group`); what turns about its hinge (`.flap`) shows
+// one face or the other.
+.fold {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.group {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-origin: 0 0;
+}
+
+.sheet {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.screen {
+  position: absolute;
+  display: block;
+  background-color: var(--color-static-black);
+}
+
+.shadow {
+  position: absolute;
+  opacity: 0;
+}
+
+.shade {
+  opacity: 0;
+}
+
+.flap {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-style: preserve-3d;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.front {
+  overflow: hidden;
+}
+
+// the side of the half that turns, at its free end, as thick as it is
+.edge {
+  position: absolute;
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+}

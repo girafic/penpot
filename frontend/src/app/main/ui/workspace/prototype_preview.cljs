@@ -31,9 +31,11 @@
   (`penpot:preview-shown`), once it draws its first board
   (`penpot:preview-drawn`: the window shows a loader, on the screen of
   the device, until then), how its animation plays
-  (`penpot:preview-playback`) and once its device turned
+  (`penpot:preview-playback`), once its device turned
   (`penpot:preview-turned`: it turns in a frame of the view mode as large
-  as it takes, see `frame-box`)."
+  as it takes, see `frame-box`) and as its iPhone Duo starts to fold or
+  unfold and is done (`penpot:preview-folding`, `penpot:preview-folded`:
+  its frame round both meanwhile, see `fold-box`)."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data :as d]
@@ -272,6 +274,34 @@
      :size size
      :clip (mapv #(max 0 %) [(- y) (- (+ x size) cw) (- (+ y size) ch) (- x)])}))
 
+(defn fold-box
+  "Where the frame of the view mode goes in the window at `frame` while
+  its iPhone Duo folds or unfolds from the device that showed at
+  `before` (its box in px of the browser window) to `device` (see
+  `shown-device`): round both, with the room of the view mode round them,
+  about the middle of `device`, which the view mode lays out in the
+  middle as it does in its own frame (see `frame-box`). Uncut: what
+  turns toward whoever looks shows past the window. `{:x :y :w :h
+  :clip}`, px of the window under its bar."
+  [before device frame]
+  (let [{dx :x dy :y dw :w dh :h} (device-layout device frame)
+        bx   (- (:x before) (:x frame) border)
+        by   (- (:y before) (:y frame) border bar-height)
+        mx   (+ dx (/ dw 2))
+        my   (+ dy (/ dh 2))
+        half (fn [m a0 a1 b0 b1]
+               (+ dvd/stage-padding (max (- m (min a0 b0)) (- (max a1 b1) m))))
+        hw   (half mx dx (+ dx dw) bx (+ bx (:w before)))
+        hh   (half my dy (+ dy dh) by (+ by (:h before)))]
+    {:x (- mx hw) :y (- my hh) :w (* 2 hw) :h (* 2 hh) :clip [0 0 0 0]}))
+
+(defn- device-on-page
+  "The box of the device `device` (see `shown-device`) alone in the window
+  at `frame`, px of the browser window."
+  [device frame]
+  (let [{:keys [x y w h]} (device-layout device frame)]
+    {:x (+ (:x frame) border x) :y (+ (:y frame) border bar-height y) :w w :h h}))
+
 (defn- box->page
   "`box` of the window at `frame` (see `frame-box`) in px of the browser
   window."
@@ -292,18 +322,24 @@
      :clip (mapv #(max 0 %) [(- y) (- (+ x size) cw) (- (+ y size) ch) (- x)])}))
 
 (defn- frame-style
-  "The style of the frame of the view mode at `box` (see `frame-box`), cut
-  to the window unless its device turns (`turning?`)."
-  [{:keys [x y size clip]} turning?]
+  "The style of the frame of the view mode at `box` (see `frame-box` and
+  `fold-box`), cut to the window unless its device turns (`turning?`)."
+  [{:keys [x y size w h clip]} turning?]
   (let [[top right bottom left] clip]
     #js {:position "absolute"
          :left (dm/str x "px")
          :top (dm/str y "px")
-         :width (dm/str size "px")
-         :height (dm/str size "px")
+         :width (dm/str (or w size) "px")
+         :height (dm/str (or h size) "px")
          :clipPath (if turning?
                      "none"
                      (dm/str "inset(" top "px " right "px " bottom "px " left "px)"))}))
+
+(def ^:private fold-wait-ms
+  "How long, at most, the frame of the view mode stays round both
+  devices for its iPhone Duo to fold or unfold (see `fold-box`), ms: the
+  view mode tells once it is done (`penpot:preview-folded`)."
+  3000)
 
 (def ^:private turn-wait-ms
   "How long, at most, the frame of the view mode stays uncut for its
@@ -432,6 +468,14 @@
         ;; meanwhile (see `frame-style`)
         turning*   (mf/use-state false)
         turning?   (deref turning*)
+        ;; whether its iPhone Duo folds or unfolds: the box of the device
+        ;; that showed before, in px of the browser window, round which
+        ;; and the device that comes the frame of the view mode shows
+        ;; meanwhile (see `fold-box`)
+        folding*   (mf/use-state nil)
+        folding    (deref folding*)
+        ;; the box of the device as it shows, in px of the browser window
+        device-page-ref (mf/use-ref nil)
         board      (get objects shown)
         ;; the board the view mode in the frame starts at
         start*     (mf/use-state frame-id)
@@ -502,8 +546,14 @@
         box-ref    (mf/use-ref nil)
         box        (when ^boolean framed?
                      (let [held (mf/ref-val box-ref)]
-                       (if (and (some? held) (or turning? (some? turned)))
+                       (cond
+                         (some? folding)
+                         (fold-box folding device-shown frame)
+
+                         (and (some? held) (or turning? (some? turned)))
                          (page->box held frame)
+
+                         :else
                          (frame-box device-shown frame))))
         iframe-ref (mf/use-ref nil)
         ;; the view mode loads once what is edited is saved, and shows
@@ -724,9 +774,19 @@
           #(js/clearTimeout timer))))
 
     ;; the frame of the view mode as it shows, held while its device turns
-    (mf/with-layout-effect [box frame turning?]
-      (when-not ^boolean turning?
+    (mf/with-layout-effect [box frame turning? folding]
+      (when-not (or ^boolean turning? (some? folding))
         (mf/set-ref-val! box-ref (some-> box (box->page frame)))))
+
+    ;; the device as it shows, for an iPhone Duo that starts to fold
+    (mf/with-layout-effect [device-shown frame folding]
+      (when (nil? folding)
+        (mf/set-ref-val! device-page-ref (when (some? device-shown) (device-on-page device-shown frame)))))
+
+    (mf/with-effect [folding]
+      (when (some? folding)
+        (let [timer (js/setTimeout #(reset! folding* nil) fold-wait-ms)]
+          #(js/clearTimeout timer))))
 
     ;; what is edited saved first, so it shows
     (mf/with-effect []
@@ -876,6 +936,14 @@
                     ;; its device turned (see `frame-style`)
                     "penpot:preview-turned"
                     (reset! turning* false)
+
+                    ;; its iPhone Duo folds or unfolds, and is done (see
+                    ;; `fold-box`)
+                    "penpot:preview-folding"
+                    (some->> (mf/ref-val device-page-ref) (reset! folding*))
+
+                    "penpot:preview-folded"
+                    (reset! folding* nil)
 
                     "penpot:preview-playback"
                     (reset! playback* {:animated (true? (unchecked-get data "animated"))
@@ -1067,7 +1135,7 @@
                                        :frame-loading (not drawn?))
                   ;; round a device alone, a square about it (see `frame-box`)
                   :style (when (some? box)
-                           (frame-style box turning?))
+                           (frame-style box (or turning? (some? folding))))
                   :src uri
                   :title (tr "workspace.preview.title")
                   :allow "autoplay"}])

@@ -40,7 +40,8 @@
     :minimize  (stl/css :minimize)
     :zoom      (stl/css :zoom)
     :field     (stl/css :field)
-    :title     (stl/css :title)))
+    :title     (stl/css :title)
+    :shade     (stl/css :shade)))
 
 (defn- fit-text
   "`text` cut with an ellipsis to about `max-w` px at `size` px."
@@ -97,6 +98,19 @@
                        (dm/str "translate(0 " (:w geometry) ") rotate(-90)"))}
       (map-indexed (partial shape-element label)
                    (if (true? cutouts) (:cutouts geometry) (:parts geometry)))]]))
+
+(mf/defc parts-drawing*
+  "The `parts` of a device (see `dvd/geometry`), shapes of a box `w` ×
+  `h`, in its `finish`, stretched over the box of the element it is in:
+  the iPhone Duo folding draws its halves so (see
+  `app.main.ui.viewer.device-fold`)."
+  [{:keys [parts w h finish]}]
+  [:svg {:class (stl/css :drawing :stretched)
+         :aria-hidden true
+         :data-finish (dvd/parse-finish finish)
+         :view-box (dm/str "0 0 " w " " h)
+         :preserve-aspect-ratio "none"}
+   (map-indexed (partial shape-element nil) parts)])
 
 (defn screen-style
   "The box of the section of the view mode as the screen of the device
