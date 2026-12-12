@@ -9,6 +9,7 @@
    [app.common.data :as d]
    [app.common.files.changes-builder :as pcb]
    [app.common.files.helpers :as cfh]
+   [app.common.geom.matrix :as gmt]
    [app.common.geom.point :as gpt]
    [app.common.geom.rect :as grc]
    [app.common.geom.shapes :as gsh]
@@ -330,6 +331,111 @@
     (t/is (= (get-in (cltl/shown-shapes timelines objects 500) [a :selrect :x])
              (get-in shown [a :selrect :x])))
     (t/is (mth/close? (+ 2000 200) (get-in shown [(:id c) :selrect :x])))))
+
+(defn- group-scene
+  "A board at 0,0 with the group G of the rects A at 100,100 and B at
+  300,100 (100×50 each); with `outer`, G is in the group O with the rect
+  C at 600,100; with `masked`, A masks G."
+  [& {:keys [outer masked]}]
+  (let [board (cts/setup-shape {:type :frame :x 0 :y 0 :width 1000 :height 600})
+        bid   (:id board)
+        gid   (uuid/next)
+        oid   (when outer (uuid/next))
+        rect  (fn [x parent] (-> (cts/setup-shape {:type :rect :x x :y 100 :width 100 :height 50})
+                                 (assoc :frame-id bid :parent-id parent)))
+        a     (rect 100 gid)
+        b     (rect 300 gid)
+        c     (when outer (rect 600 oid))
+        group (-> (cts/setup-shape {:type :group :x 100 :y 100 :width 300 :height 50})
+                  (assoc :id gid :frame-id bid :parent-id (or oid bid) :shapes [(:id a) (:id b)])
+                  (cond-> masked (assoc :masked-group true)))
+        outer (when outer
+                (-> (cts/setup-shape {:type :group :x 100 :y 100 :width 600 :height 50})
+                    (assoc :id oid :frame-id bid :parent-id bid :shapes [gid (:id c)])))]
+    {:objects (cond-> {bid (assoc board :shapes [(or oid gid)]) gid group (:id a) a (:id b) b}
+                outer (assoc oid outer (:id c) c))
+     :timeline (cta/make-timeline {:board-id bid :duration 1000})
+     :board bid :g gid :o oid :a (:id a) :b (:id b) :c (some-> c :id)}))
+
+(defn- moves
+  "`timeline` with `id` moving `by` in X from 0 to 1000 ms, from `x`."
+  [timeline id x by]
+  (-> timeline
+      (cta/add-keyframe id {:time 0 :property :x :value x})
+      (cta/add-keyframe id {:time 1000 :property :x :value (+ x by)})))
+
+(defn- shown-at
+  [{:keys [board objects]} timeline time]
+  (cltl/shown-shapes {board timeline} objects time))
+
+(t/deftest a-still-group-shows-its-box-around-its-children-as-shown
+  (let [{:keys [objects timeline g a] :as scene} (group-scene)
+        timeline (moves timeline a 100 100)]
+    ;; at rest at 0, around A moved 100 to the right at the end
+    (t/is (= 100 (get-in (get (shown-at scene timeline 0) g (get objects g)) [:selrect :x])))
+    (t/is (mth/close? 200 (get-in (shown-at scene timeline 1000) [g :selrect :x])))
+    (t/is (mth/close? 200 (get-in (shown-at scene timeline 1000) [g :selrect :width])))
+    ;; where a group turns is where its own animation puts it
+    (t/is (nil? (get (cltl/shown-shapes {(:board scene) timeline} objects 1000 :groups? false) g)))))
+
+(t/deftest a-group-moving-over-a-moving-child-shows-both-moves
+  (let [{:keys [timeline g a] :as scene} (group-scene)
+        timeline (-> timeline (moves a 100 100) (moves g 100 50))
+        shown    (shown-at scene timeline 1000)]
+    ;; A at 250, B at 350: the group from 250 to 450
+    (t/is (mth/close? 250 (get-in shown [g :selrect :x])))
+    (t/is (mth/close? 200 (get-in shown [g :selrect :width])))))
+
+(t/deftest an-outer-group-shows-its-box-around-the-inner-one-as-shown
+  (let [{:keys [timeline g o a] :as scene} (group-scene :outer true)
+        timeline (moves timeline a 100 100)
+        shown    (shown-at scene timeline 1000)]
+    (t/is (mth/close? 200 (get-in shown [g :selrect :x])))
+    ;; from the inner group at 200 to C at 600..700
+    (t/is (mth/close? 200 (get-in shown [o :selrect :x])))
+    (t/is (mth/close? 500 (get-in shown [o :selrect :width])))))
+
+(t/deftest a-masked-group-shows-its-mask-as-shown
+  (let [{:keys [timeline g a] :as scene} (group-scene :masked true)
+        timeline (moves timeline a 100 -50)
+        shown    (shown-at scene timeline 1000)]
+    (t/is (mth/close? 50 (get-in shown [g :selrect :x])))
+    (t/is (mth/close? 100 (get-in shown [g :selrect :width])))))
+
+(t/deftest a-group-turned-at-rest-shows-its-box-in-its-own-frame
+  (let [{:keys [objects timeline g a b] :as scene} (group-scene)
+        group    (get objects g)
+        objects  (cltl/edited-objects objects {g {:modifiers (ctm/rotation-modifiers group (gsh/shape->center group) 30)}})
+        scene    (assoc scene :objects objects)
+        x        (get-in objects [a :selrect :x])
+        timeline (moves timeline a x 100)
+        shown    (shown-at scene timeline 1000)
+        ;; the corners of the children turned back into the frame of the group
+        back     #(gpt/transform % (gmt/rotate-matrix -30))
+        box      (grc/points->rect (map back (mapcat #(get-in shown [% :points] (get-in objects [% :points])) [a b])))]
+    (t/is (mth/close? 30 (get-in shown [g :rotation])))
+    (t/is (mth/close? (:width box) (get-in shown [g :selrect :width])))
+    (t/is (mth/close? (:height box) (get-in shown [g :selrect :height])))
+    ;; taller than at rest: A moved along the page, not along the group
+    (t/is (< 51 (get-in shown [g :selrect :height])))))
+
+(t/deftest a-group-shows-no-other-box-when-nothing-in-it-moves
+  (let [{:keys [timeline g a] :as scene} (group-scene)
+        timeline (-> timeline
+                     (cta/add-keyframe a {:time 0 :property :opacity :value 1})
+                     (cta/add-keyframe a {:time 1000 :property :opacity :value 0.5}))
+        shown    (shown-at scene timeline 1000)]
+    (t/is (contains? shown a))
+    (t/is (not (contains? shown g)))))
+
+(t/deftest the-design-tab-shows-a-group-around-its-layers-as-their-own-keyframes-pose-them
+  (let [{:keys [objects g o a] still :timeline} (group-scene :outer true)
+        ;; the outer group moves too, which the design tab leaves out
+        timeline (-> still (moves a 100 100) (moves o 100 50))]
+    (t/is (mth/close? 200 (get-in (cltl/shown-group timeline objects g 1000) [:selrect :x])))
+    (t/is (nil? (cltl/shown-group still objects g 1000)))
+    ;; a group moved only by its own keyframes, as they pose it
+    (t/is (mth/close? 150 (get-in (cltl/shown-group (moves still g 100 50) objects g 1000) [:selrect :x])))))
 
 (defn- component-file
   "An animated component: its main, a board at 0,0 whose rect moves from

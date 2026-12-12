@@ -140,7 +140,8 @@
                  (when (and (some? leader) (contains? objects leader) (contains? objects shape-id))
                    (let [board (:board-id timeline)
                          moved (cltl/shown-shapes {board timeline} objects playhead
-                                                  :back (when back? #{board}))
+                                                  :back (when back? #{board})
+                                                  :groups? false)
                          at    #(or (get moved %) (get objects %))]
                      {:from (grc/rect->center (:selrect (at shape-id)))
                       :to   (cta/pivot-point timeline (at leader))})))]

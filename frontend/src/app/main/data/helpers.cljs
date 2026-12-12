@@ -195,10 +195,10 @@
 
 (defn lookup-shown-shapes
   "In motion mode, the shapes the animations move, by id, as the canvas
-  shows them (see `cltl/shown-shapes`)."
-  [state]
+  shows them (see `cltl/shown-shapes`, which takes `groups?`)."
+  [state & {:keys [groups?] :or {groups? true}}]
   (when-let [{:keys [timelines time back]} (lookup-animation-preview state)]
-    (cltl/shown-shapes timelines (lookup-page-objects state) time :back back)))
+    (cltl/shown-shapes timelines (lookup-page-objects state) time :back back :groups? groups?)))
 
 (defn select-bool-children
   [state parent-id]

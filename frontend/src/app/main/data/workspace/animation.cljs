@@ -1241,7 +1241,7 @@
             shape   (get objects shape-id)]
         (if (and (some? tl) (some? shape) (some? (ctaf/ik-links tl objects shape-id)))
           (let [board-id (:board-id tl)
-                shown    (or (get (dsh/lookup-shown-shapes state) shape-id) shape)
+                shown    (or (get (dsh/lookup-shown-shapes state :groups? false) shape-id) shape)
                 pivot    (cta/pivot-point tl shown)
                 half     (/ goal-size 2)
                 ring     (cts/setup-shape {:type :circle

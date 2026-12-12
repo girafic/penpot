@@ -1319,18 +1319,78 @@
   [clock copies elapsed]
   (every? #(cta/playback-ended? % elapsed) (cons clock copies)))
 
+(defn- posed-shapes
+  "The shapes `modif-tree` changes, by id, with the children it carries
+  along."
+  [modif-tree objects]
+  (into {}
+        (keep (fn [[id {:keys [modifiers]}]]
+                (when-let [shape (get objects id)]
+                  [id (gsh/transform-shape shape modifiers)])))
+        (gm/set-objects-modifiers modif-tree objects)))
+
+(defn- box-group
+  "The group `group`, as it is posed, boxed around `children` as they
+  are posed, in its own frame, as Penpot boxes a group around its
+  layers: a masked group spans its mask (see `cfh/mask-bounds-shape?`)."
+  [group children]
+  (if (cfh/mask-bounds-shape? group)
+    (gsh/update-mask-selrect group children)
+    (gsh/update-group-selrect group children)))
+
+(defn- with-shown-groups
+  "`shown`, the shapes `modif-tree` poses by id, with the groups above
+  those it moves itself (not only by carrying them), each boxed around
+  its children as `shown` has them (see `box-group`): a group has no
+  box of its own, so it shows where its layers are. Deepest first, so
+  an outer group takes the box of an inner one. Bools and boards keep
+  their box, and so do the groups above them."
+  [objects modif-tree shown]
+  (let [moved? (fn [id]
+                 (when-let [shape (get shown id)]
+                   (not= (:points shape) (dm/get-in objects [id :points]))))
+        groups (into #{}
+                     (comp (filter moved?)
+                           (mapcat (fn [id]
+                                     (take-while #(cfh/group-shape? objects %)
+                                                 (cfh/get-parent-ids-seq objects id)))))
+                     (keys modif-tree))]
+    (->> groups
+         (sort-by #(- (count (cfh/get-parent-ids objects %))))
+         (reduce (fn [shown id]
+                   (let [shape (get shown id (get objects id))
+                         layer #(get shown % (get objects %))]
+                     (assoc shown id (box-group shape (into [] (keep layer) (:shapes (get objects id)))))))
+                 shown))))
+
 (defn shown-shapes
   "The shapes the animations of `timelines` move at `time`, by id, as the
-  canvas shows them: with the children they carry along. `back` as in
-  `animation-tree`."
-  [timelines objects time & {:keys [back]}]
+  canvas shows them: with the children they carry along and the groups
+  around them (see `with-shown-groups`), unless `groups?` is false (where
+  a group turns is where its own animation puts it, see `pivot-point`).
+  `back` as in `animation-tree`."
+  [timelines objects time & {:keys [back groups?] :or {groups? true}}]
   (let [modif-tree (animation-tree timelines objects time :back back)]
     (when (seq modif-tree)
-      (into {}
-            (keep (fn [[id {:keys [modifiers]}]]
-                    (when-let [shape (get objects id)]
-                      [id (gsh/transform-shape shape modifiers)])))
-            (gm/set-objects-modifiers modif-tree objects)))))
+      (cond->> (posed-shapes modif-tree objects)
+        groups? (with-shown-groups objects modif-tree)))))
+
+(defn shown-group
+  "The group `group-id` as `timeline` shows it at `time` in the design
+  tab: posed by its own keyframes, boxed around the layers in it as
+  their own keyframes pose them (see `with-shown-groups`); nil when
+  neither it nor a layer in it is animated. Like every layer the design
+  tab shows, without the animation of the groups it is in. A scale
+  leaves strokes, corners and text as they are."
+  [timeline objects group-id time]
+  (let [ids  (into #{group-id} (cfh/get-children-ids objects group-id))
+        tree (-> (update timeline :tracks select-keys ids)
+                 (ctaf/timeline->modif-tree objects time)
+                 (d/update-vals (fn [entry]
+                                  (update-in entry [:modifiers :structure-child]
+                                             (fn [ops] (filterv #(not= :scale-content (:type %)) ops))))))]
+    (when (seq tree)
+      (get (with-shown-groups objects tree (posed-shapes tree objects)) group-id))))
 
 (defn poses-units?
   "Whether `modif-tree` poses the units of the text `id` (see
