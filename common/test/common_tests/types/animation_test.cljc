@@ -8209,6 +8209,68 @@
     (t/is (near? (gpt/point 300 300) (pivot-at tl objects car 0)))
     (t/is (near? (gpt/point 400 300) (pivot-at tl objects car 1000)))))
 
+(defn- in-group
+  "`objects` with the layer `id` of the board `board` put in a new group
+  with the box `x`,`y`,`w`,`h`, where it was among the layers of its
+  parent; `[objects group-id]`."
+  [objects board id x y w h]
+  (let [parent (get-in objects [id :parent-id])
+        group  (assoc (cts/setup-shape {:type :group :x x :y y :width w :height h})
+                      :parent-id parent :frame-id board :shapes [id])]
+    [(-> objects
+         (assoc (:id group) group)
+         (assoc-in [id :parent-id] (:id group))
+         (update-in [parent :shapes] (fn [ids] (mapv #(if (= id %) (:id group) %) ids))))
+     (:id group)]))
+
+(t/deftest a-layer-rides-its-path-as-its-group-moves-it
+  (let [{:keys [board car road timeline objects]} (road-and-car)
+        [objects group] (in-group objects board road 100 290 400 20)
+        tl (-> timeline
+               (cta/add-keyframe group {:time 0 :property :y :value 290 :easing :linear})
+               (cta/add-keyframe group {:time 1000 :property :y :value 390}))]
+    (t/is (near? (gpt/point 300 350) (pivot-at tl objects car 500)) "halfway along the road, the road 50 down")
+    (t/is (near? (gpt/point 500 400) (pivot-at tl objects car 1000)))
+    (t/testing "baked for the exports"
+      (let [baked (ctaf/bake-follows tl objects)]
+        (doseq [t [0 330 700 1000]]
+          (t/is (< (gpt/distance (pivot-at tl objects car t) (pivot-at baked objects car t)) 0.6)
+                (str "where it rides, at " t)))))
+    (t/testing "in the same group as its path, the group moves it already"
+      (let [objects (-> objects
+                        (update-in [board :shapes] (partial filterv #(not= car %)))
+                        (update-in [group :shapes] conj car)
+                        (assoc-in [car :parent-id] group))]
+        (t/is (near? (gpt/point 500 300) (pivot-at tl objects car 1000)) "by its own modifiers")))))
+
+(t/deftest a-hand-reaches-a-goal-its-group-moves
+  (let [{:keys [board tl objects arm-hand goal]} (arm-scene)
+        [objects group] (in-group objects board goal 240 140 10 10)
+        tl (-> tl
+               (cta/add-keyframe group {:time 0 :property :x :value 240 :easing :linear})
+               (cta/add-keyframe group {:time 1000 :property :x :value 280})
+               (cta/set-ik arm-hand {:goal goal}))]
+    (doseq [[t x] [[0 245] [500 265] [1000 285]]]
+      (t/is (near? (gpt/point x 145) (pivot-at tl objects arm-hand t)) (str "on the goal at " t)))
+    (t/testing "a group goal whose layers move"
+      (let [tl (-> tl
+                   (update :tracks dissoc group)
+                   (cta/add-keyframe goal {:time 0 :property :x :value 240 :easing :linear})
+                   (cta/add-keyframe goal {:time 1000 :property :x :value 280})
+                   (cta/set-ik arm-hand {:goal group}))]
+        (t/is (near? (gpt/point 285 145) (pivot-at tl objects arm-hand 1000)) "on the pivot of its box")))
+    (t/testing "baked for the exports"
+      (let [baked (ctaf/bake-follows tl objects)]
+        (doseq [t [0 330 700 1000]]
+          (t/is (< (gpt/distance (pivot-at tl objects arm-hand t) (pivot-at baked objects arm-hand t)) 0.6)
+                (str "where it reaches, at " t)))))
+    (t/testing "a group following the hand it holds the goal of"
+      (let [tl (-> tl
+                   (update :tracks dissoc group)
+                   (cta/set-follow group {:leader arm-hand}))]
+        (t/is (= :loop (ctaf/ik-problem tl objects arm-hand)))
+        (t/is (some? (ctaf/timeline->modif-tree tl objects 500)) "plays, with no endless loop")))))
+
 (t/deftest a-layer-follows-one-riding-a-path
   (let [{:keys [car trailer timeline objects]} (road-and-car)
         tl    (cta/set-follow timeline trailer {:leader car})

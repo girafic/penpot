@@ -214,27 +214,31 @@
         counts   (frequencies (mapcat layers (vals placed)))
         shared?  (fn [chain] (not-every? #(= 1 (get counts %)) (layers chain)))
         unshared (into {} (remove (comp shared? val)) placed)
-        goal-of  (into {}
-                       (mapcat (fn [chain] (map (fn [id] [id (:goal chain)]) (layers chain))))
+        chain-of (into {}
+                       (mapcat (fn [chain] (map (fn [id] [id chain]) (layers chain))))
                        (vals unshared))
-        leader-of #(when (contains? follows %) (dm/get-in timeline [:tracks % :follow :leader]))
-        ;; whether `from` leads to one of `targets`, through follows and goals
-        reaches?  (fn [from targets]
-                    (loop [front [from] seen #{}]
-                      (if-let [id (peek front)]
-                        (cond
-                          (contains? targets id) true
-                          (contains? seen id)    (recur (pop front) seen)
-                          :else                  (recur (cond-> (pop front)
-                                                          (some? (leader-of id)) (conj (leader-of id))
-                                                          (some? (goal-of id))   (conj (goal-of id)))
-                                                        (conj seen id)))
-                        false)))]
+        ;; the goal of `chain` and the layers moving it for the end of
+        ;; the chain: those carrying it, those playing in a group goal
+        moving   (fn [{:keys [goal e]}]
+                   (concat [goal] (carriers timeline objects goal e) (inner-layers timeline objects goal)))
+        ;; whether the goal of `chain` leads to one of `targets`, through
+        ;; follows, the groups carrying them and goals
+        reaches? (fn [chain targets]
+                   (loop [front (vec (moving chain)) seen #{}]
+                     (if-let [id (peek front)]
+                       (cond
+                         (contains? targets id) true
+                         (contains? seen id)    (recur (pop front) seen)
+                         :else                  (recur (cond-> (pop front)
+                                                         (contains? follows id) (into (moved-by timeline objects id))
+                                                         (some? (chain-of id))  (into (moving (chain-of id))))
+                                                       (conj seen id)))
+                       false)))]
     (reduce-kv (fn [verdicts id chain]
                  (assoc verdicts id
                         (cond
                           (shared? chain)                                 [:shared nil]
-                          (reaches? (:goal chain) (set (layers chain)))   [:loop nil]
+                          (reaches? chain (set (layers chain)))           [:loop nil]
                           :else                                           [nil chain])))
                verdicts
                placed)))
@@ -245,7 +249,8 @@
   `:a` and `:b` its links (see `ik-links`). A goal must be another layer
   of the board, out of the chain, neither in a layer of it nor holding
   one; a layer may be in one chain only; and no goal may be led by a
-  layer of its chain, through follows and the goals of other chains.
+  layer of its chain, through follows, the groups carrying them and the
+  goals of other chains.
   The others play without reaching, every frame, as two edits from two
   places may make a loop together (see `ik-problem`). `follows`, its
   followers (see `followers`), when the caller has them."
@@ -262,7 +267,8 @@
   follow at once (`:chain`, see `ik-links`), its goal is off the board,
   in its chain or in or around one of its links (`:goal`), a link of its
   chain is in another chain too (`:shared`), or its goal is led by its
-  chain, through follows and the goals of other chains (`:loop`). Nil
+  chain, through follows, the groups carrying them and the goals of
+  other chains (`:loop`). Nil
   when it reaches, or has no goal."
   [timeline objects id]
   (first (get (ik-verdicts timeline objects (followers timeline objects)) id)))
@@ -446,6 +452,17 @@
             lower  (normal-turn (- (angle elbow reach) (angle elbow (gpt/rotate w s upper))))]
         {:upper upper :lower lower :elbow elbow :reach reach}))))
 
+(defn- goal-movers
+  "The goals of `chains` (see `ik-chains`) of `timeline` (of `objects`)
+  and the layers moving each for the end of its chain: those carrying
+  it (see `carriers`) and those playing in a group goal (see
+  `inner-layers`)."
+  [timeline objects chains]
+  (into #{}
+        (mapcat (fn [{:keys [goal e]}]
+                  (concat [goal] (carriers timeline objects goal e) (inner-layers timeline objects goal))))
+        chains))
+
 (defn- followed-modifiers
   "`own` (see `own-modifiers`) with the layers of `timeline` that follow
   a leader (see `cta/follow-of`) moved as it: what the leader does from its
@@ -476,7 +493,9 @@
   A layer that rides the outline of a shape (see `riders`) has its pivot
   where its progress along the outline as it plays then puts it, turned
   along the outline when it orients, its own turn added; what follows it
-  goes along.
+  goes along. The outline, and the goal a chain reaches, are where the
+  canvas shows them, as a leader is: with the groups carrying them and,
+  for a group goal, the travel of its layers.
 
   The other times play the follow chains, goals and paths only, their
   first frame read once while `key` (the timeline the caller keeps,
@@ -503,7 +522,7 @@
             chain-of   (into {}
                              (mapcat (fn [chain] (map (fn [id] [id chain]) [(:a chain) (:b chain) (:e chain)])))
                              (vals chains))
-            goals      (into #{} (map :goal) (vals chains))
+            goals      (goal-movers timeline objects (vals chains))
             chain      (update timeline :tracks select-keys (follow-chain timeline objects (into follows (concat goals rides))))
             ;; the progress of the riders along their paths
             ridden     (update timeline :tracks select-keys rides)
@@ -659,13 +678,14 @@
                         (cached [::travel id u mode] measure)))))
 
                 ;; `mods` of the layer `id` riding its path at `u`: its pivot
-                ;; at its progress along the outline as it plays then, and
+                ;; at its progress along the outline as it plays then (with
+                ;; the groups carrying it, see `lead`), and
                 ;; as far from it as its wiggles shake its position (its own
                 ;; position keyframes and links play nothing, see
                 ;; `cta/resolve-animations`)
                 (ride [id u mods]
                   (let [{:keys [path orient turn progress]} (cta/path-follow-of timeline id)
-                        pmods (played path u :all)
+                        pmods (lead path id u :all)
                         walk  (gpw/walker (cond-> (get objects path)
                                             (some? pmods) (gsh/transform-shape pmods)))]
                     (if (nil? walk)
@@ -690,14 +710,17 @@
                 (pivot-at [id u mode]
                   (gpt/transform (rested id) (matrix (played id u mode))))
 
-                ;; how the chain ending at `e` turns at `u` (see `two-bone-turns`)
+                ;; how the chain ending at `e` turns at `u` (see
+                ;; `two-bone-turns`), its goal where the canvas shows it
+                ;; for `e` (see `lead`)
                 (solved [{:keys [a b e goal bend]} u]
                   (cached
                    [::solved e u]
                    (fn []
                      (let [shoulder (pivot-at a u :fk)
                            wrist    (pivot-at e u :fk)]
-                       (some-> (two-bone-turns shoulder (pivot-at b u :fk) wrist (pivot-at goal u :all) bend)
+                       (some-> (two-bone-turns shoulder (pivot-at b u :fk) wrist
+                                               (gpt/transform (rested goal) (matrix (lead goal e u :all))) bend)
                                (assoc :shoulder shoulder :wrist wrist))))))
 
                 ;; `mods` of the layer `id` of a chain, as it plays without
@@ -717,7 +740,7 @@
                           :else
                           (cond-> (ctm/add-modifiers mods (ctm/move nil (gpt/subtract reach wrist)))
                             (= :goal turn)
-                            (ctm/add-modifiers (ctm/rotation nil reach (change-turn (matrix (played goal u :all))))))))
+                            (ctm/add-modifiers (ctm/rotation nil reach (change-turn (matrix (lead goal e u :all))))))))
                       mods)))]
           (reduce (fn [acc id]
                     (if-let [mods (played id now :all)]
@@ -946,7 +969,7 @@
           ;; the followers, and the upper links of chains that reach
           follows  (into #{} (remove keep?) (concat (followers resolved objects) (map :a chains)
                                                     (riders resolved objects)))
-          ids      (follow-chain resolved objects (into follows (map :goal) chains))
+          ids      (follow-chain resolved objects (into follows (goal-movers resolved objects chains)))
           played   (update resolved :tracks select-keys ids)
           times    (cta/frame-times (:duration timeline) fps)
           frames   (mapv (fn [t]
