@@ -21,6 +21,7 @@
    [app.common.geom.modifiers :as gm]
    [app.common.geom.path-walk :as gpw]
    [app.common.geom.point :as gpt]
+   [app.common.geom.rect :as grc]
    [app.common.geom.shapes :as gsh]
    [app.common.math :as mth]
    [app.common.schema :as sm]
@@ -1377,6 +1378,22 @@
     (when (seq modif-tree)
       (cond->> (posed-shapes modif-tree objects)
         groups? (with-shown-groups objects modif-tree)))))
+
+(defn follow-ends
+  "The ends of the line the canvas draws from the layer `id` of the board
+  of `timeline` (of `objects`) to the layer `target` it follows, or the
+  goal it reaches, as they show at `time` (see `shown-shapes`):
+  `{:from :to}`, the middle of its box and where `target` turns. That of
+  a group whose layers play is the pivot of its box around them, which
+  its followers go along with (see `ctaf/inner-layers`). Nil when one of
+  them is gone. `back` as in `animation-tree`."
+  [timeline objects id target time & {:keys [back]}]
+  (when (and (contains? objects id) (contains? objects target))
+    (let [board (:board-id timeline)
+          moved (shown-shapes {board timeline} objects time :back back)
+          at    #(or (get moved %) (get objects %))]
+      {:from (grc/rect->center (:selrect (at id)))
+       :to   (cta/pivot-point timeline (at target))})))
 
 (defn shown-group
   "The group `group-id` as `timeline` shows it at `time` in the design

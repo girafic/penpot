@@ -5051,15 +5051,23 @@ export interface Timeline {
    * layer of a group moves with the group (`from: 'rest'`), `delay`
    * milliseconds later, after its own animation. It moves as the leader's
    * pivot moves, turns and scales around that pivot and, with `opacity`,
-   * fades with the leader. `null` makes it follow none. The leader must
-   * be another layer of the board, not one `shape` is in, holds or is
-   * followed by, nor a layer of a component copy the board does not
-   * animate itself (what a copy plays of its main moves no follower).
+   * fades with the leader. What the leader does is all that moves it on
+   * the canvas: its own animation and that of the groups it is in that
+   * `shape` is not in (those move `shape` already). A group leader whose
+   * layers play takes its followers along as the pivot of its box around
+   * them moves; the box growing as they spread scales no follower. `null`
+   * makes it follow none. The leader must be another layer of the board,
+   * not one `shape` is in, holds or is followed by (through others and
+   * the groups carrying them), nor a layer of a component copy the board
+   * does not animate itself (what a copy plays of its main moves no
+   * follower).
    * The SVG, CSS and code exports play a follow by keyframes made from
    * it. Lottie makes the layer a child of its leader's layer when it
    * follows with no delay, taking all that moves the leader and not its
    * opacity, from where the leader rests or a first frame at rest, and
-   * the leader scales evenly and never flips; else by keyframes too.
+   * the leader scales evenly, never flips and moves by its own animation
+   * alone (no group of it carrying it, no layers of it playing); else by
+   * keyframes too.
    * @param shape A layer inside the board.
    * @param follow The leader and what the layer takes of it, or `null`.
    *
@@ -5091,7 +5099,9 @@ export interface Timeline {
    * and links do not play while it rides; a wiggle of its position (see
    * `wiggle`) shakes it around the path. The path may move, morph or
    * follow, and the shape rides it as it plays. A shape rides a path or
-   * follows a leader, not both. Every export plays it by keyframes.
+   * follows a leader, not both. The outline is where the canvas shows
+   * it, the groups carrying the path included. Every export plays it by
+   * keyframes.
    * `null` rides none, and drops the keyframes of its progress.
    * @param shape A layer inside the board.
    * @param pathFollow The path and how the shape rides it, or `null`.
@@ -5205,13 +5215,15 @@ export interface Timeline {
    * the position and rotation of its leader, see `setFollow`), reach
    * `ik.goal`: every frame the two links turn around their pivots so the
    * pivot of `shape` lands on the goal's, or points straight at a goal
-   * out of reach, the elbow on the side `ik.bend` says. What follows a
-   * link goes along. `null` makes it reach none. The goal must be another
-   * layer of the board out of the chain, not in one of its layers nor
-   * holding one, not led by the chain through follows and the goals of
-   * other chains, nor a layer of a component copy the board does not
-   * animate itself; a layer is in one chain only. The SVG, CSS, Lottie
-   * and code exports play it by keyframes.
+   * out of reach, the elbow on the side `ik.bend` says. The goal is where
+   * the canvas shows it: with the groups carrying it, and for a group
+   * goal, as the layers in it take its box. What follows a link goes
+   * along. `null` makes it reach none. The goal must be another layer of
+   * the board out of the chain, not in one of its layers nor holding one,
+   * not led by the chain through follows, the groups carrying them and
+   * the goals of other chains, nor a layer of a component copy the board
+   * does not animate itself; a layer is in one chain only. The SVG, CSS,
+   * Lottie and code exports play it by keyframes.
    * @param shape A layer inside the board, at the end of a chain of two follows.
    * @param ik The goal and how to reach it, or `null`.
    *
@@ -5682,7 +5694,8 @@ export interface Follow {
   /**
    * What it takes of the leader: what the leader does from its first
    * frame on (`'start'`), or all that moves it from where it rests
-   * (`'rest'`), as a layer of a group does.
+   * (`'rest'`), as a layer of a group does. Either way, what the groups
+   * carrying the leader do counts too (see `Timeline.setFollow`).
    */
   readonly from: FollowFrom;
 

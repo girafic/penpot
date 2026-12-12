@@ -9,6 +9,7 @@
    [app.common.data :as d]
    [app.common.files.changes :as cpc]
    [app.common.files.changes-builder :as pcb]
+   [app.common.math :as mth]
    [app.common.test-helpers.compositions :as tho]
    [app.common.test-helpers.files :as thf]
    [app.common.test-helpers.ids-map :as thi]
@@ -191,6 +192,48 @@
     (t/is (some? (get-in kept [:tracks dot :follow])) "the video exports play the follow")
     (t/is (nil? (get-in baked [:tracks dot :follow])))
     (t/is (some #(= :x (:property %)) (get-in baked [:tracks dot :keyframes])) "SVG, Lottie and CSS read keyframes")
+    (await (async/settle))))
+
+(defn- group-follow-file
+  "Board A with the group :g of the lead, the group moving 100 right, and
+  the dot; `f` adds to the timeline."
+  [f]
+  (let [file (-> (thf/sample-file :file1)
+                 (tho/add-frame :board-a :x 0 :y 0 :width 400 :height 300)
+                 (tho/add-group :g :parent-label :board-a :x 40 :y 40 :width 40 :height 40)
+                 (ths/add-sample-shape :lead :type :rect :parent-label :g
+                                       :x 40 :y 40 :width 40 :height 40)
+                 (ths/add-sample-shape :dot :type :rect :parent-label :board-a
+                                       :x 140 :y 50 :width 20 :height 20))
+        tl   (-> (cta/make-timeline {:board-id (thi/id :board-a) :duration 1000})
+                 (cta/add-keyframe (thi/id :g) {:time 0 :property :x :value 40})
+                 (cta/add-keyframe (thi/id :g) {:time 1000 :property :x :value 140})
+                 (f))
+        page (thf/current-page file)]
+    (thf/apply-changes file (-> (pcb/empty-changes nil)
+                                (pcb/with-page page)
+                                (pcb/set-timeline (thi/id :board-a) tl)))))
+
+(t/deftest ^:async a-layer-cannot-follow-a-leader-whose-group-follows-it
+  (let [file  (group-follow-file #(cta/set-follow % (thi/id :g) {:leader (thi/id :dot)}))
+        state (workspace-state file)]
+    (t/is (nil? (await (committed-timeline (dwa/set-follow (thi/id :dot) {:leader (thi/id :lead)}) state file)))
+          "the group would follow the dot following the lead")
+    (let [file  (group-follow-file identity)
+          state (workspace-state file)]
+      (t/is (= {:leader (thi/id :lead)}
+               (get-in (await (committed-timeline (dwa/set-follow (thi/id :dot) {:leader (thi/id :lead)}) state file))
+                       [:tracks (thi/id :dot) :follow]))
+            "while the group follows none"))))
+
+(t/deftest ^:async the-keyframe-exports-bake-a-follow-through-a-group
+  (let [file  (group-follow-file #(cta/set-follow % (thi/id :dot) {:leader (thi/id :lead)}))
+        page  (thf/current-page file)
+        baked (dwa/board-export-timeline page {(:id file) file} (thi/id :board-a) :bake true)
+        xs    (filterv #(= :x (:property %)) (get-in baked [:tracks (thi/id :dot) :keyframes]))]
+    (t/is (nil? (get-in baked [:tracks (thi/id :dot) :follow])))
+    (t/is (= 140 (mth/round (:value (first xs)))))
+    (t/is (= 240 (mth/round (:value (peek xs)))) "the dot goes with the lead's group")
     (await (async/settle))))
 
 (defn- picking-state

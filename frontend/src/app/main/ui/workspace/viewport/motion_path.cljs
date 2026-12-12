@@ -11,7 +11,6 @@
   (:require
    [app.common.data.macros :as dm]
    [app.common.geom.path-walk :as gpw]
-   [app.common.geom.rect :as grc]
    [app.common.logic.timelines :as cltl]
    [app.common.types.animation :as cta]
    [app.main.data.workspace.animation :as dwa]
@@ -137,14 +136,9 @@
   (let [leader (or (dm/get-in timeline [:tracks shape-id :ik :goal])
                    (dm/get-in timeline [:tracks shape-id :follow :leader]))
         ends   (mf/with-memo [timeline objects playhead back? shape-id leader]
-                 (when (and (some? leader) (contains? objects leader) (contains? objects shape-id))
-                   (let [board (:board-id timeline)
-                         moved (cltl/shown-shapes {board timeline} objects playhead
-                                                  :back (when back? #{board})
-                                                  :groups? false)
-                         at    #(or (get moved %) (get objects %))]
-                     {:from (grc/rect->center (:selrect (at shape-id)))
-                      :to   (cta/pivot-point timeline (at leader))})))]
+                 (when (some? leader)
+                   (cltl/follow-ends timeline objects shape-id leader playhead
+                                     :back (when back? #{(:board-id timeline)}))))]
     (when-let [{:keys [from to]} ends]
       [:g {:class "follow-line"}
        [:line {:x1 (:x from) :y1 (:y from) :x2 (:x to) :y2 (:y to)

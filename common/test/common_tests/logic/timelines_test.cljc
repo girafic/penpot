@@ -368,6 +368,28 @@
   [{:keys [board objects]} timeline time]
   (cltl/shown-shapes {board timeline} objects time))
 
+(t/deftest the-follow-line-ends-where-the-follower-aims
+  (let [{:keys [objects timeline board g a]} (group-scene)
+        dot     (assoc (cts/setup-shape {:type :rect :x 600 :y 300 :width 10 :height 10})
+                       :frame-id board :parent-id board)
+        objects (-> objects
+                    (assoc (:id dot) dot)
+                    (update-in [board :shapes] conj (:id dot)))
+        point   (fn [{:keys [x y]}] [(mth/round x) (mth/round y)])]
+    (t/testing "a group whose layer moves: the pivot of its box, as the follower goes"
+      (let [tl (-> (moves timeline a 100 100)
+                   (cta/set-follow (:id dot) {:leader g}))
+            {:keys [from to]} (cltl/follow-ends tl objects (:id dot) g 1000)]
+        (t/is (= [300 125] (point to)))
+        (t/is (= [655 305] (point from)))))
+    (t/testing "a leader its group moves: where the canvas shows its pivot"
+      (let [tl (-> (moves timeline g 100 100)
+                   (cta/set-follow (:id dot) {:leader a}))
+            {:keys [from to]} (cltl/follow-ends tl objects (:id dot) a 1000)]
+        (t/is (= [250 125] (point to)))
+        (t/is (= [705 305] (point from)))))
+    (t/is (nil? (cltl/follow-ends timeline objects (:id dot) (uuid/next) 0)) "none to a layer gone")))
+
 (t/deftest a-still-group-shows-its-box-around-its-children-as-shown
   (let [{:keys [objects timeline g a] :as scene} (group-scene)
         timeline (moves timeline a 100 100)]
