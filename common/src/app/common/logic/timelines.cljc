@@ -1338,13 +1338,23 @@
     (gsh/update-mask-selrect group children)
     (gsh/update-group-selrect group children)))
 
+(defn turning-shape
+  "Where `shape`, as `shown-shapes` or `shown-group` give it, turns and
+  scales about (see `cta/pivot-point`): a group boxed around its
+  children (see `with-shown-groups`) as its own animation poses it, the
+  box it has at rest moved, turned and scaled; any other shape as it
+  is."
+  [shape]
+  (get shape ::pose shape))
+
 (defn- with-shown-groups
   "`shown`, the shapes `modif-tree` poses by id, with the groups above
   those it moves itself (not only by carrying them), each boxed around
   its children as `shown` has them (see `box-group`): a group has no
-  box of its own, so it shows where its layers are. Deepest first, so
-  an outer group takes the box of an inner one. Bools and boards keep
-  their box, and so do the groups above them."
+  box of its own, so it shows where its layers are. Each keeps where it
+  turns (see `turning-shape`). Deepest first, so an outer group takes
+  the box of an inner one. Bools and boards keep their box, and so do
+  the groups above them."
   [objects modif-tree shown]
   (let [moved? (fn [id]
                  (when-let [shape (get shown id)]
@@ -1360,7 +1370,8 @@
          (reduce (fn [shown id]
                    (let [shape (get shown id (get objects id))
                          layer #(get shown % (get objects %))]
-                     (assoc shown id (box-group shape (into [] (keep layer) (:shapes (get objects id)))))))
+                     (assoc shown id (-> (box-group shape (into [] (keep layer) (:shapes (get objects id))))
+                                         (assoc ::pose shape)))))
                  shown))))
 
 (defn shown-shapes

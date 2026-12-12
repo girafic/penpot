@@ -1337,15 +1337,20 @@
   the pivot staying where it is. A side it leaves keeps 1, and so does a
   side whose pivot lies on the edge dragged. With `lock?` both sides take
   one scale: that of the side of a side handle, the larger of a corner.
-  The shape never flips: the size stays at least `least-size`."
-  [shape origin handler point lock?]
+  The shape never flips: the size stays at least `least-size`. With
+  `pivot` (a point of the page) it scales about that point instead: a
+  group boxed around its animated layers scales about where its own
+  animation puts its pivot."
+  [shape origin handler point lock? & {:keys [pivot]}]
   (let [selrect  (:selrect shape)
         center   (gpt/point (+ (:x selrect) (/ (:width selrect) 2))
                             (+ (:y selrect) (/ (:height selrect) 2)))
-        local    (if (some? (:transform-inverse shape))
-                   (gmt/transform-point-center point center (:transform-inverse shape))
-                   point)
-        pivot    (box-point shape origin)
+        local    (fn [point]
+                   (if (some? (:transform-inverse shape))
+                     (gmt/transform-point-center point center (:transform-inverse shape))
+                     point))
+        pivot    (if (some? pivot) (local pivot) (box-point shape origin))
+        local    (local point)
         [ex ey]  (handle-edges selrect handler)
         axis     (fn [edge pivot pointer size]
                    (let [reach (when (some? edge) (- edge pivot))]

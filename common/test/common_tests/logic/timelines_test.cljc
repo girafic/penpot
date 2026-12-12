@@ -419,6 +419,19 @@
     ;; taller than at rest: A moved along the page, not along the group
     (t/is (< 51 (get-in shown [g :selrect :height])))))
 
+(t/deftest a-group-shown-around-its-children-turns-where-its-own-animation-puts-it
+  (let [{:keys [objects timeline g a b] :as scene} (group-scene)
+        timeline (-> timeline (moves a 100 100) (moves g 100 50))
+        group    (get (shown-at scene timeline 1000) g)
+        turning  (cltl/turning-shape group)]
+    ;; the box at rest moved by its own 50
+    (t/is (mth/close? 150 (get-in turning [:selrect :x])))
+    (t/is (mth/close? 300 (get-in turning [:selrect :width])))
+    (t/is (gpt/close? (gpt/point 300 125) (cta/pivot-point timeline turning)))
+    ;; any other shape turns as it is shown
+    (t/is (= (get (shown-at scene timeline 1000) b) (cltl/turning-shape (get (shown-at scene timeline 1000) b))))
+    (t/is (= (get objects g) (cltl/turning-shape (get objects g))))))
+
 (t/deftest a-group-shows-no-other-box-when-nothing-in-it-moves
   (let [{:keys [timeline g a] :as scene} (group-scene)
         timeline (-> timeline

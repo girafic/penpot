@@ -85,10 +85,16 @@
         (h/use-wasm-modifiers-of (mf/with-memo [shape-id at-playhead?]
                                    (if at-playhead? #{} #{shape-id})))
 
+        ;; a group poses the layers in it too (see `dwa/shape-at`)
+        posed
+        (mf/with-memo [at-playhead? timeline objects shape playhead]
+          (when at-playhead?
+            (dwa/shape-at timeline objects shape playhead)))
+
         shape
         (cond
           at-playhead?
-          (dwa/shape-at timeline objects shape playhead)
+          posed
 
           (features/active-feature? @st/state "render-wasm/v1")
           (gsh/apply-transform shape (get wasm-modifiers shape-id))

@@ -12,6 +12,7 @@
    [frontend-tests.copy-as-svg-test]
    [frontend-tests.data.animation-diamonds-test]
    [frontend-tests.data.animation-follow-test]
+   [frontend-tests.data.animation-groups-test]
    [frontend-tests.data.animation-handles-test]
    [frontend-tests.data.animation-ik-test]
    [frontend-tests.data.animation-keying-test]
@@ -418,6 +419,7 @@
    'frontend-tests.data.exports-assets-test
    'frontend-tests.data.animation-diamonds-test
    'frontend-tests.data.animation-follow-test
+   'frontend-tests.data.animation-groups-test
    'frontend-tests.data.animation-handles-test
    'frontend-tests.data.animation-ik-test
    'frontend-tests.data.animation-keying-test

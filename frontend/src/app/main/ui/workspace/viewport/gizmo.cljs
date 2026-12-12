@@ -26,6 +26,7 @@
    [app.common.geom.point :as gpt]
    [app.common.geom.shapes.transforms :as gtr]
    [app.common.geom.tilt :as gtl]
+   [app.common.logic.timelines :as cltl]
    [app.common.math :as mth]
    [app.common.types.animation :as cta]
    [app.common.uuid :as uuid]
@@ -579,7 +580,9 @@
   takes the one at the playhead; `always?` shows it on flat layers too."
   [{:keys [shapes objects zoom motion? always?]}]
   (let [free     (mf/with-memo [shapes] (into [] (remove :blocked) shapes))
-        primary  (first free)
+        ;; a group boxed around its animated layers turns where its own
+        ;; animation puts it
+        primary  (some-> (first free) cltl/turning-shape)
         board    (mf/with-memo [objects shapes]
                    (some->> (first shapes) (seen-board objects)))
         parts    (shown-parts shapes board always? motion?)

@@ -8598,6 +8598,18 @@
     (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :bottom-right (gpt/point 110 50) true) 1.5 1.5)
           "a corner takes the larger change")))
 
+(t/deftest handle-scale-about-a-pivot-given-keeps-that-point
+  (let [rect (handle-rect 0)]
+    (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :right (gpt/point 120 20) false
+                                          :pivot (gpt/point 25 20))
+                        1.2667 1)
+          "the right side from 75 to 95 past the pivot at 25")
+    (let [rect (handle-rect 30)]
+      (t/is (close-scale? (cta/handle-scale rect {:x 0.5 :y 0.5} :right (along rect 120 20) false
+                                            :pivot (along rect 0 20))
+                          1.2 1)
+            "a pivot of the page counts along the sides of a turned layer"))))
+
 (t/deftest handle-scale-never-flips
   (let [scale (cta/handle-scale (handle-rect 0) {:x 0.5 :y 0.5} :right (gpt/point 10 20) false)]
     (t/is (pos? (:x scale)) "past the pivot it stays the right way round")

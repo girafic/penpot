@@ -852,24 +852,28 @@
   "`shape` as the animation shows it at `time`: moved, scaled and rotated,
   with its animated opacity, fills, strokes, shadows and blur. A scale
   leaves its strokes, corners and text as they are, which the design
-  tab edits."
+  tab edits. A group shows around the layers in it as their own
+  keyframes pose them (see `cltl/shown-group`), and turns where its own
+  ones put it (see `cltl/turning-shape`)."
   [timeline objects shape time]
-  (let [shape-id  (:id shape)
-        modifiers (-> (update timeline :tracks select-keys [shape-id])
-                      (ctaf/timeline->modif-tree objects time)
-                      (dm/get-in [shape-id :modifiers]))]
-    (gsh/transform-shape shape (cond-> modifiers
-                                 (some? modifiers)
-                                 (update :structure-child
-                                         (fn [ops] (filterv #(not= :scale-content (:type %)) ops)))))))
+  (or (when (cfh/group-shape? shape)
+        (cltl/shown-group timeline objects (:id shape) time))
+      (let [shape-id  (:id shape)
+            modifiers (-> (update timeline :tracks select-keys [shape-id])
+                          (ctaf/timeline->modif-tree objects time)
+                          (dm/get-in [shape-id :modifiers]))]
+        (gsh/transform-shape shape (cond-> modifiers
+                                     (some? modifiers)
+                                     (update :structure-child
+                                             (fn [ops] (filterv #(not= :scale-content (:type %)) ops))))))))
 
 (defn shapes-at
   "`shapes` as the animation shows them at `time`, each on its own (see
   `shape-at`), as the design tab shows several layers; one with nothing
-  animated as it is."
+  animated as it is, a group around the layers in it."
   [timeline objects shapes time]
   (mapv (fn [shape]
-          (if (contains? (:tracks timeline) (:id shape))
+          (if (or (contains? (:tracks timeline) (:id shape)) (cfh/group-shape? shape))
             (shape-at timeline objects shape time)
             shape))
         shapes))
@@ -2202,6 +2206,10 @@
             objects    (dsh/lookup-page-objects state)
             base       (get objects id)
             origin     (cta/track-origin (cta/get-track (current-timeline state) id) base)
+            ;; a group boxed around its animated layers scales about
+            ;; where its own animation puts its pivot
+            turning    (cltl/turning-shape shape)
+            pivot      (when-not (identical? turning shape) (cta/origin-point turning origin))
             values     (values-at-playhead state)
             turned?    (not (mth/almost-zero? (mod (or (:rotation shape) 0) 360)))
             ratio      (volatile! nil)
@@ -2219,7 +2227,7 @@
                            (rx/map (fn [snapped] [snapped shift?]))))))
                  (rx/map (fn [[point shift?]]
                            (let [lock? (or (boolean shift?) (true? (:proportion-lock base)))
-                                 scale (cta/handle-scale shape origin handler point lock?)]
+                                 scale (cta/handle-scale shape origin handler point lock? :pivot pivot)]
                              [(:x scale) (:y scale)])))
                  (rx/tap #(vreset! ratio %))
                  (rx/share))]
@@ -2279,7 +2287,7 @@
             stopper    (plk/gesture-stopper stream cancelled?)
             objects    (dsh/lookup-page-objects state)
             origin     (cta/track-origin (cta/get-track (current-timeline state) id) (get objects id))
-            pivot      (cta/origin-point shape origin)
+            pivot      (cta/origin-point (cltl/turning-shape shape) origin)
             values     (values-at-playhead state)
             from       (shown-value values objects id :rotation)
             turn       (volatile! nil)]
