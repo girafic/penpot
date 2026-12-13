@@ -61,7 +61,9 @@
   of the middle of the open one; its halves (`:left`, `:right`, the
   parts of its band); the box the drawing of the closed one takes on it
   (`:cover`), its body on the right half; how thick a half is and how
-  far it is looked at from (`:perspective`), px of the open one; the
+  far it is looked at from (`:perspective`), px of the open one, and
+  how far from its top and its bottom its side runs (`:edge-inset`,
+  where the round of its corners ends); the
   middle of the right half (`:anchor`) and where it shows open and
   closed (`:at-open`, `:at-closed`, see `pose`), and the largest scale
   it shows at. Nil unless both are drawn."
@@ -87,7 +89,11 @@
          :right right
          :cover {:x cx :y cy :w (/ (:w gc) fx) :h (/ (:h gc) fy)}
          :thickness (* 0.032 (:h body))
-         :perspective (* 2.6 (:w body))
+         ;; looked at from four times as far as it is wide: standing up, its
+         ;; free end comes no larger than the device is high
+         :perspective (* 4 (:w body))
+         ;; its side runs between the round of its corners
+         :edge-inset (let [r (:r left)] (if (vector? r) (first r) r))
          :anchor (middle right)
          :at-open {:at (place po (middle right))
                    :turn (:angle po)

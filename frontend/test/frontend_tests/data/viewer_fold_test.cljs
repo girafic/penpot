@@ -141,3 +141,13 @@
                       (/ (- (dvfold/ease (+ t dt)) (dvfold/ease (- t dt))) (* 2 dt))
                       0.001)
           "the pace of `ease`")))
+
+(t/deftest standing-up-the-half-shows-its-side-no-higher-than-the-device
+  ;; its free end, as near as the half is wide, comes larger by the
+  ;; perspective: its side, between the round of its corners, still fits
+  (let [{:keys [left hinge perspective edge-inset]} (dvfold/plan (layout-of "auto" 890 626) (layout-of "auto" 466 678))
+        near  (- hinge (:x left))
+        side  (- (:h left) (* 2 edge-inset))
+        shown (* side (/ perspective (- perspective near)))]
+    (t/is (pos? edge-inset))
+    (t/is (< shown (:h left)) (str shown " of " (:h left)))))

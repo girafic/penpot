@@ -307,7 +307,7 @@
             cx       (/ (:w cover) (:w gc))
             cy       (/ (:h cover) (:h gc))
             body     (first (dvfold/cover-parts gc))
-            edge-in  (* 0.35 (first (radii-of left)))
+            edge-in  (:edge-inset plan)
             sheet    #js {:width (:w go) :height (:h go)}]
         [:div {:ref fold-box-ref :class (stl/css :fold)}
          [:div {:ref group-ref
