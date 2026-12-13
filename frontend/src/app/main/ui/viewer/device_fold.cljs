@@ -11,9 +11,12 @@
   cutouts, hidden meanwhile, the half with the cover turns about the
   hinge over the half behind, in perspective, shaded as it turns away
   and as thick as it is, while the device goes to where and how large
-  it shows. The screen that comes shows as the view mode draws it, frame
-  by frame, blurred until it lies open; the one that goes, as it was,
-  blurring as it turns away."
+  it shows. As the real one does (see `dvfold/moment`), the cover blurs
+  from its free end to the hinge as it starts to open, its glass catching
+  the light, the open screen on the half that turns is blurred as it
+  moves, and the one on the half that stays is sharp throughout. The
+  screen that comes shows as the view mode draws it, frame by frame; the
+  one that goes, as it was."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
@@ -23,14 +26,6 @@
    [app.main.ui.viewer.device-frame :refer [parts-drawing*]]
    [app.util.dom :as dom]
    [rumext.v2 :as mf]))
-
-(def ^:private unfold-ms
-  "How long the Duo takes to unfold, ms."
-  900)
-
-(def ^:private fold-ms
-  "How long the Duo takes to fold, ms."
-  800)
 
 (def ^:private wait-ms
   "How long, at most, the Duo waits for the screen that comes to be
@@ -47,8 +42,13 @@
 
 (def ^:private screen-blur
   "How blurred a screen gets as the Duo folds, at the most, px of the open
-  drawing (see `dvfold/screen-blur`): what it shows changes its size."
+  drawing (see `dvfold/moment`): what it shows changes its size."
   16)
+
+(def ^:private blur-pad
+  "Px of the open drawing a screen is drawn on past its edges, its edges
+  drawn on out (see `draw-screen!`): it blurs to its edges."
+  (* 2.5 screen-blur))
 
 (def ^:private seam
   "Px of the open drawing the half behind takes past the hinge, under the
@@ -93,19 +93,41 @@
 
 (defn- draw-screen!
   "The part of the screen from `u0` to `u1` of its width, as the device
-  stands, of `picture` (see `screen-picture`) on the canvas `target`."
-  [^js target ^js picture landscape? u0 u1]
+  stands, of `picture` (see `screen-picture`) on the canvas `target`,
+  `pad` px in from each of its edges: past them, what the screen shows
+  on, and where the screen ends its edges drawn on out, so that it blurs
+  to its edges as a screen does, not into the dark."
+  [^js target ^js picture landscape? u0 u1 pad]
   (when (and (some? target) (some? picture))
     (when-let [^js ctx (.getContext target "2d")]
       (let [tw (.-width target)
             th (.-height target)
+            p  (mth/floor (min pad (/ tw 4) (/ th 4)))
+            iw (- tw (* 2 p))
+            ih (- th (* 2 p))
             [a b c d e f] (dvfold/screen-matrix landscape? u0 u1
-                                                (.-width picture) (.-height picture) tw th)]
+                                                (.-width picture) (.-height picture) iw ih)]
         (.setTransform ctx 1 0 0 1 0 0)
         (.clearRect ctx 0 0 tw th)
-        (.setTransform ctx a b c d e f)
-        (.drawImage ctx picture 0 0)
-        (.setTransform ctx 1 0 0 1 0 0)))))
+        ;; across a hinge the screen goes on
+        (let [x0 (if (pos? u0) 0 p)
+              x1 (if (< u1 1) tw (+ p iw))]
+          (.save ctx)
+          (.beginPath ctx)
+          (.rect ctx x0 p (- x1 x0) ih)
+          (.clip ctx)
+          (.setTransform ctx a b c d (+ e p) (+ f p))
+          (.drawImage ctx picture 0 0)
+          (.restore ctx)
+          ;; at its ends, its edges drawn on out, each a row or a column as
+          ;; it is (smoothed, it would take in what is clear past it)
+          (when (pos? p)
+            (set! (.-imageSmoothingEnabled ctx) false)
+            (when (zero? u0) (.drawImage ctx target p p 1 ih 0 p p ih))
+            (when (= 1 u1) (.drawImage ctx target (+ p iw -1) p 1 ih (+ p iw) p p ih))
+            (.drawImage ctx target 0 p tw 1 0 0 tw p)
+            (.drawImage ctx target 0 (+ p ih -1) tw 1 0 (+ p ih) tw p)
+            (set! (.-imageSmoothingEnabled ctx) true)))))))
 
 (defn- box-style
   "The style of a box `{:x :y :w :h}` with its corners round by `radii`
@@ -152,10 +174,14 @@
         left-ref   (mf/use-ref nil)
         right-ref  (mf/use-ref nil)
         cover-ref  (mf/use-ref nil)
+        ;; the cover blurred, shown from its free end on (see `dvfold/moment`)
+        blurred-ref (mf/use-ref nil)
+        sweep-ref  (mf/use-ref nil)
         front-ref  (mf/use-ref nil)
         back-ref   (mf/use-ref nil)
         shadow-ref (mf/use-ref nil)
         spine-ref  (mf/use-ref nil)
+        glint-ref  (mf/use-ref nil)
         plan-ref   (mf/use-ref nil)
         fold-box-ref (mf/use-ref nil)
         fold-ref   (mf/use-ref nil)
@@ -173,7 +199,7 @@
               nodes    (into [] (keep mf/ref-val) live)
               opacity  (mapv #(.. ^js % -style -opacity) nodes)
               scratch  (.createElement js/document "canvas")
-              state    (volatile! {:cancelled false :frame nil :p (if unfold? 0 1) :scale nil})
+              state    (volatile! {:cancelled false :frame nil :moment (dvfold/moment change 0) :scale nil})
 
               halves   (fn []
                          (let [{go :open :keys [hinge]} (mf/ref-val plan-ref)
@@ -182,11 +208,12 @@
               open!    (fn [picture]
                          (let [[u u-seam] (halves)
                                landscape? (:landscape? (:open (mf/ref-val fold-ref)))]
-                           (draw-screen! (mf/ref-val left-ref) picture landscape? 0 u)
-                           (draw-screen! (mf/ref-val right-ref) picture landscape? u-seam 1)))
+                           (draw-screen! (mf/ref-val left-ref) picture landscape? 0 u (:pad @state))
+                           (draw-screen! (mf/ref-val right-ref) picture landscape? u-seam 1 (:pad @state))))
               cover!   (fn [picture]
-                         (draw-screen! (mf/ref-val cover-ref) picture
-                                       (:landscape? (:closed (mf/ref-val fold-ref))) 0 1))
+                         (doseq [ref [cover-ref blurred-ref]]
+                           (draw-screen! (mf/ref-val ref) picture
+                                         (:landscape? (:closed (mf/ref-val fold-ref))) 0 1 (:pad @state))))
               ;; the screen that comes, as it is drawn now
               mirror!  (fn []
                          (when-let [picture (screen-picture section scratch)]
@@ -198,31 +225,37 @@
                          (let [{go :open gc :closed :keys [hinge cover scale]} (mf/ref-val plan-ref)
                                {:keys [x w h]} (:screen go)
                                k     (* scale (or (.-devicePixelRatio js/window) 1))
+                               ;; as large as its screen and its pad round it
                                size  (fn [^js canvas cw ch]
                                        (when (some? canvas)
-                                         (set! (.-width canvas) (max 1 (mth/ceil (* k cw))))
-                                         (set! (.-height canvas) (max 1 (mth/ceil (* k ch))))))]
+                                         (set! (.-width canvas) (max 1 (mth/ceil (* k (+ cw (* 2 blur-pad))))))
+                                         (set! (.-height canvas) (max 1 (mth/ceil (* k (+ ch (* 2 blur-pad))))))
+                                         (let [style (.-style canvas)]
+                                           (unchecked-set style "left" (dm/str (- blur-pad) "px"))
+                                           (unchecked-set style "top" (dm/str (- blur-pad) "px"))
+                                           (unchecked-set style "width" (dm/str (+ cw (* 2 blur-pad)) "px"))
+                                           (unchecked-set style "height" (dm/str (+ ch (* 2 blur-pad)) "px")))))]
                            (when (not= scale (:scale @state))
-                             (vswap! state assoc :scale scale)
+                             (vswap! state assoc :scale scale :pad (* k blur-pad))
                              (size (mf/ref-val left-ref) (- hinge x) h)
                              (size (mf/ref-val right-ref) (- (+ x w) (- hinge seam)) h)
-                             (size (mf/ref-val cover-ref)
-                                   (* (get-in gc [:screen :w]) (/ (:w cover) (:w gc)))
-                                   (* (get-in gc [:screen :h]) (/ (:h cover) (:h gc))))
+                             (doseq [ref [cover-ref blurred-ref]]
+                               (size (mf/ref-val ref)
+                                     (* (get-in gc [:screen :w]) (/ (:w cover) (:w gc)))
+                                     (* (get-in gc [:screen :h]) (/ (:h cover) (:h gc)))))
                              (if unfold? (cover! picture) (open! picture)))))
 
-              pose!    (fn [p]
+              pose!    (fn [{:keys [p sweep left glint] :as moment}]
                          (let [plan  (mf/ref-val plan-ref)
                                blur  (fn [k]
                                        (let [px (* screen-blur k)]
                                          (if (< px 0.05) "none" (dm/str "blur(" px "px)"))))
-                               {:keys [open cover]} (dvfold/screen-blur p)
                                pose  (dvfold/pose plan p)
                                angle (:angle pose)
                                cos   (js/Math.cos (/ (* angle js/Math.PI) 180))
                                sin   (js/Math.sin (/ (* angle js/Math.PI) 180))
                                over  (max 0 (- cos))]
-                           (vswap! state assoc :p p)
+                           (vswap! state assoc :moment moment)
                            ;; about the middle of the stage as it is now: the
                            ;; layouts follow a frame later (see `use-fold`)
                            (some-> (mf/ref-val group-ref) .-style
@@ -248,9 +281,20 @@
                            (some-> (mf/ref-val spine-ref) .-style
                                    (unchecked-set "opacity" (max 0 (- 1 (/ p 0.3)))))
                            ;; what the screens show, blurred as it changes size
-                           (doseq [ref [left-ref right-ref]]
-                             (some-> (mf/ref-val ref) .-style (unchecked-set "filter" (blur open))))
-                           (some-> (mf/ref-val cover-ref) .-style (unchecked-set "filter" (blur cover)))))
+                           ;; the open screen on the half that turns blurred as it
+                           ;; moves; the cover blurred from its free end on
+                           (some-> (mf/ref-val left-ref) .-style (unchecked-set "filter" (blur left)))
+                           (when-let [^js node (mf/ref-val sweep-ref)]
+                             (let [at   (- (* sweep 140) 40)
+                                   mask (dm/str "linear-gradient(to left, #000 " at "%, transparent " (+ at 40) "%)")
+                                   style (.-style node)]
+                               (unchecked-set style "visibility" (if (pos? sweep) "visible" "hidden"))
+                               (unchecked-set style "maskImage" mask)
+                               (unchecked-set style "WebkitMaskImage" mask)))
+                           ;; a gleam crossing the glass of the cover
+                           (when-let [^js node (mf/ref-val glint-ref)]
+                             (unchecked-set (.-style node) "opacity" (if (some? glint) (js/Math.sin (* js/Math.PI glint)) 0))
+                             (unchecked-set (.-style node) "backgroundPositionX" (dm/str (* 100 (- 1 (or glint 0))) "%")))))
 
               done!    (fn []
                          (vswap! state assoc :cancelled true)
@@ -262,15 +306,14 @@
                          (dom/set-style! section "pointer-events" ""))
 
               play!    (fn []
-                         (let [duration (if unfold? unfold-ms fold-ms)]
+                         (let [duration (dvfold/duration change)]
                            (letfn [(step [now]
                                      (when-not (:cancelled @state)
                                        ;; from its first frame, on the clock of the frames
                                        (let [start (or (:start @state) (:start (vswap! state assoc :start now)))
-                                             t     (/ (- now start) duration)
-                                             e     (dvfold/ease t)]
+                                             t     (/ (- now start) duration)]
                                          (mirror!)
-                                         (pose! (if unfold? e (- 1 e)))
+                                         (pose! (dvfold/moment change t))
                                          (if (< t 1)
                                            (vswap! state assoc :frame (js/requestAnimationFrame step))
                                            (do (done!) (on-done))))))]
@@ -281,13 +324,13 @@
           (doseq [^js node nodes]
             (unchecked-set (.-style node) "opacity" "0"))
           (dom/set-style! section "pointer-events" "none")
-          (pose! (:p @state))
+          (pose! (:moment @state))
           ;; posed again as the plan changes, and as the stage does, before
           ;; it shows so (the preview of the workspace moves it)
-          (mf/set-ref-val! again-ref (fn [] (size!) (pose! (:p @state))))
+          (mf/set-ref-val! again-ref (fn [] (size!) (pose! (:moment @state))))
           (when-let [observer (.-ResizeObserver js/window)]
             (vswap! state assoc :observer
-                    (doto (new observer (fn [] (pose! (:p @state))))
+                    (doto (new observer (fn [] (pose! (:moment @state))))
                       (.observe (mf/ref-val fold-box-ref)))))
 
           (-> (js/Promise.race #js [(ready) (js/Promise. #(js/setTimeout % wait-ms))])
@@ -380,7 +423,12 @@
                      :style (box-style {:x (* cx (:x cscreen)) :y (* cy (:y cscreen))
                                         :w (* cx (:w cscreen)) :h (* cy (:h cscreen))}
                                        (mapv #(* cx %) (:radii cscreen)))}
-               [:canvas {:ref cover-ref :class (stl/css :pixels)}]]
+               [:canvas {:ref cover-ref :class (stl/css :pixels)}]
+               [:div {:ref sweep-ref :class (stl/css :layer)}
+                [:canvas {:ref blurred-ref
+                          :class (stl/css :pixels)
+                          :style {:filter (dm/str "blur(" screen-blur "px)")}}]]
+               [:div {:ref glint-ref :class (stl/css :glint)}]]
               [:> parts-drawing* {:parts (:cutouts gc) :w (:w gc) :h (:h gc) :finish finish}]
               [:div {:ref back-ref :class (stl/css :sheet :shade) :style #js {:width (:w cover) :height (:h cover)}}
                [:> parts-drawing* {:parts [(assoc body :role :shade)] :w (:w gc) :h (:h gc)}]]]]]]]]))))

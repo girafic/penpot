@@ -34,10 +34,33 @@
   background-color: var(--color-static-black);
 }
 
+// past the screen by its pad (see `draw-screen!`), placed inline
 .pixels {
+  position: absolute;
   display: block;
-  width: 100%;
-  height: 100%;
+}
+
+// the cover blurred, over it where the blur swept (see `pose!`)
+.layer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+// a gleam of light crossing the glass of the cover as it blurs
+.glint {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background-image: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgb(255 255 255 / 0.32) 48%,
+    rgb(255 255 255 / 0.12) 53%,
+    transparent 62%
+  );
+  background-size: 300% 100%;
+  pointer-events: none;
 }
 
 .shadow {

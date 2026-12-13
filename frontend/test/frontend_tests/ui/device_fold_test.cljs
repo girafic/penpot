@@ -65,8 +65,8 @@
               (t/is (= "none" (.. ^js (first (rest nodes)) -style -pointerEvents)) "its screen takes no tap")
               (t/is (= (as-styled document (dvfold/pose-transform plan (dvfold/pose plan 0))) (.. group -style -transform))
                     "closed, where the closed device was")
-              (t/is (= 3 (.-length (.querySelectorAll document "canvas")))
-                    "the halves of the open screen and the cover")
+              (t/is (= 4 (.-length (.querySelectorAll document "canvas")))
+                    "the halves of the open screen, the cover and the cover blurred")
               (.then finished
                      (fn []
                        (t/is (= ["" "" ""] (opacities nodes)) "the device shows again")

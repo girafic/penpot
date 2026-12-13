@@ -131,13 +131,28 @@
   (t/is (> (dvfold/ease 0.9) 0.9) "and to end")
   (t/is (apply < (map dvfold/ease (range 0 1.01 0.1)))))
 
-(t/deftest the-screens-blur-as-it-folds
-  (t/is (= {:open 1 :cover 0} (dvfold/screen-blur 0)) "closed: the cover sharp, the open screen unseen")
-  (t/is (= {:open 0 :cover 1} (dvfold/screen-blur 1)) "open: its screen sharp")
-  (t/is (= 1 (:open (dvfold/screen-blur 0.2))) "blurred as it starts to open")
-  (t/is (= 1 (:cover (dvfold/screen-blur 0.5))) "the cover, turned away")
-  (t/is (apply > (map (comp :open dvfold/screen-blur) (range 0.3 1.01 0.1))) "clearing as it opens")
-  (t/is (apply < (map (comp :cover dvfold/screen-blur) (range 0 0.46 0.05))) "blurring as it turns away"))
+(t/deftest the-cover-blurs-from-its-free-end-before-it-opens
+  (let [{:keys [closed moving]} (:unfold dvfold/phases)
+        total (dvfold/duration :unfold)
+        at    #(dvfold/moment :unfold (/ % total))]
+    (t/is (= (+ closed moving) total))
+    (t/is (= {:p 0 :sweep 0 :left 1 :glint 0} (at 0)) "closed, sharp")
+    (t/is (< 0 (:sweep (at (/ closed 2))) 1) "the blur sweeping over the cover")
+    (t/is (zero? (:p (at (/ closed 2)))) "still closed")
+    (t/is (< 0 (:glint (at (/ closed 2))) 1) "its glass catching the light meanwhile")
+    (t/is (= [0 1] ((juxt :p :sweep) (at closed))) "the cover blurred all over, as it starts to move")
+    (t/is (< 0 (:p (at (+ closed (/ moving 2)))) 1) "opening")
+    (t/is (= 1 (:left (at (+ closed (/ moving 2))))) "the open screen on the half that turns blurred half way")
+    (t/is (= {:p 1 :sweep 1 :left 0 :glint nil} (at total)) "open, sharp")))
+
+(t/deftest a-fold-runs-the-other-way
+  (let [{:keys [closed]} (:fold dvfold/phases)
+        total (dvfold/duration :fold)
+        at    #(dvfold/moment :fold (/ % total))]
+    (t/is (= {:p 1 :left 0} (select-keys (at 0) [:p :left])) "open, sharp")
+    (t/is (< 0 (:left (at (/ total 3)))) "the half that turns blurs as it moves")
+    (t/is (= [0 1] ((juxt :p :sweep) (at (- total closed)))) "shut, its cover still blurred")
+    (t/is (= {:p 0 :sweep 0} (select-keys (at total) [:p :sweep])) "shut, its cover sharp")))
 
 (t/deftest standing-up-the-half-shows-its-side-no-higher-than-the-device
   ;; its free end, as near as the half is wide, comes larger by the

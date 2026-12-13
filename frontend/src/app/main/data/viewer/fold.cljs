@@ -115,15 +115,45 @@
       (* 4 t t t)
       (- 1 (/ (let [u (+ (* -2 t) 2)] (* u u u)) 2)))))
 
-(defn screen-blur
-  "How blurred the screens of the iPhone Duo are `p` of the way open (see
-  `pose`), of the most: `{:open :cover}`. As it opens, the open screen
-  shows blurred and clears, sharp once it lies open; the cover blurs as
-  it turns away. Folding, the same at each `p`, the other way."
-  [p]
-  (let [smooth (fn [t] (let [t (max 0 (min 1 t))] (* t t (- 3 (* 2 t)))))]
-    {:open (- 1 (smooth (/ (- p 0.25) 0.75)))
-     :cover (smooth (/ p 0.45))}))
+(def phases
+  "How long the iPhone Duo takes in each state of a change, ms, as the
+  real one does: lying closed, its cover blurring from its free end
+  toward the hinge as it starts to open, or clearing once it lies shut
+  (`:closed`); moving, the half with the cover turning about the hinge
+  (`:moving`). Unfolding, in that order; folding, the other way."
+  {:unfold {:closed 320 :moving 900}
+   :fold   {:closed 240 :moving 800}})
+
+(defn duration
+  "How long the change `change` (see `change`) takes, ms."
+  [change]
+  (reduce + (vals (get phases change))))
+
+(defn- smooth
+  [t]
+  (let [t (max 0 (min 1 t))]
+    (* t t (- 3 (* 2 t)))))
+
+(defn moment
+  "The iPhone Duo `t` of the way through its change `change` (see
+  `change`, `phases`), as the real one shows it: `{:p :sweep :left
+  :glint}`, how far open it is (see `pose`); how far the blur has swept
+  over its cover, from its free end to the hinge (0 to 1); how blurred
+  the open screen on the half that turns is, of the most, sharp once it
+  lies open; and how far a gleam has crossed the glass of its cover (0
+  to 1), nil once it moves on. The open screen on the half that stays
+  never blurs. Folding runs it the other way."
+  [change t]
+  (let [{:keys [closed moving]} (get phases change)
+        t     (max 0 (min 1 t))
+        ;; where an unfold would be: a fold runs it backward
+        ms    (* (+ closed moving) (if (= change :fold) (- 1 t) t))
+        p     (ease (/ (- ms closed) moving))
+        gleam (+ closed (* 0.3 moving))]
+    {:p p
+     :sweep (smooth (/ ms closed))
+     :left (smooth (* 2 (- 1 p)))
+     :glint (when (< ms gleam) (/ ms gleam))}))
 
 (defn pose
   "The device of `plan` (see `plan`) `p` of the way open, 0 closed and 1
