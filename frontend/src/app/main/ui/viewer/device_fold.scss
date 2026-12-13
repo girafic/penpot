@@ -59,9 +59,16 @@
   overflow: hidden;
 }
 
-// the side of the half that turns, at its free end, as thick as it is
+// the side of the half that turns, at its free end, as thick as it is: a
+// band of metal lit from the front, in the finish of the device (see
+// `device_frame.scss`)
 .edge {
   position: absolute;
   transform-origin: 0 50%;
   transform: rotateY(90deg);
+  background: linear-gradient(90deg, #1b1b1d, #3a3a3c 45%, #2c2c2e 70%, #1b1b1d);
+}
+
+.edge[data-finish="light"] {
+  background: linear-gradient(90deg, #a9aaad, #e2e3e6 45%, #d3d4d7 70%, #a9aaad);
 }

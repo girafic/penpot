@@ -17,6 +17,7 @@
   (:require
    [app.common.data.macros :as dm]
    [app.common.math :as mth]
+   [app.main.data.viewer.devices :as dvd]
    [app.main.data.viewer.fold :as dvfold]
    [app.main.ui.viewer.device-frame :refer [parts-drawing*]]
    [app.util.dom :as dom]
@@ -157,6 +158,7 @@
         plan-ref   (mf/use-ref nil)
         front-blur-ref (mf/use-ref nil)
         back-blur-ref (mf/use-ref nil)
+        edge-ref   (mf/use-ref nil)
         fold-box-ref (mf/use-ref nil)
         fold-ref   (mf/use-ref nil)
         ;; poses the fold again, its plan changed
@@ -247,7 +249,8 @@
                                    (unchecked-set "opacity" (max 0 (- 1 (/ p 0.3)))))
                            ;; the half that turns blurs as fast as it goes
                            (some-> (mf/ref-val front-blur-ref) .-style (unchecked-set "filter" blur))
-                           (some-> (mf/ref-val back-blur-ref) .-style (unchecked-set "filter" blur))))
+                           (some-> (mf/ref-val back-blur-ref) .-style (unchecked-set "filter" blur))
+                           (some-> (mf/ref-val edge-ref) .-style (unchecked-set "filter" blur))))
 
               done!    (fn []
                          (vswap! state assoc :cancelled true)
@@ -357,14 +360,16 @@
               [:div {:ref front-ref :class (stl/css :sheet :shade) :style sheet}
                [:> parts-drawing* {:parts [(assoc left :role :shade)] :w (:w go) :h (:h go)}]]]]
 
-            ;; its edge
-            [:div {:class (stl/css :edge)
+            ;; its side at its free end, round at its ends, as it shows past
+            ;; the face that turns
+            [:div {:ref edge-ref
+                   :class (stl/css :edge)
+                   :data-finish (dvd/parse-finish finish)
                    :style {:left (:x left)
                            :top (+ (:y left) edge-in)
                            :width thickness
-                           :height (- (:h left) (* 2 edge-in))}}
-             [:> parts-drawing* {:parts [{:type :rect :x 0 :y 0 :w thickness :h 100 :r 0 :role :band}]
-                                 :w thickness :h 100 :finish finish}]]
+                           :height (- (:h left) (* 2 edge-in))
+                           :borderRadius (/ thickness 2)}}]
 
             ;; closed, the cover
             [:div {:class (stl/css :face :back)
