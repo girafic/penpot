@@ -109,6 +109,16 @@
       (* 4 t t t)
       (- 1 (/ (let [u (+ (* -2 t) 2)] (* u u u)) 2)))))
 
+(defn ease-speed
+  "How fast a fold goes at `t` of its time (see `ease`), from 0 at its
+  ends to 1 half way."
+  [t]
+  (let [t (max 0 (min 1 t))]
+    (/ (if (< t 0.5)
+         (* 12 t t)
+         (let [u (- 2 (* 2 t))] (* 3 u u)))
+       3)))
+
 (defn pose
   "The device of `plan` (see `plan`) `p` of the way open, 0 closed and 1
   open: `{:angle :at :turn :sx :sy}`, the degrees the half with the

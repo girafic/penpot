@@ -130,3 +130,14 @@
   (t/is (< (dvfold/ease 0.1) 0.1) "slow to start")
   (t/is (> (dvfold/ease 0.9) 0.9) "and to end")
   (t/is (apply < (map dvfold/ease (range 0 1.01 0.1)))))
+
+(t/deftest a-fold-goes-fastest-half-way
+  (t/is (zero? (dvfold/ease-speed 0)) "still as it starts")
+  (t/is (zero? (dvfold/ease-speed 1)) "and as it ends")
+  (t/is (= 1 (dvfold/ease-speed 0.5)) "fastest half way")
+  (t/is (mth/close? (dvfold/ease-speed 0.3) (dvfold/ease-speed 0.7) 0.0001) "as fast going as coming")
+  (let [t 0.3 dt 0.0001]
+    (t/is (mth/close? (* 3 (dvfold/ease-speed t))
+                      (/ (- (dvfold/ease (+ t dt)) (dvfold/ease (- t dt))) (* 2 dt))
+                      0.001)
+          "the pace of `ease`")))
