@@ -131,16 +131,13 @@
   (t/is (> (dvfold/ease 0.9) 0.9) "and to end")
   (t/is (apply < (map dvfold/ease (range 0 1.01 0.1)))))
 
-(t/deftest a-fold-goes-fastest-half-way
-  (t/is (zero? (dvfold/ease-speed 0)) "still as it starts")
-  (t/is (zero? (dvfold/ease-speed 1)) "and as it ends")
-  (t/is (= 1 (dvfold/ease-speed 0.5)) "fastest half way")
-  (t/is (mth/close? (dvfold/ease-speed 0.3) (dvfold/ease-speed 0.7) 0.0001) "as fast going as coming")
-  (let [t 0.3 dt 0.0001]
-    (t/is (mth/close? (* 3 (dvfold/ease-speed t))
-                      (/ (- (dvfold/ease (+ t dt)) (dvfold/ease (- t dt))) (* 2 dt))
-                      0.001)
-          "the pace of `ease`")))
+(t/deftest the-screens-blur-as-it-folds
+  (t/is (= {:open 1 :cover 0} (dvfold/screen-blur 0)) "closed: the cover sharp, the open screen unseen")
+  (t/is (= {:open 0 :cover 1} (dvfold/screen-blur 1)) "open: its screen sharp")
+  (t/is (= 1 (:open (dvfold/screen-blur 0.2))) "blurred as it starts to open")
+  (t/is (= 1 (:cover (dvfold/screen-blur 0.5))) "the cover, turned away")
+  (t/is (apply > (map (comp :open dvfold/screen-blur) (range 0.3 1.01 0.1))) "clearing as it opens")
+  (t/is (apply < (map (comp :cover dvfold/screen-blur) (range 0 0.46 0.05))) "blurring as it turns away"))
 
 (t/deftest standing-up-the-half-shows-its-side-no-higher-than-the-device
   ;; its free end, as near as the half is wide, comes larger by the

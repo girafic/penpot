@@ -27,10 +27,17 @@
   inset-inline-start: 0;
 }
 
+// a screen: what it shows blurs within it (see `screen-blur`)
 .screen {
   position: absolute;
-  display: block;
+  overflow: hidden;
   background-color: var(--color-static-black);
+}
+
+.pixels {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .shadow {

@@ -12,7 +12,8 @@
   hinge over the half behind, in perspective, shaded as it turns away
   and as thick as it is, while the device goes to where and how large
   it shows. The screen that comes shows as the view mode draws it, frame
-  by frame; the one that goes, as it was."
+  by frame, blurred until it lies open; the one that goes, as it was,
+  blurring as it turns away."
   (:require-macros [app.main.style :as stl])
   (:require
    [app.common.data.macros :as dm]
@@ -44,10 +45,10 @@
   "How dark the shadow the half that turns casts on the other gets."
   0.45)
 
-(def ^:private motion-blur
-  "How blurred the half that turns gets at its fastest, px of the open
-  drawing: as a camera sees a hand that moves fast."
-  4)
+(def ^:private screen-blur
+  "How blurred a screen gets as the Duo folds, at the most, px of the open
+  drawing (see `dvfold/screen-blur`): what it shows changes its size."
+  16)
 
 (def ^:private seam
   "Px of the open drawing the half behind takes past the hinge, under the
@@ -156,9 +157,6 @@
         shadow-ref (mf/use-ref nil)
         spine-ref  (mf/use-ref nil)
         plan-ref   (mf/use-ref nil)
-        front-blur-ref (mf/use-ref nil)
-        back-blur-ref (mf/use-ref nil)
-        edge-ref   (mf/use-ref nil)
         fold-box-ref (mf/use-ref nil)
         fold-ref   (mf/use-ref nil)
         ;; poses the fold again, its plan changed
@@ -213,10 +211,12 @@
                                    (* (get-in gc [:screen :h]) (/ (:h cover) (:h gc))))
                              (if unfold? (cover! picture) (open! picture)))))
 
-              pose!    (fn [p speed]
+              pose!    (fn [p]
                          (let [plan  (mf/ref-val plan-ref)
-                               blur  (* motion-blur speed)
-                               blur  (if (< blur 0.05) "none" (dm/str "blur(" blur "px)"))
+                               blur  (fn [k]
+                                       (let [px (* screen-blur k)]
+                                         (if (< px 0.05) "none" (dm/str "blur(" px "px)"))))
+                               {:keys [open cover]} (dvfold/screen-blur p)
                                pose  (dvfold/pose plan p)
                                angle (:angle pose)
                                cos   (js/Math.cos (/ (* angle js/Math.PI) 180))
@@ -247,10 +247,10 @@
                            ;; closed, the half behind shows past the hinge
                            (some-> (mf/ref-val spine-ref) .-style
                                    (unchecked-set "opacity" (max 0 (- 1 (/ p 0.3)))))
-                           ;; the half that turns blurs as fast as it goes
-                           (some-> (mf/ref-val front-blur-ref) .-style (unchecked-set "filter" blur))
-                           (some-> (mf/ref-val back-blur-ref) .-style (unchecked-set "filter" blur))
-                           (some-> (mf/ref-val edge-ref) .-style (unchecked-set "filter" blur))))
+                           ;; what the screens show, blurred as it changes size
+                           (doseq [ref [left-ref right-ref]]
+                             (some-> (mf/ref-val ref) .-style (unchecked-set "filter" (blur open))))
+                           (some-> (mf/ref-val cover-ref) .-style (unchecked-set "filter" (blur cover)))))
 
               done!    (fn []
                          (vswap! state assoc :cancelled true)
@@ -270,7 +270,7 @@
                                              t     (/ (- now start) duration)
                                              e     (dvfold/ease t)]
                                          (mirror!)
-                                         (pose! (if unfold? e (- 1 e)) (if (< t 1) (dvfold/ease-speed t) 0))
+                                         (pose! (if unfold? e (- 1 e)))
                                          (if (< t 1)
                                            (vswap! state assoc :frame (js/requestAnimationFrame step))
                                            (do (done!) (on-done))))))]
@@ -281,13 +281,13 @@
           (doseq [^js node nodes]
             (unchecked-set (.-style node) "opacity" "0"))
           (dom/set-style! section "pointer-events" "none")
-          (pose! (:p @state) 0)
+          (pose! (:p @state))
           ;; posed again as the plan changes, and as the stage does, before
           ;; it shows so (the preview of the workspace moves it)
-          (mf/set-ref-val! again-ref (fn [] (size!) (pose! (:p @state) 0)))
+          (mf/set-ref-val! again-ref (fn [] (size!) (pose! (:p @state))))
           (when-let [observer (.-ResizeObserver js/window)]
             (vswap! state assoc :observer
-                    (doto (new observer (fn [] (pose! (:p @state) 0)))
+                    (doto (new observer (fn [] (pose! (:p @state))))
                       (.observe (mf/ref-val fold-box-ref)))))
 
           (-> (js/Promise.race #js [(ready) (js/Promise. #(js/setTimeout % wait-ms))])
@@ -320,11 +320,11 @@
                              :height (:h go)
                              :clipPath (dm/str "inset(0 0 0 " (- hinge seam) "px)")}}
            [:> parts-drawing* {:parts (:parts go) :w (:w go) :h (:h go) :finish finish}]
-           [:canvas {:ref right-ref
-                     :class (stl/css :screen)
-                     :style (box-style {:x (- hinge seam) :y (:y screen)
-                                        :w (- (+ (:x screen) (:w screen)) (- hinge seam)) :h (:h screen)}
-                                       [0 rtr rbr 0])}]
+           [:div {:class (stl/css :screen)
+                  :style (box-style {:x (- hinge seam) :y (:y screen)
+                                     :w (- (+ (:x screen) (:w screen)) (- hinge seam)) :h (:h screen)}
+                                    [0 rtr rbr 0])}
+            [:canvas {:ref right-ref :class (stl/css :pixels)}]]
            [:div {:ref shadow-ref
                   :class (stl/css :shadow)
                   :style (box-style right (radii-of right))}]]
@@ -350,20 +350,19 @@
                           :transformOrigin (dm/str hinge "px " middle "px " (- (/ thickness 2)) "px")}}
             ;; open, the left half of the screen
             [:div {:class (stl/css :face :front)}
-             [:div {:ref front-blur-ref :class (stl/css :sheet) :style sheet}
+             [:div {:class (stl/css :sheet) :style sheet}
               [:> parts-drawing* {:parts (:parts go) :w (:w go) :h (:h go) :finish finish}]
-              [:canvas {:ref left-ref
-                        :class (stl/css :screen)
-                        :style (box-style {:x (:x screen) :y (:y screen)
-                                           :w (- hinge (:x screen)) :h (:h screen)}
-                                          [rtl 0 0 rbl])}]
+              [:div {:class (stl/css :screen)
+                     :style (box-style {:x (:x screen) :y (:y screen)
+                                        :w (- hinge (:x screen)) :h (:h screen)}
+                                       [rtl 0 0 rbl])}
+               [:canvas {:ref left-ref :class (stl/css :pixels)}]]
               [:div {:ref front-ref :class (stl/css :sheet :shade) :style sheet}
                [:> parts-drawing* {:parts [(assoc left :role :shade)] :w (:w go) :h (:h go)}]]]]
 
             ;; its side at its free end, round at its ends, as it shows past
             ;; the face that turns
-            [:div {:ref edge-ref
-                   :class (stl/css :edge)
+            [:div {:class (stl/css :edge)
                    :data-finish (dvd/parse-finish finish)
                    :style {:left (:x left)
                            :top (+ (:y left) edge-in)
@@ -374,15 +373,14 @@
             ;; closed, the cover
             [:div {:class (stl/css :face :back)
                    :style {:transform (dm/str "translateZ(" (- thickness) "px) rotateY(180deg)")}}
-             [:div {:ref back-blur-ref
-                    :class (stl/css :sheet)
+             [:div {:class (stl/css :sheet)
                     :style (box-style (update cover :x - hinge))}
               [:> parts-drawing* {:parts (dvfold/cover-parts gc) :w (:w gc) :h (:h gc) :finish finish}]
-              [:canvas {:ref cover-ref
-                        :class (stl/css :screen)
-                        :style (box-style {:x (* cx (:x cscreen)) :y (* cy (:y cscreen))
-                                           :w (* cx (:w cscreen)) :h (* cy (:h cscreen))}
-                                          (mapv #(* cx %) (:radii cscreen)))}]
+              [:div {:class (stl/css :screen)
+                     :style (box-style {:x (* cx (:x cscreen)) :y (* cy (:y cscreen))
+                                        :w (* cx (:w cscreen)) :h (* cy (:h cscreen))}
+                                       (mapv #(* cx %) (:radii cscreen)))}
+               [:canvas {:ref cover-ref :class (stl/css :pixels)}]]
               [:> parts-drawing* {:parts (:cutouts gc) :w (:w gc) :h (:h gc) :finish finish}]
               [:div {:ref back-ref :class (stl/css :sheet :shade) :style #js {:width (:w cover) :height (:h cover)}}
                [:> parts-drawing* {:parts [(assoc body :role :shade)] :w (:w gc) :h (:h gc)}]]]]]]]]))))

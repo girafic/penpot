@@ -115,15 +115,15 @@
       (* 4 t t t)
       (- 1 (/ (let [u (+ (* -2 t) 2)] (* u u u)) 2)))))
 
-(defn ease-speed
-  "How fast a fold goes at `t` of its time (see `ease`), from 0 at its
-  ends to 1 half way."
-  [t]
-  (let [t (max 0 (min 1 t))]
-    (/ (if (< t 0.5)
-         (* 12 t t)
-         (let [u (- 2 (* 2 t))] (* 3 u u)))
-       3)))
+(defn screen-blur
+  "How blurred the screens of the iPhone Duo are `p` of the way open (see
+  `pose`), of the most: `{:open :cover}`. As it opens, the open screen
+  shows blurred and clears, sharp once it lies open; the cover blurs as
+  it turns away. Folding, the same at each `p`, the other way."
+  [p]
+  (let [smooth (fn [t] (let [t (max 0 (min 1 t))] (* t t (- 3 (* 2 t)))))]
+    {:open (- 1 (smooth (/ (- p 0.25) 0.75)))
+     :cover (smooth (/ p 0.45))}))
 
 (defn pose
   "The device of `plan` (see `plan`) `p` of the way open, 0 closed and 1
