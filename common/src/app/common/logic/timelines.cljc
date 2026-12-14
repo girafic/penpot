@@ -1479,6 +1479,16 @@
       (-> (cta/add-edit-keyframes timeline keyed time)
           (cta/carry-edit before after roles)))))
 
+(defn design-edit
+  "`timeline` with an edit outside motion mode of the selected shapes
+  `edited` (ids) from `before` to `after` (objects, `changed` the ids it
+  changes), the whole animation of what it changes carried along (see
+  `cta/design-roles`, `cta/carry-edit`): each layer plays the same way
+  from where it now rests."
+  [timeline before after edited changed]
+  (cta/carry-edit timeline before after
+                  (cta/design-roles before after (:board-id timeline) edited changed)))
+
 (defn edit-preview
   "The modif-tree showing `edit`, a modif-tree that changes shapes of
   `objects`, over the animations of `timelines` at `time` in motion

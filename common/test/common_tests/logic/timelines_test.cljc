@@ -685,6 +685,85 @@
     (t/is (near-points? (posed-points objects tl a 500)
                         (get-in (cltl/edited-objects objects tree) [a :points])))))
 
+;; EDITS OUTSIDE MOTION MODE (see `cta/design-roles`, `cltl/design-edit`)
+
+(defn- design-roles
+  [before after board edited]
+  (cta/design-roles before after board edited (changed-ids before after)))
+
+(t/deftest an-edit-outside-motion-mode-carries-what-it-changes
+  (let [{:keys [objects board g o a b c]} (group-scene :outer true)
+        group (edit objects g (ctm/move-modifiers (gpt/point 10 0)))
+        layer (edit objects a (ctm/move-modifiers (gpt/point 10 0)))
+        gone  (without objects g a)]
+    (t/is (= {:carried {g g a g b g} :kept #{o}} (design-roles objects group board [g]))
+          "the group itself, its layers by it, the group holding it kept")
+    (t/is (= {:carried {a a} :kept #{g o}} (design-roles objects layer board [a]))
+          "the layer itself, the groups holding it kept")
+    (t/is (= #{g o} (:kept (design-roles objects gone board [])))
+          "a layer deleted: the groups it was in")
+    (t/is (= {:carried {o o g g a a b b c c} :kept #{}}
+             (design-roles objects (edit objects o (ctm/move-modifiers (gpt/point 0 40))) board []))
+          "moved without being edited (constraints, a layout): each carries itself")))
+
+(t/deftest moving-the-board-outside-motion-mode-changes-no-animation
+  (let [{:keys [objects timeline board g a]} (group-scene)
+        tl    (-> (moves timeline a 100 100) (moves g 100 50))
+        after (edit objects board (ctm/move-modifiers (gpt/point 300 200)))
+        tl'   (cltl/design-edit tl objects after [board] (changed-ids objects after))]
+    (t/is (close-row? (row-of tl a :x) (row-of tl' a :x)))
+    (t/is (close-row? (row-of tl g :x) (row-of tl' g :x)))))
+
+(t/deftest an-animated-layer-moved-outside-motion-mode-moves-its-animation
+  (let [{:keys [objects timeline g a]} (group-scene)
+        tl    (moves timeline a 100 100)
+        after (edit objects a (ctm/move-modifiers (gpt/point 40 10)))
+        tl'   (cltl/design-edit tl objects after [a] (changed-ids objects after))]
+    (t/is (close-row? [[0 140] [1000 240]] (row-of tl' a :x)))
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (map #(gpt/add % (gpt/point 40 10)) (posed-points objects tl a time))
+                          (posed-points after tl' a time))
+            (str "moved along at " time)))
+    (t/is (= tl' (cltl/design-edit tl' after after [a] [a g])) "no change, no move")))
+
+(t/deftest an-animated-layer-turned-outside-motion-mode-turns-its-animation
+  (let [{:keys [objects timeline a]} (group-scene)
+        tl     (-> (moves timeline a 100 100)
+                   (cta/add-keyframe a {:time 0 :property :rotation :value 0})
+                   (cta/add-keyframe a {:time 1000 :property :rotation :value 30}))
+        shape  (get objects a)
+        center (gsh/shape->center shape)
+        after  (edit objects a (ctm/rotation-modifiers shape center 90))
+        tl'    (cltl/design-edit tl objects after [a] (changed-ids objects after))]
+    (t/is (= [90 120] (mapv second (row-of tl' a :rotation))))
+    (doseq [time [0 500 1000]]
+      (t/is (gpt/close? (gpt/rotate (middle-of (posed-points objects tl a time)) center 90)
+                        (middle-of (posed-points after tl' a time)))
+            (str "its path turned at " time)))))
+
+(t/deftest an-animated-layer-resized-outside-motion-mode-keeps-its-path
+  (let [{:keys [objects timeline a]} (group-scene)
+        tl    (-> (moves timeline a 100 100)
+                  (cta/add-keyframe a {:time 0 :property :width :value 100})
+                  (cta/add-keyframe a {:time 1000 :property :width :value 150}))
+        after (edit objects a (ctm/resize (ctm/empty) (gpt/point 2 1) (gpt/point 100 100)))
+        tl'   (cltl/design-edit tl objects after [a] (changed-ids objects after))]
+    (t/is (close-row? [[0 200] [1000 300]] (row-of tl' a :width)) "its sizes as its box")
+    (t/is (close-row? [[0 100] [1000 200]] (row-of tl' a :x)) "its path as long")))
+
+(t/deftest a-group-moved-outside-motion-mode-moves-its-animation-and-its-layers
+  (let [{:keys [objects timeline g a b]} (group-scene)
+        tl    (-> (moves timeline a 100 100)
+                  (moves g 100 50))
+        after (edit objects g (ctm/move-modifiers (gpt/point 60 20)))
+        tl'   (cltl/design-edit tl objects after [g] (changed-ids objects after))]
+    (t/is (close-row? [[0 160] [1000 260]] (row-of tl' a :x)))
+    (t/is (close-row? [[0 160] [1000 210]] (row-of tl' g :x)))
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (map #(gpt/add % (gpt/point 60 20)) (posed-points objects tl b time))
+                          (posed-points after tl' b time))
+            (str "a layer it holds moved along at " time)))))
+
 (defn- component-file
   "An animated component: its main, a board at 0,0 whose rect moves from
   10 to 60 in 1 s, over and over. A copy of it in board B at 1000,100."

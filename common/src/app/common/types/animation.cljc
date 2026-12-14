@@ -5724,6 +5724,54 @@
             {:carried {} :kept #{}}
             (set changed))))
 
+(defn- holders
+  "The groups (and other layers) within the board `board-id` of `objects`
+  that hold one of `ids`."
+  [objects board-id ids]
+  (into #{}
+        (mapcat (fn [id]
+                  (->> (iterate #(dm/get-in objects [% :parent-id]) (dm/get-in objects [id :parent-id]))
+                       (take-while #(and (some? %) (not= % board-id) (not= % uuid/zero))))))
+        ids))
+
+(defn design-roles
+  "What an edit outside motion mode does to the layers it changes
+  (`changed`, ids) in the board `board-id`, from `before` to `after`
+  (objects), so that their whole animation goes along (motion mode
+  records the selected ones at the playhead instead, see `edit-roles`):
+  `{:carried {id by} :kept #{id}}`.
+  - `:carried`, those whose box it changes: one below one of `edited`
+    (the ids of the selected layers it changed), by the nearest one; one
+    of `edited`, and one it moves without editing it (by its constraints
+    or a layout), by itself (see `carried-change`);
+  - `:kept`, the groups and bools whose box changes with what they hold:
+    those holding one of `edited`, or whose layers, or those of a group
+    they hold, are others than before (see `keep-track`).
+  The board itself carries nothing: positions count from it."
+  [before after board-id edited changed]
+  (let [edited    (disj (set edited) board-id)
+        regrouped (into #{}
+                        (filter #(not= (set (dm/get-in before [% :shapes]))
+                                       (set (dm/get-in after [% :shapes]))))
+                        changed)
+        inner     (into regrouped (holders after board-id (into edited regrouped)))
+        kept?     (fn [id]
+                    (and (not (contains? edited id))
+                         (contains? #{:group :bool} (dm/get-in after [id :type]))
+                         (contains? inner id)))]
+    (reduce (fn [roles id]
+              (let [by (edited-ancestor after board-id edited id)]
+                (cond
+                  (or (not (moved-box? before after id))
+                      (not (in-board? after board-id id)))
+                  roles
+
+                  (some? by) (assoc-in roles [:carried id] by)
+                  (kept? id) (update roles :kept conj id)
+                  :else      (assoc-in roles [:carried id] id))))
+            {:carried {} :kept #{}}
+            (set changed))))
+
 (defn change-matrix
   "The affine map that takes the box of the shape `before` to that of
   `after`, from three corners of their `:points`; nil when the box of
@@ -5756,6 +5804,16 @@
       (/ new old)
       1)))
 
+(defn- turn-part
+  "The turn (or mirror) of the linear part of `m`, without its scale or
+  skew: the orthogonal factor of its polar decomposition."
+  [{:keys [a b c d]}]
+  (if (neg? (- (* a d) (* b c)))
+    (let [t (mth/atan2 (+ b c) (- a d))]
+      (gmt/matrix (mth/cos t) (mth/sin t) (mth/sin t) (- (mth/cos t)) 0 0))
+    (let [t (mth/atan2 (- b c) (+ a d))]
+      (gmt/matrix (mth/cos t) (mth/sin t) (- (mth/sin t)) (mth/cos t) 0 0))))
+
 (defn- carried-change
   "How an edit changes where the layer `id` it carries along rests (see
   `edit-roles`), in the board `board-id`, from `before` to `after`
@@ -5763,13 +5821,16 @@
   part of the change of its box (`:a` `:b` `:c` `:d`, see
   `change-matrix`; of the box of `by`, the layer that carries it, when
   its own has no area), its turn (`:r0` to `:r1`, mirrored with `:flip?`)
-  and its size (`:rw` `:rh`)."
+  and its size (`:rw` `:rh`). A layer that carries itself (`by` is `id`,
+  see `design-roles`) keeps the size of its path: only the turn of its
+  box turns it (see `turn-part`)."
   [board-id before after id by]
   (let [old   (get before id)
         new   (get after id)
-        m     (or (change-matrix old new)
-                  (change-matrix (get before by) (get after by))
-                  (gmt/matrix))
+        m     (cond-> (or (change-matrix old new)
+                          (change-matrix (get before by) (get after by))
+                          (gmt/matrix))
+                (= id by) (turn-part))
         value #(edit-value %1 board-id id %2)]
     {:x0 (value before :x) :y0 (value before :y)
      :x1 (value after :x)  :y1 (value after :y)
