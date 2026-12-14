@@ -374,6 +374,12 @@
       (fn []
         (st/emit! (dw/finalize-page file-id page-id))))
 
+    ;; Edits outside motion mode carry the animation of what they change
+    ;; along (in motion mode, the timeline dock records them).
+    (mf/with-effect []
+      (st/emit! (dwa/start-design-edits))
+      #(st/emit! (dwa/stop-design-edits)))
+
     (if (some? page)
       [:> workspace-content* {:file file
                               :page page

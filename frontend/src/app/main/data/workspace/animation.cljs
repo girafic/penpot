@@ -4758,6 +4758,65 @@
   (ptk/data-event ::stop-canvas-keyframes {}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; EDITS OUTSIDE MOTION MODE
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defn- carry-design-edit
+  "Carry the whole animation of what an edit outside motion mode changes
+  along with it (see `cltl/design-edit`): each animated layer it moves,
+  turns or resizes, itself, in a group or board it changes or as a
+  layout or its constraints move it, plays the same way from where it
+  now rests. Only an edit of the selection does (not one by a plugin,
+  say). The timelines join the undo group of the edit, so both undo
+  together. In motion mode, an edit records at the playhead instead (see
+  `record-canvas-edit`)."
+  [{:keys [redo-changes undo-changes undo-group]}]
+  (ptk/reify ::carry-design-edit
+    ptk/WatchEvent
+    (watch [it state _]
+      (let [changed   (set (keys (set-attrs redo-changes)))
+            edited    (filterv #(contains? changed %) (dsh/lookup-selected state))
+            animated? (fn [tl] (some #(contains? (:tracks tl) %) changed))
+            timelines (filter (comp animated? val) (get-timelines state))]
+        (if (or (motion-mode? state) (empty? edited) (empty? timelines))
+          (rx/empty)
+          (let [objects (dsh/lookup-page-objects state)
+                before  (with-attrs objects undo-changes)
+                after   (with-attrs objects redo-changes)]
+            (->> timelines
+                 (keep (fn [[board-id tl]]
+                         (let [tl' (cltl/design-edit tl before after edited changed)]
+                           (when (not= tl tl')
+                             (commit-timeline it state board-id tl' undo-group)))))
+                 (rx/from))))))))
+
+(defn start-design-edits
+  "While the workspace is open, carry the animation of what the local
+  edits outside motion mode change (not undo/redo nor other users'
+  changes) along with them, see `carry-design-edit`."
+  []
+  (ptk/reify ::start-design-edits
+    ptk/WatchEvent
+    (watch [_ _ stream]
+      (let [stopper (rx/filter (ptk/type? ::stop-design-edits) stream)]
+        (->> stream
+             (rx/filter dch/commit?)
+             (rx/map deref)
+             ;; motion mode changes layers for their whole animation
+             ;; on its own (see `record-canvas-edit`)
+             (rx/filter (fn [{:keys [source save-undo? redo-changes tags]}]
+                          (and (= source :local)
+                               save-undo?
+                               (not (contains? tags ::keep-path))
+                               (some #(= :mod-obj (:type %)) redo-changes))))
+             (rx/map carry-design-edit)
+             (rx/take-until stopper))))))
+
+(defn stop-design-edits
+  []
+  (ptk/data-event ::stop-design-edits {}))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; EXPORT
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

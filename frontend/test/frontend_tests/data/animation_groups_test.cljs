@@ -425,3 +425,73 @@
           ":a scaled along about the pivot of the group")
     (t/is (close? 400 (:width box)) "the box shown as wide as typed")
     (t/is (close? 150 (:x box)) "about the pivot of the group, at 250")))
+
+;; AN EDIT OUTSIDE MOTION MODE (see `dwa/start-design-edits`)
+
+(defn- design-state
+  "Design mode (no timeline dock) with `selected` (labels) selected."
+  [file & selected]
+  (-> (workspace-state file 0 :always false :g)
+      (assoc :workspace-layout #{})
+      (assoc-in [:workspace-local :selected] (into #{} (map thi/id) selected))))
+
+(defn- ^:async carried-out-of-motion-mode
+  "`[commits timeline]`: the commits `commit`, an edit of `file` (the
+  objects as it leaves them), makes outside motion mode with `state`,
+  and the timeline of board A once they are applied."
+  [file commit state]
+  (let [events  (await (emitted (#'dwa/carry-design-edit commit) state))
+        commits (filter #(= ::dch/commit-changes (ptk/type %)) events)
+        done    (await (js/Promise.all (into-array (map #(emitted % state) commits))))
+        tl      (await (timeline-after events state file))]
+    [(into [] (comp (mapcat identity) (map deref)) done) (or tl (page-timeline file))]))
+
+(t/deftest ^:async moving-a-group-outside-motion-mode-carries-its-animated-layers
+  (let [file           (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 20))))
+        [commits tl]   (await (carried-out-of-motion-mode file' commit (design-state file' :g)))]
+    (t/is (= [[0 160] [1000 260]] (values tl :a :x)) "its X keyframes moved along")
+    (t/is (= [(:undo-group commit)] (mapv :undo-group commits)) "one undo step with the edit")
+    (doseq [time [0 500 1000]]
+      (t/is (near-points? (moved-points (posed (objects-of file) (page-timeline file) :a time) 60 20)
+                          (posed (objects-of file') tl :a time))
+            (str "moved along at " time)))))
+
+(t/deftest ^:async moving-an-animated-layer-outside-motion-mode-moves-its-animation
+  (let [file           (group-file #(keys-of % :g :rotation 0 45))
+        [file' commit] (edited file (changed file :a (ctm/move-modifiers (gpt/point -40 0))))
+        [_ tl]         (await (carried-out-of-motion-mode file' commit (design-state file' :a)))
+        group          #(get (objects-of %) (thi/id :g))]
+    (t/is (= [[0 60] [1000 160]] (values tl :a :x)))
+    (t/is (= [[0 0] [1000 45]] (values tl :g :rotation)) "the group around it keeps its turn")
+    (t/is (gpt/close? (cta/pivot-point (page-timeline file) (group file))
+                      (cta/pivot-point tl (group file')))
+          "and its pivot")))
+
+(t/deftest ^:async an-edit-in-motion-mode-or-of-nothing-selected-carries-nothing-here
+  (let [file           (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))]
+    (t/is (empty? (await (emitted (#'dwa/carry-design-edit commit)
+                                  (assoc (design-state file' :g) :workspace-layout #{:animation-timeline}))))
+          "motion mode records it at the playhead")
+    (t/is (empty? (await (emitted (#'dwa/carry-design-edit commit) (design-state file'))))
+          "a plugin, say")))
+
+(t/deftest ^:async the-edits-outside-motion-mode-are-those-of-the-user
+  (let [file           (group-file)
+        [file' commit] (edited file (changed file :g (ctm/move-modifiers (gpt/point 60 0))))
+        stream         (rx/subject)
+        seen           (atom [])
+        commit-of      #(dch/commit (merge {:file-id (:id file') :source :local :save-undo? true
+                                            :features #{} :tags #{}}
+                                           commit %))
+        sub            (rx/sub! (ptk/watch (dwa/start-design-edits) (design-state file' :g) stream)
+                                #(swap! seen conj (ptk/type %)))]
+    (rx/push! stream (commit-of {}))
+    (rx/push! stream (commit-of {:source :remote}))
+    (rx/push! stream (commit-of {:save-undo? false}))
+    (rx/push! stream (commit-of {:tags #{::dwa/keep-path}}))
+    (rx/push! stream (dwa/stop-design-edits))
+    (rx/push! stream (commit-of {}))
+    (rx/dispose! sub)
+    (t/is (= [::dwa/carry-design-edit] @seen))))
